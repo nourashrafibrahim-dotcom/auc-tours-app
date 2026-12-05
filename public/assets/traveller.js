@@ -239,7 +239,7 @@ function show(b, email) {
   ${feedbackCard(b)}
   <section class="card" aria-labelledby="hh"><h2 id="hh">Need help with this booking?</h2><p>Message us about dates, pick-up or anything on the trip. We reply within minutes during the day and you can follow the answer here.</p>
     <div class="row"><a class="btn ghost" href="#/help?ref=${esc(b.reference)}">Message us</a>${b.tour_type === 'Health' ? '<a class="btn ghost" href="#/health">Ask a health question</a>' : ''}</div></section>
-  ${b.status === 'Confirmed' ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
+  ${b.status === 'Confirmed' && !started(b) ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
     <p>If you cancel now you get back <b>${egp(b.refund_if_cancelled_now)}</b>${b.refund_if_cancelled_now < b.total_amount ? ` of ${egp(b.total_amount)}` : ', the full amount'}.</p>
     <p class="small muted">${RULES ? `Full refund ${RULES.full_refund_days} days or more before pick-up, ${RULES.partial_refund_percent}% until ${RULES.partial_refund_hours} hours before, then no refund.` : 'The refund depends on how close to the trip you cancel.'}</p>
     <div id="cx"><button class="btn ghost" type="button" id="c1">Cancel this booking</button></div></section>` : ''}`;

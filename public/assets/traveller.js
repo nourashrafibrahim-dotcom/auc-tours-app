@@ -173,7 +173,7 @@ async function trip() {
     ${field({ id: 'rf', label: 'Booking reference', value: s.ref || '', hint: 'It starts with AT- and is on your confirmation page', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'em', label: 'Email used to book', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}</div></fieldset>
     <div id="msg"></div><div class="row"><button class="btn" type="submit">Find booking</button></div></form>
-  <div id="res"></div>`, 'My trip');
+  <div id="res" class="stack"></div>`, 'My trip');
   const find = async () => {
     const ref = $('#rf').value.trim().toUpperCase(), email = $('#em').value.trim();
     setErr('rf', ref ? '' : 'Enter your booking reference'); setErr('em', validEmail(email) ? '' : 'Enter the email you booked with');

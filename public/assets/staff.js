@@ -86,7 +86,9 @@ async function approvals() {
 // ---------- Settings ----------
 async function settings() {
   shell('settings', '<h1>Settings</h1><p class="loading">Loading</p>', 'Settings');
-  const { settings: all } = await call('GET', '/settings');
+  // Only settings that a feature of this app already uses. Others are added with their feature.
+  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent'];
+  const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
   const md = isMD();
   pane(`<h1>Settings</h1><p class="muted">${md ? 'Changes apply to new bookings and checks straight away.' : 'Only the managing director can change settings.'}</p>

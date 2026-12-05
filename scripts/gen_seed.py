@@ -94,6 +94,10 @@ D = lambda n: f"(select id from destination where name={q(n)})"
 for g,ds in GUIDE_DEST.items():
     for d in ds: A(f'insert into guide_destination values ({S(g)},{D(d)});')
 for n,t,d in SUPPLIERS: A(f'insert into supplier(name,supplier_type,destination_id) values ({q(n)},{q(t)},{D(d)});')
+# Invented first names for the other travellers in a sample booking (surname follows the lead's)
+COMPANION_NAMES = ['James','Sophie','Liam','Clara','Noah','Elena','Adam','Laura','Oscar','Nina','Felix','Rana','Hugo','Lea','Samir','Alice','Theo','Maya','Jonas','Eva','Kai','Ella','Max','Salma','Luca','Anna','Youssef','Ida','Victor','Lotte','Tarek','Greta','Rami','Zoe','Henry','Iris','Malek','Nora','Amir','Julia']
+import itertools as _it
+companion = _it.cycle(COMPANION_NAMES)
 for t in TOURS:
     A(f"insert into tour(code,name,short_name,tour_type,destination_id,summary,itinerary,duration_days,price_per_person,max_capacity,min_travellers,pickup_note,pickup_time,good_to_know,published_at) values ({q(t['code'])},{q(t['name'])},{q(t['short'])},{q(t['type'])},{D(t['dest'])},{q(t['summary'])},{q('; '.join(x[1] for x in t['it']))},{t['days']},{t['price']},{t['max']},{t['min']},{q(t['pickup'])},{q(t['ptime'])},{q(t['know'])},'2026-11-20');")
     T = f"(select id from tour where code={q(t['code'])})"
@@ -117,7 +121,7 @@ for t in TOURS:
             A(f"insert into booking(reference,tourist_id,trip_id,num_travellers,total_amount,status,payment_status,payment_reference) values ({q(ref)},(select id from tourist where email={q(email)}),{TR},{n},{n*t['price']},'Confirmed','Paid',{q('PAY-'+ref[3:])});")
             B = f"(select id from booking where reference={q(ref)})"
             A(f'insert into booking_traveller(booking_id,full_name,is_lead) values ({B},{q(name)},true);')
-            for j in range(2,n+1): A(f"insert into booking_traveller(booking_id,full_name) values ({B},{q(name.split()[0]+' guest '+str(j))});")
+            for j in range(2,n+1): A(f"insert into booking_traveller(booking_id,full_name) values ({B},{q(next(companion)+' '+name.split()[-1])});")
 for code,date,sup,typ,ref,cost in PREP:
     A(f"insert into trip_preparation(trip_id,supplier_id,item_type,booking_reference,cost,status) values ((select tr.id from trip tr join tour x on x.id=tr.tour_id where x.code={q(code)} and tr.start_date={q(date)}),(select id from supplier where name={q(sup)}),{q(typ)},{q(ref)},{cost},'Booked');")
 for c,n,v,u,dsc in SETTINGS: A(f'insert into setting(category,name,value,unit,description) values ({q(c)},{q(n)},{v},{q(u)},{q(dsc)});')

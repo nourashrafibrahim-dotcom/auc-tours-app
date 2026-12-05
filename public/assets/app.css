@@ -287,3 +287,52 @@ a.note { display: flex; }
 .inline-link.small { white-space: nowrap; font-size: 14px; }
 .linkplain { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; }
 button.note.linkplain { padding: 12px 14px; background: var(--cream); color: var(--brick); border-radius: var(--r-control); }
+
+/* First run: intro slides and "What brings you here?" */
+.intro { min-height: 100dvh; padding: 36px 24px 32px; display: flex; flex-direction: column; gap: 20px; }
+.intro-body { flex: 1; display: flex; flex-direction: column; gap: 18px; padding-top: 24px; }
+.intro .art svg { width: 100%; height: auto; display: block; }
+.intro .art .ln { stroke-dasharray: 1; animation: draw 1.6s ease-out both; }
+.intro .art .fl { animation: pop .5s ease-out .9s both; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes pop { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .intro .art .ln, .intro .art .fl { animation: none; } }
+.step-of { font-size: 14px; font-weight: 700; color: var(--brick); }
+.intro h1 { font: 700 26px/1.2 var(--body); color: var(--ink); }
+.lead { font-size: 17px; color: var(--mute); }
+.dots { display: flex; gap: 6px; justify-content: center; }
+.dots span { width: 8px; height: 8px; border-radius: 4px; background: var(--line); }
+.dots span.on { width: 22px; background: var(--navy); }
+.btn.big { width: 100%; min-height: 52px; font-size: 16px; }
+.linkbtn.center { align-self: center; display: inline-flex; align-items: center; color: var(--brick); text-decoration: none; }
+.choices { display: grid; gap: 10px; }
+.choice { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--white); cursor: pointer; }
+.choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.choice .ci { color: var(--brick); display: inline-flex; }
+.choice .ct { flex: 1; display: grid; gap: 2px; }
+.choice .ck { visibility: hidden; color: var(--navy); }
+.choice:has(input:checked) { border: 2px solid var(--navy); background: var(--picked); }
+.choice:has(input:checked) .ck { visibility: visible; }
+.choice:has(input:focus-visible) { outline: 3px solid var(--orange); outline-offset: 2px; }
+
+/* First-run tips */
+.tip-ring { position: absolute; z-index: 20; border: 3px solid var(--orange); border-radius: var(--r-control); pointer-events: none; }
+.tip { position: absolute; z-index: 21; width: 300px; display: grid; gap: 6px; background: var(--ink); color: var(--white); border-radius: var(--r-card); padding: 14px 16px; font-size: 15px; box-shadow: 0 8px 24px rgba(26, 34, 51, .25); }
+.tip::before { content: ""; position: absolute; left: var(--arrow, 24px); width: 14px; height: 14px; background: var(--ink); transform: rotate(45deg); }
+.tip.down::before { top: -7px; }
+.tip.up::before { bottom: -7px; }
+.tip-c { font-size: 13px; color: var(--off); }
+.tip b { font-size: 16px; }
+.tip-f { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.tip .linkbtn { color: var(--white); }
+.tip .linkbtn:hover { background: rgba(255, 255, 255, .12); }
+.tip .btn { background: var(--white); color: var(--navy); }
+
+/* Loading placeholders: grey shapes where the tour cards will appear */
+.tcard.skel { pointer-events: none; gap: 8px; }
+.skel .sk-img, .skel .sk-l { display: block; border-radius: var(--r-control); background: linear-gradient(90deg, var(--line) 0%, var(--page) 50%, var(--line) 100%); background-size: 200% 100%; animation: sk 1.2s ease-in-out infinite; }
+.skel .sk-img { height: 120px; }
+.skel .sk-l { height: 14px; width: 80%; }
+.skel .sk-l.short { width: 45%; }
+@keyframes sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel .sk-img, .skel .sk-l { animation: none; } }

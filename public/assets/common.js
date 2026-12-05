@@ -10,12 +10,18 @@ export const longDay = (iso) => D(iso).toLocaleDateString('en-GB', { weekday: 'l
 export async function api(method, path, body, token, signal) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
+  // Give up after 20 seconds so a stuck request never leaves a screen loading for ever.
+  const ctl = new AbortController(); let late = false;
+  const t = setTimeout(() => { late = true; ctl.abort(); }, 20000);
+  if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
   let r;
-  try { r = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal }); }
+  try { r = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal }); }
   catch (err) {
+    if (late) { const e = new Error('This is taking longer than usual. Please try again.'); e.status = 0; e.retry = true; throw e; }
     if (err && err.name === 'AbortError') { const e = new Error('Cancelled'); e.status = -1; e.cancelled = true; throw e; }
-    const e = new Error('No connection. Check your internet and try again.'); e.status = 0; throw e;
+    const e = new Error('No connection. Check your internet and try again.'); e.status = 0; e.retry = true; throw e;
   }
+  finally { clearTimeout(t); }
   let data = null; try { data = await r.json(); } catch { /* empty body */ }
   if (!r.ok) { const e = new Error((data && data.error) || 'Something went wrong. Please try again.'); e.status = r.status; e.data = data; throw e; }
   return data;

@@ -48,7 +48,10 @@ function view(html, title, o = {}) {
 }
 const helpBtn = () => `<a class="iconbtn" href="#/help" aria-label="Help">${I.help}</a>`;
 const jump = (id) => { const el = document.getElementById(id); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); const f = el.querySelector('h2, button, input'); if (f) f.focus({ preventScroll: true }); } };
-const fail = (e) => view(`<div class="pad">${notice(e.message)}<a class="btn ghost" href="#/">Back to tours</a></div>`, 'Problem', { title: 'Problem', back: '#/' });
+const fail = (e) => {
+  view(`<div class="pad stack">${notice(e.message)}${e.retry || !e.status || e.status >= 500 ? '<button class="btn" type="button" id="retry">Try again</button>' : ''}<a class="btn ghost" href="#/">Back to tours</a></div>`, 'Problem', { title: 'Problem', back: '#/' });
+  const b = $('#retry'); if (b) b.addEventListener('click', () => route());
+};
 const stars = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(Math.round(n))}${'☆'.repeat(5 - Math.round(n))}</span>`;
 // A guest's last booking stays on the device so My trips and Messages open without typing.
 const saved = { get: () => JSON.parse(localStorage.getItem('auc-booking') || 'null'), set: (v) => localStorage.setItem('auc-booking', JSON.stringify(v)) };
@@ -60,7 +63,104 @@ const policyLine = (r) => r && r.full_refund_days != null ? `Free cancellation u
 const kind = (t) => t.tour_type === 'Health' ? 'Health trip' : 'Desert safari';
 const nights = (t) => t.tour_type === 'Health' ? `${t.duration_days} days` : t.duration_days > 1 ? `${t.duration_days - 1} night${t.duration_days === 2 ? '' : 's'}` : '1 day';
 
-// ---------- Welcome ----------
+// ---------- First run: four intro slides, then "What brings you here?" (the prototype's onboarding) ----------
+const SLIDES = [
+  { h: 'Your desert safari or health trip starts here', p: 'AUC Tours plans and looks after your trip in Egypt, from your first question to your journey home.', art: `<svg role="img" aria-label="Drawing: a winding route over the dunes to a pin by an oasis, under a setting sun" viewBox="0 0 300 240" style="width: 100%; height: auto; display: block"><circle cx="156" cy="104" r="54" fill="#E3B245" class="fl"></circle><circle cx="150" cy="98" r="54" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<path d="M0 150 C 50 126 100 126 150 142 S 250 170 300 140 L300 240 L0 240Z" fill="#FBEFE5" class="fl"></path>
+<path d="M0 148 C 50 124 100 124 150 140 S 250 168 300 138" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M0 186 C 60 166 130 170 190 182 S 270 196 300 186 L300 240 L0 240Z" fill="#D2773D" class="fl"></path>
+<path d="M0 184 C 60 164 130 168 190 180 S 270 194 300 184" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M0 218 C 80 206 180 208 300 220 L300 240 L0 240Z" fill="#1B2F56" class="fl"></path>
+<path d="M26 216 C 70 200 110 204 150 190 S 206 170 234 163" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 9" class="fl"></path>
+<ellipse cx="238" cy="163" rx="11" ry="3.5" fill="#1B2F56" fill-opacity="0.22" class="fl"></ellipse>
+<path d="M241 163 C 227 145 225 133 229 127 C 233 117 249 117 253 127 C 257 133 255 145 241 163 Z" fill="#1B2F56" class="fl"></path>
+<path d="M238 160 C 224 142 222 130 226 124 C 230 114 246 114 250 124 C 254 130 252 142 238 160 Z" fill="#D2773D" class="fl"></path>
+<path d="M238 160 C 224 142 222 130 226 124 C 230 114 246 114 250 124 C 254 130 252 142 238 160 Z" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path><circle cx="238" cy="130" r="6" fill="#FFFFFF" class="fl"></circle><circle cx="238" cy="130" r="6" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<path d="M52 148 C 54 128 58 112 60 100" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M60 100 C 48 94 38 98 32 108 M60 100 C 72 92 84 96 90 104 M60 100 C 54 88 44 84 36 86 M60 100 C 68 88 78 84 86 88" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M230 40 l0 12 M224 46 l12 0 M40 50 l0 10 M35 55 l10 0" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path></svg>` },
+  { h: 'Real seats, real prices', p: 'Every date shows how many seats are left and the price per person, with fees included.', art: `<svg role="img" aria-label="Drawing: a jeep in the dunes with a 4 seats left tag" viewBox="0 0 300 240" style="width: 100%; height: auto; display: block"><circle cx="236" cy="64" r="26" fill="#E3B245" class="fl"></circle><circle cx="230" cy="58" r="26" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<path d="M0 172 C 60 140 120 142 170 160 S 260 192 300 166 L300 240 L0 240Z" fill="#FBEFE5" class="fl"></path>
+<path d="M0 168 C 60 138 120 140 170 158 S 260 188 300 162" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M0 206 C 70 184 140 188 200 202 S 270 216 300 206 L300 240 L0 240Z" fill="#D2773D" class="fl"></path>
+<path d="M0 204 C 70 182 140 186 200 200 S 270 214 300 204" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M74 152 L74 124 Q76 118 84 118 L132 118 L148 102 L180 102 Q186 102 188 108 L194 124 L202 126 Q208 128 208 134 L208 152 Z" fill="#FFFFFF" class="fl"></path>
+<path d="M74 152 L74 124 Q76 118 84 118 L132 118 L148 102 L180 102 Q186 102 188 108 L194 124 L202 126 Q208 128 208 134 L208 152 Z" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M138 118 L150 106 L178 106 L184 120 Z" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path><path d="M74 136 L208 136" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="102" cy="156" r="14" fill="#1B2F56" class="fl"></circle><circle cx="182" cy="156" r="14" fill="#1B2F56" class="fl"></circle>
+<circle cx="102" cy="156" r="5" fill="#FFFFFF" class="fl"></circle><circle cx="182" cy="156" r="5" fill="#FFFFFF" class="fl"></circle>
+<path d="M34 128 L56 128 M28 140 L52 140 M38 116 L56 116" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M40 38 L98 38 L114 56 L98 74 L40 74 Q32 74 32 66 L32 46 Q32 38 40 38 Z" fill="#E3B245" class="fl" transform="translate(4 4)"></path>
+<path d="M40 38 L98 38 L114 56 L98 74 L40 74 Q32 74 32 66 L32 46 Q32 38 40 38 Z" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="102" cy="56" r="3.5" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<text x="44" y="61" font-family="Figtree, sans-serif" font-weight="800" font-size="15" fill="#1B2F56" class="fl">4 left</text>
+<path d="M150 30 l0 12 M144 36 l12 0 M268 120 l0 10 M263 125 l10 0" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path></svg>` },
+  { h: 'Book in minutes, no phone call', p: 'Pick a date, pay by card and get your confirmation straight away.', art: `<svg role="img" aria-label="Drawing: a phone showing a confirmed booking" viewBox="0 0 300 240" style="width: 100%; height: auto; display: block"><path d="M60 60 C 90 20 210 18 244 60 C 280 104 262 196 200 212 C 140 228 58 214 44 160 C 34 120 40 88 60 60 Z" fill="#FBEFE5" class="fl"></path>
+<rect x="118" y="34" width="90" height="168" rx="16" fill="#1B2F56" class="fl" transform="translate(6 6)"></rect>
+<rect x="118" y="34" width="90" height="168" rx="16" fill="#FFFFFF" class="fl"></rect>
+<rect x="118" y="34" width="90" height="168" rx="16" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></rect>
+<path d="M148 46 L178 46" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="167" cy="114" r="28" fill="#E3B245" class="fl"></circle><circle cx="163" cy="110" r="28" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<path d="M150 110 l9 10 l18 -21" fill="none" stroke="#1B2F56" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M136 160 L190 160 M136 174 L176 174" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="74" cy="96" r="24" fill="#FFFFFF" class="fl"></circle><circle cx="74" cy="96" r="24" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<path d="M74 82 L74 96 L86 102" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M232 60 l10 -10 M240 80 l14 0 M228 40 l4 -14" fill="none" stroke="#D2773D" stroke-width="3.5" stroke-linecap="round" pathLength="1" class="ln"></path>
+<path d="M88 150 l-10 8 M96 168 l-14 2" fill="none" stroke="#D2773D" stroke-width="3.5" stroke-linecap="round" pathLength="1" class="ln"></path>
+<circle cx="246" cy="150" r="5" fill="#E3B245" class="fl"></circle><circle cx="56" cy="190" r="4" fill="#D2773D" class="fl"></circle></svg>` },
+  { h: 'We are with you the whole trip', p: 'Message us or your guide any time. Every message gets a reference, so nothing is lost.', art: `<svg role="img" aria-label="Drawing: a guide by a tent and campfire, with a chat bubble" viewBox="0 0 300 240" style="width: 100%; height: auto; display: block"><path d="M0 204 C 80 196 200 196 300 204" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="40" cy="40" r="3" fill="#E3B245" class="fl"></circle><circle cx="110" cy="24" r="2.5" fill="#1B2F56" class="fl"></circle><circle cx="270" cy="34" r="3" fill="#E3B245" class="fl"></circle>
+<path d="M34 200 L84 116 L134 200 Z" fill="#D2773D" class="fl" transform="translate(5 3)"></path>
+<path d="M34 200 L84 116 L134 200 Z" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path><path d="M84 116 L72 200 M84 116 L98 200" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M148 200 L176 186 M148 186 L176 200" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M162 184 C 150 172 160 160 162 150 C 168 162 178 168 170 182 C 168 186 164 186 162 184 Z" fill="#E3B245" class="fl"></path>
+<path d="M162 184 C 150 172 160 160 162 150 C 168 162 178 168 170 182" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="226" cy="104" r="15" fill="#FFFFFF" class="fl"></circle><circle cx="226" cy="104" r="15" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></circle>
+<path d="M204 92 C 214 86 238 86 248 92" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path><path d="M212 90 C 214 78 238 78 240 90" fill="#E3B245" class="fl"></path><path d="M212 90 C 214 78 238 78 240 90" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M206 200 C 206 150 214 128 226 122 C 238 128 246 150 246 200" fill="#1B2F56" class="fl"></path>
+<path d="M240 136 C 254 128 260 112 262 98" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<path d="M96 30 h86 q12 0 12 12 v26 q0 12 -12 12 h-58 l-14 12 v-12 h-14 q-12 0 -12 -12 v-26 q0 -12 12 -12z" fill="#1B2F56" class="fl" transform="translate(5 5)"></path>
+<path d="M96 30 h86 q12 0 12 12 v26 q0 12 -12 12 h-58 l-14 12 v-12 h-14 q-12 0 -12 -12 v-26 q0 -12 12 -12z" fill="#FFFFFF" class="fl"></path>
+<path d="M96 30 h86 q12 0 12 12 v26 q0 12 -12 12 h-58 l-14 12 v-12 h-14 q-12 0 -12 -12 v-26 q0 -12 12 -12z" fill="none" stroke="#1B2F56" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" class="ln"></path>
+<circle cx="118" cy="55" r="4" fill="#D2773D" class="fl"></circle><circle cx="138" cy="55" r="4" fill="#D2773D" class="fl"></circle><circle cx="158" cy="55" r="4" fill="#D2773D" class="fl"></circle></svg>` }
+];
+const CHOICES = [
+  { k: 'safari', t: 'Plan a desert safari', d: 'White Desert, Siwa, the Western Desert', icon: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>' },
+  { k: 'health', t: 'Plan a health trip', d: 'Black sand therapy and wellness in Safaga', icon: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.7-2.5 2-2.5 4"/><path d="M12 17h.01"/>' },
+  { k: 'booked', t: 'I already booked', d: 'Find my trip and message my guide', icon: '<path d="M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/>' },
+  { k: 'looking', t: 'Just looking around', d: 'Browse every tour first', icon: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>' },
+];
+const seen = () => localStorage.setItem('auc-seen', '1');
+function intro(n) {
+  n = Math.min(4, Math.max(1, +n || 1)); const x = SLIDES[n - 1];
+  view(`<div class="intro">
+    <div class="row spread"><span class="brand" role="img" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></span><a class="linkbtn" href="#/" id="skip">Skip</a></div>
+    <div class="intro-body"><div class="art">${x.art}</div>
+      <span class="step-of">${n} of 4</span><h1>${esc(x.h)}</h1><p class="lead">${esc(x.p)}</p></div>
+    <div class="dots" aria-hidden="true">${SLIDES.map((_, i) => `<span class="${i === n - 1 ? 'on' : ''}"></span>`).join('')}</div>
+    <a class="btn big" href="${n < 4 ? '#/start/' + (n + 1) : '#/start/choose'}">${n < 4 ? 'Next' : 'Get started'}</a></div>`, 'Welcome', { bare: true, tabs: false });
+  $('#skip').addEventListener('click', () => { seen(); tipSet(null); });
+}
+function choose() {
+  view(`<div class="intro">
+    <span class="brand" role="img" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></span>
+    <div class="stack"><h1>What brings you to AUC Tours?</h1><p class="muted">We'll show you the right tours and a quick tour of the app. You can change this later.</p></div>
+    <fieldset class="choices"><legend class="sr">What brings you here</legend>${CHOICES.map((c) => `
+      <label class="choice"><input type="radio" name="why" value="${c.k}"><span class="ci"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${c.icon}</svg></span>
+        <span class="ct"><b>${esc(c.t)}</b><span class="small muted">${esc(c.d)}</span></span><span class="ck" aria-hidden="true">${I.check}</span></label>`).join('')}</fieldset>
+    <div class="stack"><button class="btn big" type="button" id="go" disabled aria-describedby="go-h">Continue</button><span class="small muted center" id="go-h">Choose one to continue</span>
+      <a class="linkbtn center" href="#/signin" id="have">I have an account: sign in</a></div></div>`, 'What brings you here', { bare: true, tabs: false });
+  let pick = '';
+  app.querySelectorAll('input[name=why]').forEach((r) => r.addEventListener('change', () => { pick = r.value; $('#go').disabled = false; $('#go-h').hidden = true; }));
+  $('#have').addEventListener('click', () => { seen(); tipSet(null); });
+  $('#go').addEventListener('click', () => {
+    seen();
+    if (pick === 'booked') { tipSet(null); location.hash = '#/signin?to=' + encodeURIComponent('#/trip'); return; }
+    tipSet(pick); tourFilter = pick === 'safari' ? 'safari' : pick === 'health' ? 'health' : 'all'; location.hash = '#/';
+  });
+}
+
+// Shown after signing out, as in the prototype (Settings > Log out opens Welcome).
 function welcome() {
   view(`<div class="welcome">
     <div class="brand big">${LOGO}<span><b>AUC</b><span>TOURS</span></span></div>
@@ -76,7 +176,69 @@ function welcome() {
       <a class="btn ghost" href="#/signin">Sign in or create an account</a>
       <p class="small muted center">You can browse and book without an account.</p>
     </div></div>`, 'Welcome', { bare: true, tabs: false });
-  localStorage.setItem('auc-seen', '1');
+  seen();
+}
+
+// ---------- First-run tips: small bubbles that point at one control at a time, as in the prototype ----------
+// The choice on "What brings you here?" decides which tips the Tours screen shows. Each screen shows its tips once.
+const TIPS = {
+  'tours-safari': [
+    { at: '.tcard .chips .chip', t: 'Seats are live', p: "What you see is what's left on that date, so there is no need to call and check." },
+    { at: '.filters', t: 'Narrow it down', p: 'Switch between desert safaris and health trips.' },
+    { at: '#tabs [data-nav="messages"]', t: 'Every reply in one place', p: 'Messages from us and from your guide land here.' }],
+  'tours-health': [
+    { at: '.filter[data-f="health"]', t: 'Health trips', p: 'Tap here to see black sand therapy and wellness programs in Safaga.' },
+    { at: '#top [aria-label="Help"]', t: 'Ask our health team', p: 'Questions about a condition go to trained staff only. Tap Help, then Ask a health question.' }],
+  'tours-looking': [
+    { at: '.search', t: 'Search any tour', p: 'Type a place, like Siwa or Safaga.' },
+    { at: '.filters', t: 'Filter the list', p: 'Show only safaris or health trips.' },
+    { at: '#top [aria-label="Settings and profile"]', t: 'Your profile and settings', p: 'Edit your details, change your password or sign out.' }],
+  tour: [
+    { at: '.dates, #d', t: 'Pick a date', p: 'Each date shows the seats left. Full dates cannot be booked.' },
+    { at: '#policy', t: 'Know the rules first', p: 'Cancellation terms are shown here, again before you pay, and in your confirmation.' },
+    { at: '#rv', t: 'Read real reviews', p: 'Reviews come from travellers who took this trip, with our replies.' }],
+  checkout: [
+    { at: '#hold', t: 'Your seats are held', p: 'Once you continue to payment, nobody else can take them while the timer runs, so take your time with the form.' },
+    { at: '#lead', t: 'No account needed', p: 'Book as a guest. Your confirmation and booking number appear in My trips.' }],
+  trip: [
+    { at: '#bh', t: 'Trip updates show here first', p: 'Weather, a new pick-up time or a cancelled date. If something changes, your options appear here.' },
+    { at: '#guide', t: 'Meet your guide', p: 'During your trip your guide answers first. If they cannot fix it, our office takes over.' },
+    { at: '#hh', t: 'Help in one tap', p: 'Pick what is wrong and we open a request with your booking attached.' }],
+};
+const tipsDone = () => JSON.parse(localStorage.getItem('auc-tips-done') || '[]');
+const tipSet = (v) => { if (v) localStorage.setItem('auc-tipset', v); else localStorage.setItem('auc-tipset', 'none'); localStorage.setItem('auc-tips-done', '[]'); };
+function tips(key) {
+  const set = localStorage.getItem('auc-tipset');
+  if (!set || set === 'none' || tipsDone().includes(key)) return;
+  const list = (TIPS[key] || []).filter((x) => document.querySelector(x.at));
+  if (!list.length) return;
+  const mark = () => localStorage.setItem('auc-tips-done', JSON.stringify([...tipsDone(), key]));
+  const frame = $('.frame'); let i = 0; const here = routeHash;
+  const close = () => { document.querySelectorAll('.tip, .tip-ring').forEach((e) => e.remove()); removeEventListener('hashchange', close); };
+  addEventListener('hashchange', close);
+  const showTip = () => {
+    close(); addEventListener('hashchange', close);
+    if (here !== routeHash || i >= list.length) { if (i >= list.length) mark(); return; }
+    const x = list[i], el = document.querySelector(x.at); if (!el) { i++; return showTip(); }
+    el.scrollIntoView({ block: 'center' });
+    const fr = frame.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const ring = document.createElement('span'); ring.className = 'tip-ring';
+    Object.assign(ring.style, { left: (r.left - fr.left - 6) + 'px', top: (r.top - fr.top - 6) + 'px', width: (r.width + 12) + 'px', height: (r.height + 12) + 'px' });
+    const b = document.createElement('div'); b.className = 'tip'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', `Tip ${i + 1} of ${list.length}: ${x.t}`);
+    const last = i === list.length - 1;
+    b.innerHTML = `<span class="tip-c">${i + 1} of ${list.length}</span><b>${esc(x.t)}</b><span>${esc(x.p)}</span>
+      <span class="tip-f">${last ? '' : '<button type="button" class="linkbtn" data-t="skip">Skip tips</button>'}<button type="button" class="btn small" data-t="next">${last ? 'Got it' : 'Next'}</button></span>`;
+    frame.append(ring, b);
+    const below = r.bottom + 180 < innerHeight;
+    const left = Math.min(Math.max(12, r.left - fr.left + r.width / 2 - 150), fr.width - 312);
+    b.style.left = left + 'px';
+    if (below) { b.style.top = (r.bottom - fr.top + 14) + 'px'; b.classList.add('down'); } else { b.style.top = (r.top - fr.top - 14 - b.offsetHeight) + 'px'; b.classList.add('up'); }
+    b.style.setProperty('--arrow', Math.min(Math.max(16, r.left - fr.left + r.width / 2 - left - 7), 280) + 'px');
+    b.querySelector('[data-t=next]').focus({ preventScroll: true });
+    b.addEventListener('click', (e) => { const t = e.target.closest('[data-t]'); if (!t) return; if (t.dataset.t === 'skip') { localStorage.setItem('auc-tipset', 'none'); close(); return; } i++; showTip(); });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Escape') { mark(); close(); } });
+  };
+  setTimeout(showTip, 250);
 }
 
 // ---------- Sign in or create account ----------
@@ -116,7 +278,7 @@ async function signin(mode = 'in') {
 // ---------- Tours ----------
 let tourFilter = 'all', tourQuery = '';
 async function explore() {
-  view('<h1 class="h-page">Tours from Cairo</h1><p class="loading pad">Loading tours</p>', 'Tours');
+  view(`<h1 class="h-page">Tours from Cairo</h1><p class="sr" role="status">Loading tours</p><ul class="tlist pad" aria-hidden="true">${'<li class="tcard skel"><span class="sk-img"></span><span class="sk-l"></span><span class="sk-l short"></span></li>'.repeat(3)}</ul>`, 'Tours');
   const [{ tours }, r] = await Promise.all([api('GET', '/tours'), rules().catch(() => ({}))]);
   const render = () => {
     const q = tourQuery.trim().toLowerCase();
@@ -139,6 +301,7 @@ async function explore() {
     <p class="small muted" id="cnt"></p></div>
   <ul class="tlist pad" id="list"></ul>`, 'Tours');
   render();
+  tips('tours-' + (localStorage.getItem('auc-tipset') || 'none'));
   $('#q').addEventListener('input', (e) => { tourQuery = e.target.value; render(); });
   app.querySelectorAll('.filter').forEach((b) => b.addEventListener('click', () => { tourFilter = b.dataset.f; app.querySelectorAll('.filter').forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); }));
 }
@@ -161,7 +324,7 @@ async function tour(code) {
         aria-label="${day(d.start_date)}, ${d.seats_left ? d.seats_left + ' seats left' : 'full'}"><span>${day(d.start_date).split(' ')[0]}</span><b>${day(d.start_date).split(' ').slice(1).join(' ')}</b><span>${d.seats_left ? d.seats_left + ' seats left' : 'Full'}</span></button>`).join('')}</div>`
       : '<p class="card soft">New tour: dates are coming soon. <a href="#/help?topic=Question about a trip">Ask us to hear first when they open.</a></p>'}
   </section>
-  <section class="pad"><div class="card soft row nowrap"><span class="tick">${I.check}</span><span><b>${r.full_refund_days ? `Free cancellation until ${r.full_refund_days} days before` : 'Cancellation terms'}</b><br><span class="small muted">${r.full_refund_days ? `After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that. You see this again before you pay.` : policyLine(r)}</span></span></div></section>
+  <section class="pad"><div class="card soft row nowrap" id="policy"><span class="tick">${I.check}</span><span><b>${r.full_refund_days ? `Free cancellation until ${r.full_refund_days} days before` : 'Cancellation terms'}</b><br><span class="small muted">${r.full_refund_days ? `After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that. You see this again before you pay.` : policyLine(r)}</span></span></div></section>
   <section class="pad stack" aria-labelledby="i"><h2 id="i">Itinerary</h2>
     <ol class="steps">${t.itinerary.map((s) => `<li><span class="muted">${esc(s.day_label)}</span><div><b>${esc(s.title)}</b><span class="muted">${esc(s.detail || '')}</span></div></li>`).join('')}</ol></section>
   ${t.included.length ? `<section class="pad stack" aria-labelledby="inc"><h2 id="inc">What's included</h2><ul class="ticks">${t.included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
@@ -184,6 +347,7 @@ async function tour(code) {
     $('#bk-h').textContent = b.getAttribute('aria-label').split(',')[0];
   }));
   $('#book').addEventListener('click', (e) => { if (e.currentTarget.dataset.go) location.hash = e.currentTarget.dataset.go; });
+  tips('tour');
 }
 
 // ---------- Booking details (checkout) ----------
@@ -199,11 +363,11 @@ async function checkout(code, tripId) {
   view(`${stepsBar(1)}
   <div class="pad stack">
   ${tripLine(t.short_name, dep.start_date, n, t.pickup_note)}
-  <p class="row nowrap small"><span class="tick">${I.clock}</span><span>Your seats are held for ${r.hold_minutes || 15} minutes once you continue to payment.</span></p>
+  <p class="row nowrap small" id="hold"><span class="tick">${I.clock}</span><span>Your seats are held for ${r.hold_minutes || 15} minutes once you continue to payment.</span></p>
   <form id="f" novalidate class="stack">
     <div class="card"><div class="row spread nowrap"><span><b>Travellers</b><br><span class="small muted">Adults, 12 and over · ${dep.seats_left} seats left</span></span>
       <span class="stepper"><button type="button" id="minus" aria-label="One traveller fewer">−</button><b id="ncount" aria-live="polite">1</b><button type="button" id="plus" aria-label="One traveller more">+</button></span></div></div>
-    <fieldset><legend>Lead traveller</legend>
+    <fieldset id="lead"><legend>Lead traveller</legend>
       ${m ? `<p class="small muted">Signed in as ${esc(m.email)}.</p>` : '<p class="small muted">No account needed. Already booked with us? <a href="#/signin?to=' + encodeURIComponent(location.hash) + '">Sign in to fill this in</a>.</p>'}
       ${field({ id: 'tn0', label: 'Full name', value: m ? m.full_name : '', attrs: 'autocomplete="name"' })}
       ${field({ id: 'em', label: 'Email', type: 'email', value: m ? m.email : '', hint: m ? '' : 'Your confirmation and booking reference appear in My trips under this email.', attrs: 'autocomplete="email"' + (m ? ' readonly' : '') })}
@@ -222,6 +386,7 @@ async function checkout(code, tripId) {
   const setN = (v) => { n = Math.min(max, Math.max(1, v)); $('#ncount').textContent = n; $('#nx').textContent = n; $('#sub').textContent = egp(n * t.price_per_person); $('#tot').textContent = egp(n * t.price_per_person);
     const keep = [...app.querySelectorAll('#names input')].map((i) => i.value); $('#names').innerHTML = others(); keep.forEach((v, i) => { const el = $('#tn' + (i + 1)); if (el) el.value = v; }); $('#others').hidden = n === 1; $('#minus').disabled = n === 1; $('#plus').disabled = n === max; };
   $('#minus').addEventListener('click', () => setN(n - 1)); $('#plus').addEventListener('click', () => setN(n + 1)); setN(1);
+  tips('checkout');
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault(); let ok = true;
     const travellers = Array.from({ length: n }, (_, i) => { const v = $('#tn' + i).value.trim(); setErr('tn' + i, v ? '' : (i ? 'Enter this traveller\'s full name' : 'Enter your full name')); if (!v) ok = false; return v; });
@@ -346,6 +511,7 @@ async function tripPage(ref) {
   try { const { tour: t } = await api('GET', '/tours/' + encodeURIComponent(b.tour_code)); b.itinerary = t.itinerary; b.pickup_note = t.pickup_note; } catch (err) { if (err.cancelled) throw err; b.itinerary = []; }
   view(`<div class="pad stack" id="res"></div>`, b.tour_name, { title: 'My trip', back: '#/trip', right: helpBtn() });
   show(b, email, { paid: q.get('paid') === '1', moved: q.get('moved') === '1' });
+  tips('trip');
 }
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
 const started = (b) => b.start_date <= new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
@@ -423,7 +589,7 @@ function show(b, email, flags = {}) {
   </section>
   ${pickupCard(b)}
   ${itineraryCard(b)}
-  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span></section>` : ''}
+  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap" id="guide"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span></section>` : ''}
   ${progressCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Messages</h2><a class="inline-link" href="#/messages">All messages ${I.chev}</a></div>
     <ul class="msgs">${b.messages.slice(0, 2).map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>` : ''}
@@ -519,10 +685,12 @@ async function messages() {
 
 // ---------- Settings ----------
 let settingsNotice = '';
+const tipsCard = () => `<section class="card stack"><h2>Tips</h2><p class="small muted">Turn the first-run tips back on any time from here.</p><button class="btn ghost" type="button" data-tipsagain>Show the tips again</button></section>`;
+app.addEventListener('click', (e) => { if (e.target.closest('[data-tipsagain]')) { const set = localStorage.getItem('auc-tipset'); tipSet(set && set !== 'none' ? set : 'looking'); location.hash = '#/'; } });
 async function settings() {
   const a = auth.get(); const flash = settingsNotice ? notice(settingsNotice, 'ok') : ''; settingsNotice = '';
   if (!a) return view(`<h1 class="h-page">Settings</h1><div class="pad stack">${signInCard('profile')}
-    <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section></div>`, 'Settings', { title: 'Settings', back: '#/' });
+    <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section>${tipsCard()}</div>`, 'Settings', { title: 'Settings', back: '#/' });
   view(`<h1 class="h-page">Settings</h1><div class="pad stack">
     <form class="card" id="pf2" novalidate><div class="row nowrap"><span class="avatar" aria-hidden="true">${esc(a.me.full_name.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><b>${esc(a.me.full_name)}</b><br><span class="small muted">Traveller</span></span></div>
       <h2>Profile</h2>
@@ -535,6 +703,7 @@ async function settings() {
       ${field({ id: 'np', label: 'New password', type: 'password', hint: 'At least 8 characters', attrs: 'autocomplete="new-password"' })}
       <div id="pwm"></div><div class="row"><button class="btn ghost" type="submit">Change password</button></div></form>
     <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section>
+    ${tipsCard()}
     <button class="btn ghost" type="button" id="out">Sign out</button></div>`, 'Settings', { title: 'Settings', back: '#/' });
   $('#pf2').addEventListener('submit', async (e) => {
     e.preventDefault(); const name = $('#pn').value.trim(), email = $('#pe').value.trim(), phone = $('#pp').value.trim();
@@ -554,7 +723,7 @@ async function settings() {
     catch (err) { $('#pwm').innerHTML = notice(err.message); }
     btn.disabled = false; btn.textContent = 'Change password';
   });
-  $('#out').addEventListener('click', async () => { try { await api('POST', '/account/logout'); } catch { /* the session is dropped on this device anyway */ } auth.set(null); location.hash = '#/'; });
+  $('#out').addEventListener('click', async () => { try { await api('POST', '/account/logout'); } catch { /* the session is dropped on this device anyway */ } auth.set(null); location.hash = '#/welcome'; });
 }
 
 // ---------- Health questions ----------
@@ -769,8 +938,10 @@ async function route() {
   tabs.querySelectorAll('a').forEach((n) => n.removeAttribute('aria-current'));
   const cur = page === 'trip' ? 'trip' : page === 'messages' ? 'messages' : (!page ? 'explore' : null); if (cur) tabs.querySelector(`[data-nav="${cur}"]`).setAttribute('aria-current', 'page');
   try {
-    if (!page && !localStorage.getItem('auc-seen') && !me()) welcome();
+    if (!page && !localStorage.getItem('auc-seen') && !me()) { location.hash = '#/start/1'; return; }
     else if (!page) await explore();
+    else if (page === 'start' && a === 'choose') choose();
+    else if (page === 'start') intro(a);
     else if (page === 'welcome') welcome();
     else if (page === 'signin') await signin('in');
     else if (page === 'create') await signin('up');

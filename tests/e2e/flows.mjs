@@ -10,14 +10,26 @@ const newPage = async (w = 1280, h = 900) => { const p = await browser.newPage({
 const seen = (pg) => pg.addInitScript(() => localStorage.setItem('auc-seen', '1')); // skip the Welcome screen on pages that do not test it
 const p = await newPage(390, 844); // the traveller app is a phone app
 
-// Welcome, then Explore
-await p.goto(base + '/'); await p.waitForSelector('#w-explore');
-ok('welcome screen on first visit', (await p.textContent('#app')).includes('Sign in or create an account') && await p.isHidden('#tabs'));
-await p.screenshot({ path: shots + '/1-welcome.png', fullPage: true });
-await p.click('#w-explore'); await p.waitForSelector('.tcard');
+// First visit: four intro slides, "What brings you here?", then Tours with first-run tips (as in the prototype)
+await p.goto(base + '/'); await p.waitForSelector('.intro .dots');
+ok('intro slides on first visit', p.url().endsWith('#/start/1') && (await p.textContent('.step-of')) === '1 of 4' && await p.isHidden('#tabs'));
+await p.screenshot({ path: shots + '/1-intro.png', fullPage: true });
+for (const n of [2, 3, 4]) { await p.click('.intro a.btn'); await p.waitForSelector(`.step-of:text("${n} of 4")`); }
+ok('last slide says Get started', (await p.textContent('.intro a.btn')).includes('Get started'));
+await p.click('.intro a.btn'); await p.waitForSelector('.choices');
+ok('choice screen: 4 options, Continue locked', (await p.locator('.choice').count()) === 4 && await p.isDisabled('#go'));
+await p.screenshot({ path: shots + '/1a-choose.png', fullPage: true });
+await p.click('.choice:has-text("Plan a desert safari")'); ok('picking an option unlocks Continue', await p.isEnabled('#go'));
+await p.click('#go'); await p.waitForSelector('.tcard'); await p.waitForSelector('.tip');
+ok('safari choice opens Tours with tips', (await p.textContent('.tip')).includes('1 of 3') && await p.isVisible('#tabs'));
+await p.screenshot({ path: shots + '/1c-tips.png' });
+await p.click('.tip [data-t=next]'); await p.waitForSelector('.tip .tip-c:text("2 of 3")');
+await p.click('.tip [data-t=skip]'); ok('Skip tips closes them', (await p.locator('.tip').count()) === 0 && await p.evaluate(() => localStorage.getItem('auc-tipset') === 'none'));
+await p.click('.filter[data-f="all"]'); await p.waitForSelector('.tcard >> nth=2');
 ok('explore shows 3 tours', (await p.locator('.tcard').count()) === 3 && (await p.textContent('#cnt')).includes('3 tours'));
 ok('explore shows next seats for W&B', (await p.textContent('main')).includes('4 seats left') && (await p.textContent('main')).includes('Next: Thu 10 Dec'));
-ok('welcome not shown again', await p.evaluate(() => localStorage.getItem('auc-seen') === '1') && await p.isVisible('#tabs'));
+ok('intro not shown again', await p.evaluate(() => localStorage.getItem('auc-seen') === '1') && await p.isVisible('#tabs'));
+await p.goto(base + '/#/'); await p.waitForSelector('.tcard'); ok('second visit opens Tours directly', !p.url().includes('#/start'));
 await p.fill('#q', 'siwa'); ok('search narrows the list', (await p.locator('.tcard').count()) === 1 && (await p.textContent('#cnt')).includes('1 tour'));
 await p.fill('#q', ''); await p.click('.filter[data-f="health"]'); ok('health filter shows the Safaga trip', (await p.locator('.tcard').count()) === 1 && (await p.textContent('.tcard')).includes('Safaga'));
 await p.click('.filter[data-f="all"]'); ok('all filter restores the list', (await p.locator('.tcard').count()) === 3);
@@ -73,7 +85,7 @@ await p.screenshot({ path: shots + '/5-paid.png', fullPage: true });
 // My trip: shows booking, messages, pick-up, cancel with confirm
 ok('my trip finds booking', (await p.textContent('#res')).includes(ref) && (await p.textContent('#bh')).includes('White & Black'));
 ok('my trip shows confirmation message', (await p.textContent('.msgs')).includes('Booking confirmation') && (await p.textContent('.msgs')).includes(ref));
-await p.click('text=All messages'); await p.waitForSelector('.msgs');
+await p.click('text=All messages'); await p.waitForURL(/#\/messages/); await p.waitForSelector('h1.h-page:text("Messages")'); await p.waitForSelector('.msgs');
 ok('messages tab shows the confirmation', (await p.textContent('.msgs')).includes('Booking confirmation') && (await p.textContent('main')).includes(ref));
 await p.screenshot({ path: shots + '/5b-messages.png', fullPage: true });
 await p.click('#tabs [data-nav="trip"]'); await p.waitForSelector('#rf');
@@ -120,9 +132,10 @@ await p.goto(base + '/#/tour/zz'); await p.waitForSelector('.note'); ok('bad tou
 const m = await newPage(390, 844); await m.goto(base + '/#/tour/si'); await m.waitForSelector('.date');
 ok('phone no horizontal scroll', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 await m.screenshot({ path: shots + '/7-phone-tour.png', fullPage: true });
-await m.goto(base + '/'); await m.waitForSelector('#w-explore');
-ok('welcome shows before sign in', await m.isVisible('#w-explore'));
-await m.click('text=Sign in or create an account'); await m.waitForSelector('#af');
+await m.goto(base + '/'); await m.waitForSelector('.intro');
+await m.click('#skip'); await m.waitForSelector('.tcard');
+ok('Skip on the intro opens Tours as a guest, with no tips', !(await m.evaluate(() => localStorage.getItem('auc-account'))) && (await m.locator('.tip').count()) === 0);
+await m.goto(base + '/#/start/choose'); await m.waitForSelector('#have'); await m.click('#have'); await m.waitForSelector('#af');
 ok('sign in page has no name field', (await m.locator('#an').count()) === 0 && await m.isHidden('#tabs'));
 await m.click('[role=tab]:has-text("Create account")'); await m.waitForSelector('#an');
 await m.click('#af button[type=submit]'); ok('create account validates', await m.isVisible('#an-e') && await m.isVisible('#ae-e') && await m.isVisible('#ap-e'));
@@ -131,8 +144,10 @@ ok('short password refused', (await m.textContent('#ap-e')).includes('8 characte
 await m.fill('#ap', 'e2e-pass-123'); await m.fill('#aph', '+20 100 555 0100'); await m.click('#af button[type=submit]'); await m.waitForSelector('text=No trips yet');
 ok('new account lands on empty My trips', (await m.locator('.trip-card').count()) === 0 && (await m.getAttribute('#tabs [data-nav="trip"]', 'aria-current')) === 'page');
 await m.screenshot({ path: shots + '/7b-account-empty.png', fullPage: true });
-await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#out'); await m.click('#out'); await m.waitForSelector('.tcard');
-ok('sign out returns to tours', await m.evaluate(() => !localStorage.getItem('auc-account')) && (await m.locator('.tcard').count()) === 3);
+await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#out'); await m.click('#out'); await m.waitForSelector('#w-explore');
+ok('sign out opens the Welcome screen', await m.evaluate(() => !localStorage.getItem('auc-account')) && (await m.textContent('#app')).includes('Sign in or create an account') && await m.isHidden('#tabs'));
+await m.screenshot({ path: shots + '/1d-welcome.png', fullPage: true });
+await m.click('#w-explore'); await m.waitForSelector('.tcard'); ok('Welcome Explore tours opens Tours', (await m.locator('.tcard').count()) === 3);
 await m.goto(base + '/#/signin'); await m.waitForSelector('#af');
 await m.fill('#ae', 'e2e.account@example.com'); await m.fill('#ap', 'wrong-pass-123'); await m.click('#af button[type=submit]'); await m.waitForSelector('#am .note.bad');
 ok('wrong account password', (await m.textContent('#am')).includes('Wrong email or password'));
@@ -151,7 +166,7 @@ ok('booking appears in My trips list', (await m.locator('.trip-card').count()) =
 await m.screenshot({ path: shots + '/7c-my-trips.png', fullPage: true });
 await m.click('.trip-card'); await m.waitForSelector('#bh');
 ok('trip card opens the trip', (await m.textContent('#res')).includes(accRef) && (await m.locator('#pf').count()) === 1);
-await m.click('#tabs [data-nav="messages"]'); await m.waitForSelector('.msgs');
+await m.click('#tabs [data-nav="messages"]'); await m.waitForSelector('h1.h-page:text("Messages")'); await m.waitForSelector('.msgs');
 ok('messages tab shows the account confirmation', (await m.textContent('.msgs')).includes('Booking confirmation') && (await m.textContent('main')).includes(accRef));
 // settings: profile, about pages, sign out
 await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#pf2');
@@ -166,7 +181,7 @@ for (const [link, h1, text] of [['Contact us', 'Contact us', '+20 2 2795 1234'],
   if (link === 'Privacy notice') await m.screenshot({ path: shots + '/2b-privacy.png', fullPage: true });
   await m.click('[data-back]'); await m.waitForSelector('#pf2');
 }
-await m.click('#out'); await m.waitForSelector('.tcard');
+await m.click('#out'); await m.waitForSelector('#w-explore');
 await m.goto(base + '/#/settings'); await m.waitForSelector('h2:has-text("Sign in to see your profile")');
 ok('settings asks to sign in when signed out', (await m.locator('#pf2').count()) === 0 && (await m.locator('.menu a').count()) === 3);
 

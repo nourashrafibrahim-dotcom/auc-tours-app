@@ -7,3 +7,4 @@ for f in $(ls supabase/migrations/*.sql | sort); do psql -q -v ON_ERROR_STOP=1 -
 psql -q -v ON_ERROR_STOP=1 -d $DB -f supabase/seed.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/checks.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/rules.sql
+psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/messages.sql

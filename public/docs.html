@@ -62,6 +62,10 @@
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/cancel</code></div>
     <p>Cancels a confirmed booking, frees its seats and records the refund from the Admin terms.</p>
     <pre>{ "email": "guest@example.com" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/pickup</code></div>
+    <p>Adds or changes where the guest is picked up (hotel, or flight for health trips). Allowed until the trip starts.</p>
+    <pre>{ "email": "guest@example.com", "pickup": "Cairo Marriott, Zamalek" }</pre></div>
+  <p>Every booking response includes <code>messages</code>: the confirmation, pre-trip details and cancellation notes written from the Admin templates.</p>
 </section>
 
 <section>
@@ -74,7 +78,9 @@
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures</code></div>
     <p>Tour management: every departure with guide, seats, minimum check, preparation cost and revenue. Customer care and managing director.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures/{trip_id}</code></div>
-    <p>One departure: guest list with travellers and pick-up, and the preparation checklist.</p></div>
+    <p>One departure: guest list with travellers and pick-up, the preparation checklist, and how many bookings have their pre-trip details.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/pretrip</code></div>
+    <p>Sends the pre-trip details now to every confirmed booking that does not have them yet. They also go automatically the day before departure.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/approvals</code></div>
     <p>Refund exceptions and remedies, waiting ones first.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/approvals/{id}</code></div>

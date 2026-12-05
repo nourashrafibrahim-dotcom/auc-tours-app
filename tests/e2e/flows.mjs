@@ -50,12 +50,20 @@ await p.screenshot({ path: shots + '/5-done.png', fullPage: true });
 // My trip: shows booking, cancel with confirm
 await p.click('text=Open My trip'); await p.waitForSelector('#bh');
 ok('my trip finds booking', (await p.textContent('#res')).includes(ref));
+ok('my trip shows confirmation message', (await p.textContent('.msgs')).includes('Booking confirmation') && (await p.textContent('.msgs')).includes(ref));
+ok('pick-up shown for editing', (await p.inputValue('#pu')) === 'Hotel Nile');
+await p.fill('#pu', ''); await p.click('text=Save pick-up'); ok('empty pick-up refused', await p.isVisible('#pu-e'));
+await p.fill('#pu', 'Cairo Marriott, Zamalek'); await p.click('text=Save pick-up'); await p.waitForSelector('text=Pick-up saved');
+ok('pick-up saved', (await p.inputValue('#pu')) === 'Cairo Marriott, Zamalek');
 await p.click('#c1'); await p.waitForSelector('#c2');
 ok('cancel asks to confirm', (await p.textContent('#cx')).includes('cannot be undone'));
 await p.screenshot({ path: shots + '/6-cancel-confirm.png', fullPage: true });
 await p.click('#c3'); ok('keep booking returns', await p.isVisible('#c1'));
 await p.click('#c1'); await p.click('#c2'); await p.waitForSelector('text=Cancelled. Refund');
 ok('cancel shows refund', (await p.textContent('#res')).includes('19,000'));
+ok('cancellation message', (await p.textContent('.msgs')).includes('Cancellation confirmed'));
+ok('cancelled booking has no pick-up card', (await p.locator('#ph').count()) === 0);
+await p.screenshot({ path: shots + '/6b-cancelled-messages.png', fullPage: true });
 
 // My trip wrong email
 await p.fill('#em', 'someone@example.com'); await p.click('text=Find booking'); await p.waitForSelector('.note.bad');
@@ -82,6 +90,9 @@ if (process.env.E2E_CC_PW) {
   await s.screenshot({ path: shots + '/8-staff-departures.png', fullPage: true });
   await s.click('tbody tr >> nth=0 >> text=Open'); await s.waitForSelector('text=Guests');
   ok('departure guests 4 bookings', (await s.locator('.card:has(h2:text-is("Guests")) tbody tr').count()) === 4);
+  ok('pre-trip card shows none sent', (await s.textContent('#preh + p + p')).includes('Sent to 0 of 4'));
+  await s.click('#sendpre'); await s.waitForSelector('text=Sent to all 4 bookings');
+  ok('send now sends to all', (await s.textContent('main')).includes('Sent to all 4 bookings') && (await s.locator('#sendpre').count()) === 0);
   await s.screenshot({ path: shots + '/9-staff-departure.png', fullPage: true });
   await s.click('text=Approvals'); await s.waitForSelector('text=Waiting');
   ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);

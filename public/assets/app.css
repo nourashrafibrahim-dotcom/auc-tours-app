@@ -117,3 +117,7 @@ main:focus, #pane:focus { outline: none; }
 .soft { background: var(--page); }
 .signin { max-width: 460px; width: 100%; justify-self: center; }
 .field { align-content: start; }
+.msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.msgs li { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.msgs li:first-child { border-top: 0; padding-top: 0; }
+.msgs p { margin: 0; }

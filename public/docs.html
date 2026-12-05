@@ -65,6 +65,12 @@
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/pickup</code></div>
     <p>Adds or changes where the guest is picked up (hotel, or flight for health trips). Allowed until the trip starts.</p>
     <pre>{ "email": "guest@example.com", "pickup": "Cairo Marriott, Zamalek" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/health-questions</code></div>
+    <p>Asks the health team a question. Needs <code>consent: true</code>; a phone number when the reply should come by phone or WhatsApp. The question is encrypted by the API before it is stored, so the database holds only ciphertext. Returns a reference like <code>HQ-501</code>.</p>
+    <pre>{ "topic": "Medication and travel", "question": "…", "name": "Klaus Becker", "email": "guest@example.com", "reply_by": "App and email", "consent": true }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/health-questions/{reference}?email=…</code></div><p>The guest's own question and the health team's answer, if any.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/health</code></div><p>Health team only (staff with health access): every question, decrypted, with the reply deadline and the guest's confirmed trips. Other staff get 403.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/health/{reference}/answer</code></div><p>Health team only. Stores the answer encrypted.</p><pre>{ "answer": "…" }</pre></div>
   <p>Every booking response includes <code>messages</code>: the confirmation, pre-trip details and cancellation notes written from the Admin templates.</p>
 </section>
 

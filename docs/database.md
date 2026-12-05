@@ -16,7 +16,7 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 | Tours | destination, tour, tour_itinerary_day, tour_inclusion | Tour. destination (gap) and tour_itinerary_day (gap E1) are new; tour_inclusion holds the included and not included lists |
 | Trips | trip, trip_milestone, trip_preparation, supplier | Trip, Trip Milestone, Trip Preparation, Supplier |
 | Bookings | booking, booking_traveller | Booking, Booking Traveller |
-| Health | health_question | Health Question (question and answer stored encrypted by the API) |
+| Health | health_question | Health Question. The API encrypts the question and answer (AES-256-GCM, key in the Vercel variable HEALTH_KEY) before they are stored, so the database holds ciphertext. Only staff with health_access read them |
 | Feedback | feedback, public_review | Feedback, Public Review |
 | Requests | request, request_update | Request, Request Update. request also carries the managing director's approval |
 | Admin | setting, message_template | Setting. message_template is new (gap E4) |

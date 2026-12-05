@@ -69,6 +69,19 @@ await p.screenshot({ path: shots + '/6b-cancelled-messages.png', fullPage: true 
 await p.fill('#em', 'someone@example.com'); await p.click('text=Find booking'); await p.waitForSelector('.note.bad');
 ok('wrong email refused politely', (await p.textContent('#msg')).includes('could not find'));
 
+// Health question: consent and phone rules, send, then the health team answers
+await p.goto(base + '/#/tour/he'); await p.waitForSelector('text=Ask a health question');
+await p.click('text=Ask a health question'); await p.waitForSelector('#hf');
+await p.click('text=Send to the health team'); ok('health form validation', await p.isVisible('#ht-e') && await p.isVisible('#hc-e'));
+await p.selectOption('#ht', 'Medication and travel'); await p.fill('#hq', 'I take blood pressure tablets. Can I join the sand sessions?');
+await p.fill('#hn', 'E2E Guest'); await p.fill('#he', 'e2e.guest@example.com');
+await p.selectOption('#hr', 'WhatsApp'); ok('phone appears for WhatsApp', !(await p.isHidden('#hpw')));
+await p.click('text=Send to the health team'); ok('phone required for WhatsApp', await p.isVisible('#hp-e'));
+await p.selectOption('#hr', 'App and email'); await p.check('#hc'); await p.click('text=Send to the health team'); await p.waitForSelector('text=Question sent');
+const hqRef = (await p.inputValue('#lr')); ok('health reference HQ-', /^HQ-\d+$/.test(hqRef), hqRef);
+await p.click('text=Check answer'); await p.waitForSelector('#lm .note'); ok('no answer yet', (await p.textContent('#lm')).includes('No answer yet'));
+await p.screenshot({ path: shots + '/13-health-question.png', fullPage: true });
+
 // Unknown page and bad tour
 await p.goto(base + '/#/nowhere'); await p.waitForSelector('h1'); ok('unknown page', (await p.textContent('h1')).includes('not found'));
 await p.goto(base + '/#/tour/zz'); await p.waitForSelector('.note'); ok('bad tour code', (await p.textContent('main')).includes('No such tour'));
@@ -159,6 +172,21 @@ if (process.env.E2E_MD_PW) {
   await s.click('#pub'); await s.waitForSelector('text=Unpublished.');
   await v.reload(); await v.waitForSelector('article');
   ok('unpublished tour hidden', !(await v.textContent('main')).includes('Fayoum Lakes'));
+}
+if (process.env.E2E_HT_PW) {
+  await s.click('#out'); await s.waitForSelector('#em');
+  await s.fill('#em', 'salma.nabil@auctours.example'); await s.fill('#pw', process.env.E2E_HT_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+  ok('health team sees the menu item', (await s.locator('.side >> text=Health questions').count()) === 1);
+  await s.click('.side >> text=Health questions'); await s.waitForSelector('form[data-ref]');
+  ok('question in the queue', (await s.textContent('#pane')).includes('blood pressure'));
+  await s.fill(`#a-${hqRef}`, 'Yes, with a note from your doctor. Bring your tablets.'); await s.click(`form[data-ref="${hqRef}"] button[type=submit]`); await s.waitForSelector('text=Answered');
+  await s.screenshot({ path: shots + '/14-staff-health.png', fullPage: true });
+  await p.goto(base + '/#/health'); await p.waitForSelector('#lr'); await p.fill('#lr', hqRef); await p.fill('#le', 'e2e.guest@example.com');
+  await p.click('text=Check answer'); await p.waitForSelector('text=Answer from the health team');
+  ok('guest reads the answer', (await p.textContent('#lm')).includes('Bring your tablets'));
+  await s.click('#out'); await s.waitForSelector('#pw');
+  await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+  ok('customer care has no health menu', (await s.locator('.side >> text=Health questions').count()) === 0);
 }
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();

@@ -6,12 +6,13 @@ const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null')
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
 const MENU = [['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
+const menu = () => (S.get() || {}).staff?.health_access ? [...MENU, ['health', 'Health questions']] : MENU;
 
 function shell(cur, html, title) {
   const me = S.get().staff;
   $('#acct').innerHTML = `<span class="small muted who">${esc(me.full_name)}, ${esc(me.role)}</span><button type="button" class="linkbtn" id="out">Sign out</button>`;
   $('#out').addEventListener('click', async () => { try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
-  root.innerHTML = `<main class="console"><nav class="side" aria-label="Console">${MENU.map(([k, l]) => `<a href="#/${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav><section id="pane" tabindex="-1">${html}</section></main>`;
+  root.innerHTML = `<main class="console"><nav class="side" aria-label="Console">${menu().map(([k, l]) => `<a href="#/${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav><section id="pane" tabindex="-1">${html}</section></main>`;
   document.title = title + ' · AUC Tours staff';
   $('#pane').focus({ preventScroll: true });
 }
@@ -144,7 +145,7 @@ async function approvals() {
 async function settings() {
   shell('settings', '<h1>Settings</h1><p class="loading">Loading</p>', 'Settings');
   // Only settings that a feature of this app already uses. Others are added with their feature.
-  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent'];
+  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'health_reply_hours'];
   const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
   const md = isMD();
@@ -277,6 +278,34 @@ async function designEdit(code) {
   });
 }
 
+// ---------- Health questions (health team only) ----------
+async function healthQueue() {
+  shell('health', '<h1>Health questions</h1><p class="loading">Loading</p>', 'Health questions');
+  const { questions: all } = await call('GET', '/staff/health');
+  const open = all.filter((q) => !q.answered_at), done = all.filter((q) => q.answered_at);
+  const late = (q) => !q.answered_at && new Date(q.due_at) < new Date();
+  const card = (q) => `<div class="card soft" id="q-${esc(q.reference)}">
+    <div class="row spread"><h3>${esc(q.reference)}: ${esc(q.topic || 'Question')}</h3>${q.answered_at ? `<span class="chip green">Answered</span>` : late(q) ? `<span class="chip red">Reply overdue</span>` : `<span class="chip">Reply by ${when(q.due_at)}</span>`}</div>
+    <p class="small muted">${esc(q.asker_name)}, ${esc(q.asker_email)}${q.phone ? ', ' + esc(q.phone) : ''}. Wants a reply by ${esc(q.reply_by.toLowerCase())}. ${q.bookings ? 'Booked: ' + esc(q.bookings) + '.' : 'No confirmed booking yet.'} Asked ${when(q.asked_at)}.</p>
+    <p>${esc(q.question)}</p>
+    ${q.answered_at ? `<div class="note ok"><b>Answer</b> <span class="small">by ${esc(q.answered_by || 'health team')}, ${when(q.answered_at)}</span><br>${esc(q.answer)}</div>`
+      : `<form data-ref="${esc(q.reference)}" novalidate><div class="field"><label for="a-${esc(q.reference)}">Your answer</label><textarea id="a-${esc(q.reference)}" rows="3"></textarea><span class="err" id="a-${esc(q.reference)}-e" hidden></span></div>
+         <div data-msg></div><div class="row"><button class="btn" type="submit">Send answer</button></div>
+         ${q.reply_by !== 'App and email' ? `<p class="small muted">The guest asked for a ${esc(q.reply_by.toLowerCase())}. Record what you told them here as well.</p>` : ''}</form>`}</div>`;
+  pane(`<h1>Health questions</h1><p class="muted">Sensitive data: only the health team sees this page. Answer each question within the reply time set in Settings.</p>
+    <section class="card"><h2>Waiting (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">No open questions.</p>'}</section>
+    <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
+  root.querySelectorAll('form[data-ref]').forEach((f) => f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ta = f.querySelector('textarea'), a = ta.value.trim();
+    setErr(ta.id, a.length >= 5 ? '' : 'Write an answer'); if (a.length < 5) { ta.focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try { await call('POST', `/staff/health/${f.dataset.ref}/answer`, { answer: a }); await healthQueue(); $('#q-' + f.dataset.ref)?.scrollIntoView(); }
+    catch (err) { f.querySelector('[data-msg]').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send answer'; }
+  }));
+}
+const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
+
 // ---------- Router ----------
 async function route() {
   const s = S.get();
@@ -285,6 +314,7 @@ async function route() {
   try {
     if (page === 'approvals') await approvals();
     else if (page === 'settings') await settings();
+    else if (page === 'health') await healthQueue();
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);

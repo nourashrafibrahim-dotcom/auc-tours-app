@@ -259,6 +259,19 @@ ok('manager replied', (await s.textContent('#pane')).includes('favourite part'))
 await s.screenshot({ path: shots + '/20-staff-reviews.png', fullPage: true });
 await p.reload(); await p.waitForSelector('#rv');
 ok('reply shows on the tour page', (await p.textContent('main')).includes('favourite part'));
+
+// Weekly summary (managing director): measures, trips with profit, print button, earlier week
+await s.click('.side >> text=This week'); await s.waitForSelector('.kpis');
+const wk = await s.textContent('#pane');
+ok('summary has 5 measures', (await s.locator('.kpis >> nth=0 >> .kpi').count()) === 5);
+ok('summary trips show profit', wk.includes('Profit') && wk.includes('All these trips'));
+ok('summary shows contacts', wk.includes('How people contacted us'));
+await s.screenshot({ path: shots + '/21-this-week.png', fullPage: true });
+await s.click('text=Earlier week'); await s.waitForSelector('text=Later week');
+ok('earlier week opens', !(await s.textContent('#pane h1')).startsWith('This week'));
+await s.click('#out'); await s.waitForSelector('#em');
+await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+ok('customer care has no This week item', (await s.locator('.side >> text=This week').count()) === 0);
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 for (const r of results) console.log(r.join('  '));

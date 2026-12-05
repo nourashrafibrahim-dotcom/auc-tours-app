@@ -213,7 +213,7 @@ insert into setting(category,name,value,unit,description) values ('Response Targ
 insert into setting(category,name,value,unit,description) values ('Service Rules','low_score',2,'of 5','A score at or below this opens a recovery case');
 insert into setting(category,name,value,unit,description) values ('Service Rules','auto_close_days',7,'days','Close a request this many days after our last reply when the guest does not answer');
 insert into setting(category,name,value,unit,description) values ('Targets','target_reply_minutes',15,'min','Weekly target: reply time');
-insert into setting(category,name,value,unit,description) values ('Targets','target_online_percent',70,'%','Weekly target: share of bookings made online');
+insert into setting(category,name,value,unit,description) values ('Targets','target_online_percent',70,'%','Weekly target: share of guest contacts that need no phone call');
 insert into setting(category,name,value,unit,description) values ('Targets','target_fill_percent',90,'%','Weekly target: seats filled');
 insert into setting(category,name,value,unit,description) values ('Targets','target_score',4.5,'of 5','Weekly target: average trip score');
 insert into setting(category,name,value,unit,description) values ('Targets','target_reviews_percent',100,'%','Weekly target: reviews answered in time');

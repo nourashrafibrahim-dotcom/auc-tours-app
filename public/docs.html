@@ -109,6 +109,8 @@
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/queue/{reference}/escalate</code></div>
     <p>Sends a refund exception or a remedy to Approvals. The managing director's decision comes back to the request thread as a note, and the request returns to the owner to tell the guest.</p>
     <pre>{ "kind": "Exception", "amount": 9500, "proposal": "Full refund outside the terms", "reason": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/summary?week=YYYY-MM-DD</code></div>
+    <p>Managing director only. The weekly summary for the calendar week holding that date (default: this week), worked out from the database: five measures against the targets in Settings (median first reply, contacts with no phone call, trips that meet their minimum, average trip score, reviews answered in time), trips this week and next with money taken, recorded costs and profit, scores and reviews per tour, and customer service by channel, reason and time of day.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/reviews</code></div>
     <p>Every public review, unanswered first, with the reply deadline (review reply hours in Settings), whether it is overdue or was answered in time, the private score and any recovery case.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/reviews/{id}/reply</code></div><p>Managing director only. Posts the public reply.</p><pre>{ "reply": "…" }</pre></div>

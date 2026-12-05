@@ -5,7 +5,7 @@ const root = $('#root');
 const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null'), set: (v) => v ? sessionStorage.setItem('auc-staff', JSON.stringify(v)) : sessionStorage.removeItem('auc-staff') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
-const MENU = [['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
+const MENU = [['queue', 'Service queue'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
 const menu = () => (S.get() || {}).staff?.health_access ? [...MENU, ['health', 'Health questions']] : MENU;
 
 function shell(cur, html, title) {
@@ -131,7 +131,7 @@ async function approvals() {
   <div id="msg"></div>
   <section class="card"><h2>Waiting (${waiting.length})</h2>${waiting.length ? waiting.map((x) => `<div class="card soft">
     <div class="row spread"><h3>${esc(x.subject)}</h3>${x.amount ? `<b>${egp(x.amount)}</b>` : ''}</div>
-    <p class="small muted">${esc(x.type)} for ${esc(x.guest || 'a guest')}${x.reference ? ', booking ' + esc(x.reference) : ''}. Raised by ${esc(x.raised_by || 'staff')}.</p>
+    <p class="small muted">${esc(x.type)} for ${esc(x.guest || 'a guest')}${x.booking ? ', booking ' + esc(x.booking) : ''}. Raised by ${esc(x.raised_by || 'staff')}. <a href="#/queue/${esc(x.reference)}">Open the request</a></p>
     ${isMD() ? `<div class="row"><button class="btn green" data-id="${x.id}" data-d="Approved">Approve</button><button class="btn ghost" data-id="${x.id}" data-d="Declined">Decline</button></div>` : ''}</div>`).join('') : '<p class="muted">Nothing is waiting for a decision.</p>'}</section>
   <section class="card"><h2>Decided</h2>${a.filter((x) => x.approval_status !== 'Waiting').map((x) => `<p><span class="chip ${x.approval_status === 'Approved' ? 'green' : 'grey'}">${esc(x.approval_status)}</span> ${esc(x.subject)}, ${esc(x.guest || '')} <span class="small muted">by ${esc(x.decided_by || '')}</span></p>`).join('') || '<p class="muted">None yet.</p>'}</section>`);
   root.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', async () => {
@@ -145,7 +145,7 @@ async function approvals() {
 async function settings() {
   shell('settings', '<h1>Settings</h1><p class="loading">Loading</p>', 'Settings');
   // Only settings that a feature of this app already uses. Others are added with their feature.
-  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'health_reply_hours'];
+  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'health_reply_hours'];
   const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
   const md = isMD();
@@ -306,13 +306,133 @@ async function healthQueue() {
 }
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
 
+// ---------- Service queue (processes 5 and 6) ----------
+const VIEWS = [['open', 'All open', (r) => r.status !== 'Closed'], ['reply', 'Needs a reply', (r) => r.status !== 'Closed' && r.waiting_on === 'Staff'],
+  ['complaints', 'Complaints', (r) => r.status !== 'Closed' && r.type === 'Complaint'], ['trip', 'During a trip', (r) => r.status !== 'Closed' && r.during_trip],
+  ['approval', 'With the manager', (r) => r.approval_status === 'Waiting'], ['mine', 'No owner yet', (r) => r.status !== 'Closed' && !r.owner], ['closed', 'Closed', (r) => r.status === 'Closed']];
+const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+const stateChip = (r) => r.status === 'Closed' ? '<span class="chip grey">Closed</span>' : r.approval_status === 'Waiting' ? '<span class="chip">With the manager</span>'
+  : r.overdue ? '<span class="chip red">Reply overdue</span>' : r.needs_first_reply ? '<span class="chip red">New</span>' : r.waiting_on === 'Guest' ? '<span class="chip green">Waiting for guest</span>' : '<span class="chip">Guest replied</span>';
+let qview = 'open';
+async function queue() {
+  shell('queue', '<h1>Service queue</h1><p class="loading">Loading</p>', 'Service queue');
+  const { requests: all, topics, channels } = await call('GET', '/staff/queue');
+  const rows = all.filter(VIEWS.find((v) => v[0] === qview)[2]);
+  pane(`<div class="row spread"><h1>Service queue</h1><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a call or message</button></div>
+  <form class="card" id="logf" novalidate aria-labelledby="logh" hidden><h2 id="logh">Log a call or message</h2><p class="small muted">For guests who phoned, wrote on WhatsApp or emailed. It joins the queue like a message from the app.</p>
+    <div class="two">${field({ id: 'ln', label: 'Guest name', attrs: 'autocomplete="off"' })}${field({ id: 'le', label: 'Guest email', type: 'email', attrs: 'autocomplete="off"' })}
+      <div class="field"><label for="lc">How they contacted us</label><select id="lc">${channels.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
+      <div class="field"><label for="lt">What it is about</label><select id="lt">${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
+      ${field({ id: 'lb', label: 'Booking reference (optional)', attrs: 'autocapitalize="characters"' })}
+      <div class="field"><label for="lp">Priority</label><select id="lp"><option>Normal</option><option>Low</option><option>High</option><option>Urgent</option></select></div></div>
+    <div class="field"><label for="lm">What the guest said</label><textarea id="lm" rows="3"></textarea><span class="err" id="lm-e" hidden></span></div>
+    <div id="logm"></div><div class="row"><button class="btn" type="submit">Add to the queue</button></div></form>
+  <nav class="views" aria-label="Views">${VIEWS.map(([k, l, f]) => `<a href="#/queue" data-v="${k}" ${k === qview ? 'aria-current="page"' : ''}>${l} <span class="count">${all.filter(f).length}</span></a>`).join('')}</nav>
+  <section class="card"><div class="row spread"><h2>${VIEWS.find((v) => v[0] === qview)[1]}</h2><span class="small muted">${qview === 'closed' ? 'Last 30 days, newest first' : 'Oldest waiting first'}</span></div>
+    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Waiting</th><th scope="col">Request</th><th scope="col">Priority</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Owner</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
+    ${(qview === 'closed' ? [...rows].reverse() : rows).map((r) => `<tr><td><b>${esc(r.contact_name)}</b><br><span class="small muted">${r.tour ? esc(r.tour) + ', ' + day(r.start_date) : 'No booking linked'}</span></td><td class="nowrap">${r.status === 'Closed' ? '' : ago(r.last_update_at)}</td>
+      <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${r.priority === 'Normal' ? '' : `<span class="chip ${['High', 'Urgent'].includes(r.priority) ? 'red' : 'grey'}">${esc(r.priority)}</span>`}</td><td>${esc(r.type)}</td><td>${esc(r.channel)}</td><td>${esc(r.owner || '')}</td>
+      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing here right now.</p>'}</section>`);
+  root.querySelectorAll('[data-v]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); qview = a.dataset.v; queue(); }));
+  const lb = $('#logb'), lf = $('#logf');
+  lb.addEventListener('click', () => { const open = lf.hidden; lf.hidden = !open; lb.setAttribute('aria-expanded', String(open)); if (open) $('#ln').focus(); });
+  lf.addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#logm').innerHTML = '';
+    const v = { name: $('#ln').value.trim(), email: $('#le').value.trim(), channel: $('#lc').value, topic: $('#lt').value, booking_reference: $('#lb').value.trim().toUpperCase(), priority: $('#lp').value, message: $('#lm').value.trim() };
+    const errs = { ln: v.name.length >= 2 ? '' : 'Enter the guest\'s name', le: validEmail(v.email) ? '' : 'Enter the guest\'s email', lb: !v.booking_reference || /^AT-\d+$/.test(v.booking_reference) ? '' : 'A booking reference looks like AT-4201', lm: v.message.length >= 5 ? '' : 'Write what the guest said' };
+    Object.entries(errs).forEach(([k, m]) => setErr(k, m)); const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Adding';
+    try { const r = await call('POST', '/staff/queue', v); location.hash = '#/queue/' + r.reference; }
+    catch (err) { $('#logm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Add to the queue'; }
+  });
+}
+
+async function request(ref) {
+  shell('queue', `<a class="back" href="#/queue">‹ Service queue</a><p class="loading">Loading</p>`, ref);
+  const { request: r } = await call('GET', `/staff/queue/${encodeURIComponent(ref)}`);
+  const { staff } = await call('GET', '/staff/queue');
+  const me = S.get().staff;
+  const closed = r.status === 'Closed';
+  pane(`<a class="back" href="#/queue">‹ Service queue</a>
+  <div class="row spread"><h1>${esc(r.reference)}: ${esc(r.subject)}</h1>${stateChip(r)}</div>
+  <div class="facts"><div class="fact"><span>Guest</span><b>${esc(r.contact_name)}</b><span class="small muted">${esc(r.contact_email)}</span></div>
+    <div class="fact"><span>Booking</span><b>${r.booking ? esc(r.booking) : 'None linked'}</b>${r.tour ? `<span class="small muted">${esc(r.tour)}, ${day(r.start_date)}${r.during_trip ? ', running now' : ''}</span>` : ''}</div>
+    <div class="fact"><span>Came in by</span><b>${esc(r.channel)}</b><span class="small muted">${when(r.created_at)}</span></div>
+    <div class="fact"><span>First reply</span><b>${r.first_response_at ? ago(r.created_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>
+  <div class="two start">
+  <section class="card" aria-labelledby="th"><h2 id="th">Conversation</h2>
+    <ul class="msgs">${r.updates.map((u) => `<li class="${u.internal ? 'internal' : ''}"><div class="row spread"><b>${u.from_guest ? esc(r.contact_name) : esc(u.staff || 'AUC Tours')}${u.internal ? ' <span class="chip grey">Internal note</span>' : ''}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
+    <form id="rf" novalidate>
+      <div class="field"><label for="rm">${closed ? 'Internal note' : 'Reply to ' + esc(r.contact_name.split(' ')[0])}</label><textarea id="rm" rows="4"></textarea><span class="err" id="rm-e" hidden></span></div>
+      ${closed ? '' : `<p class="small muted">Templates: ${r.templates.map((t) => `<button type="button" class="linkbtn" data-tpl="${esc(t.body)}">${esc(t.name.replace('Reply: ', ''))}</button>`).join(' · ')}</p>
+      <label class="check"><input type="checkbox" id="ri"> Internal note, not sent to the guest</label>`}
+      <div id="rmm"></div><div class="row"><button class="btn" type="submit">${closed ? 'Add note' : 'Send reply'}</button></div></form></section>
+  <div class="stack">
+  <form class="card" id="hf" novalidate aria-labelledby="hh"><h2 id="hh">Handling</h2>
+    <div class="field"><label for="ho">Owner</label><select id="ho"><option value="">Nobody yet</option>${staff.map((x) => `<option value="${x.id}" ${x.id === r.owner_id ? 'selected' : ''}>${esc(x.full_name)}${x.id === me.id ? ' (me)' : ''}</option>`).join('')}</select></div>
+    <div class="field"><label for="hp">Priority</label><select id="hp">${['Low', 'Normal', 'High', 'Urgent'].map((x) => `<option ${x === r.priority ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <p class="small muted">Status: ${closed ? 'closed ' + when(r.closed_at) : r.waiting_on === 'Guest' ? 'replied, waiting for the guest. Closes by itself after the auto-close period in Settings if they do not answer.' : r.approval_status === 'Waiting' ? 'waiting for the managing director in Approvals.' : 'waiting for our reply.'}</p>
+    <div id="hm"></div><div class="row"><button class="btn ghost" type="submit">Save handling</button>${closed ? '<button class="btn ghost" type="button" id="reopen">Reopen</button>' : r.approval_status === 'Waiting' ? '' : '<button class="btn ghost" type="button" id="close">Close as solved</button>'}</div></form>
+  ${closed || r.approval_status === 'Waiting' ? '' : `<form class="card" id="ef" novalidate aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">A refund outside the terms or a remedy for the guest needs the managing director's approval. It goes to Approvals and comes back here with the decision.</p>
+    <div class="field"><label for="ek">What for</label><select id="ek"><option value="Exception">Refund outside the terms</option><option value="Recovery">A remedy (free transfer, upgrade, voucher)</option></select></div>
+    ${field({ id: 'ep', label: 'Proposal', hint: 'One line, as it will read in Approvals' })}
+    <div id="eaw">${field({ id: 'ea', label: 'Refund amount (EGP)', attrs: 'inputmode="decimal" class="narrow"' })}</div>
+    <div class="field"><label for="er">Why</label><textarea id="er" rows="2"></textarea><span class="err" id="er-e" hidden></span></div>
+    <div id="em"></div><div class="row"><button class="btn ghost" type="submit">Send to Approvals</button></div></form>`}
+  ${r.other_requests.length ? `<section class="card"><h2>Earlier requests from this guest</h2><ul class="ticks">${r.other_requests.map((o) => `<li><a href="#/queue/${esc(o.reference)}">${esc(o.reference)}</a> ${esc(o.subject)} <span class="small muted">${esc(o.status)}, ${when(o.created_at)}</span></li>`).join('')}</ul></section>` : ''}
+  </div></div>`);
+  root.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.tpl; $('#rm').focus(); }));
+  $('#rf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const m = $('#rm').value.trim(); setErr('rm', m.length >= 2 ? '' : 'Write the message'); if (m.length < 2) { $('#rm').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try { await call('POST', `/staff/queue/${r.reference}/reply`, { message: m, internal: closed || $('#ri').checked }); await request(ref); $('#th').scrollIntoView(); }
+    catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = closed ? 'Add note' : 'Send reply'; }
+  });
+  $('#hf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+    try {
+      if ($('#ho').value !== (r.owner_id || '')) await call('POST', `/staff/queue/${r.reference}/assign`, { staff_id: $('#ho').value || null });
+      if ($('#hp').value !== r.priority) await call('POST', `/staff/queue/${r.reference}/status`, { priority: $('#hp').value });
+      await request(ref); $('#hm').innerHTML = notice('Saved.', 'ok');
+    } catch (err) { $('#hm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Save handling'; }
+  });
+  const cl = $('#close');
+  if (cl) cl.addEventListener('click', async () => {
+    cl.disabled = true; cl.textContent = 'Closing';
+    try { await call('POST', `/staff/queue/${r.reference}/status`, { status: 'Closed' }); await request(ref); $('#hm').innerHTML = notice('Closed.', 'ok'); }
+    catch (err) { $('#hm').innerHTML = notice(err.message); cl.disabled = false; cl.textContent = 'Close as solved'; }
+  });
+  const ro = $('#reopen');
+  if (ro) ro.addEventListener('click', async () => {
+    ro.disabled = true; ro.textContent = 'Reopening';
+    try { await call('POST', `/staff/queue/${r.reference}/status`, { status: 'Open' }); await request(ref); $('#hm').innerHTML = notice('Reopened.', 'ok'); }
+    catch (err) { $('#hm').innerHTML = notice(err.message); ro.disabled = false; ro.textContent = 'Reopen'; }
+  });
+  const ef = $('#ef');
+  if (ef) {
+    $('#ek').addEventListener('change', () => { $('#eaw').hidden = $('#ek').value !== 'Exception'; });
+    ef.addEventListener('submit', async (e) => {
+      e.preventDefault(); $('#em').innerHTML = '';
+      const v = { kind: $('#ek').value, proposal: $('#ep').value.trim(), amount: $('#ea').value.trim(), reason: $('#er').value.trim() };
+      const errs = { ep: v.proposal.length >= 3 ? '' : 'Write the proposal', ea: v.kind !== 'Exception' || +v.amount > 0 ? '' : 'Enter the refund amount', er: v.reason.length >= 5 ? '' : 'Say why the manager should approve it' };
+      Object.entries(errs).forEach(([k, m]) => setErr(k, m)); const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
+      const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+      try { await call('POST', `/staff/queue/${r.reference}/escalate`, { ...v, amount: +v.amount }); await request(ref); $('#hm').innerHTML = notice('Sent to Approvals.', 'ok'); }
+      catch (err) { $('#em').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send to Approvals'; }
+    });
+  }
+}
+const agoBetween = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+
 // ---------- Router ----------
 async function route() {
   const s = S.get();
   if (!s) return login();
   const [, page, id] = (location.hash || '#/').split('/');
   try {
-    if (page === 'approvals') await approvals();
+    if (page === 'queue' && id) await request(id);
+    else if (page === 'queue') await queue();
+    else if (page === 'approvals') await approvals();
     else if (page === 'settings') await settings();
     else if (page === 'health') await healthQueue();
     else if (page === 'design' && id) await designEdit(id);

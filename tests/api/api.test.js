@@ -51,7 +51,7 @@ test('bad input gives clear errors', async () => {
 });
 
 test('settings and minimum check', async () => {
-  assert.equal((await call('GET', '/api/settings')).body.settings.length, 15);
+  assert.equal((await call('GET', '/api/settings')).body.settings.length, 16);
   const m = (await call('GET', '/api/minimum-check')).body.departures;
   assert.ok(m.length > 0);
 });

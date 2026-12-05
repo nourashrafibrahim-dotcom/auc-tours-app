@@ -70,6 +70,7 @@ SETTINGS = [('Booking Rules','hold_minutes',15,'min','How long seats are held wh
  ('Response Targets','health_reply_hours',24,'h','Reply to a health question'),
  ('Response Targets','review_reply_hours',48,'h','Reply to a public review'),
  ('Service Rules','low_score',2,'of 5','A score at or below this opens a recovery case'),
+ ('Service Rules','auto_close_days',7,'days','Close a request this many days after our last reply when the guest does not answer'),
  ('Targets','target_reply_minutes',15,'min','Weekly target: reply time'),
  ('Targets','target_online_percent',70,'%','Weekly target: share of bookings made online'),
  ('Targets','target_fill_percent',90,'%','Weekly target: seats filled'),
@@ -127,8 +128,11 @@ for code,date,sup,typ,ref,cost in PREP:
 for c,n,v,u,dsc in SETTINGS: A(f'insert into setting(category,name,value,unit,description) values ({q(c)},{q(n)},{v},{q(u)},{q(dsc)});')
 for c,n,a,b,req in TEMPLATES: A(f"insert into message_template(code,name,audience,body,required_fields) values ({q(c)},{q(n)},{q(a)},{q(b)},array[{','.join(q(x) for x in req)}]::text[]);")
 # Two approvals waiting for the managing director (prototype Approvals screen).
-A(f"insert into request(tourist_id,type,channel,status,subject,assigned_staff_id,approval_status,approval_amount) values ((select id from tourist where email='julie.dubois@example.com'),'Exception','App','Escalated','Partial refund after a poor trip',{S('lina')},'Waiting',2400);")
-A(f"insert into request(tourist_id,booking_id,type,channel,status,subject,assigned_staff_id,approval_status) values ((select id from tourist where email='klaus.becker@example.com'),(select id from booking where reference='AT-4120'),'Recovery','App','Escalated','Free airport transfer as a remedy',{S('lina')},'Waiting');")
+A(f"insert into request(tourist_id,contact_name,contact_email,type,channel,status,subject,assigned_staff_id,approval_status,approval_amount,created_at,first_response_at) values ((select id from tourist where email='julie.dubois@example.com'),'Julie Dubois','julie.dubois@example.com','Exception','App','Escalated','Partial refund after a poor trip',{S('lina')},'Waiting',2400,now()-interval '1 day',now()-interval '1 day'+interval '12 minutes');")
+A("insert into request_update(request_id,from_guest,body,created_at) select id,true,'The trip was fine but the hotel in Safaga was nothing like the photos. I would like part of my money back.',created_at from request where subject='Partial refund after a poor trip';")
+A(f"insert into request_update(request_id,staff_id,from_guest,body,created_at) select id,{S('lina')},false,'I am sorry to hear that, Julie. I have asked our managing director to approve a partial refund and will come back to you as soon as it is decided.',created_at+interval '12 minutes' from request where subject='Partial refund after a poor trip';")
+A(f"insert into request(tourist_id,contact_name,contact_email,booking_id,type,channel,status,subject,assigned_staff_id,approval_status,created_at,first_response_at) values ((select id from tourist where email='klaus.becker@example.com'),'Klaus Becker','klaus.becker@example.com',(select id from booking where reference='AT-4120'),'Recovery','App','Escalated','Free airport transfer as a remedy',{S('lina')},'Waiting',now()-interval '2 days',now()-interval '2 days');")
+A(f"insert into request_update(request_id,staff_id,from_guest,body,created_at) select id,{S('lina')},false,'Klaus scored the trip 2 of 5 because the pick-up was 40 minutes late. Proposing a free airport transfer on his next trip.',created_at from request where subject='Free airport transfer as a remedy';")
 A("-- Confirmation messages for the sample bookings (needs the guest_messages migration).")
 A("select add_guest_message(id, 'conf') from booking where status = 'Confirmed';")
 A('commit;')

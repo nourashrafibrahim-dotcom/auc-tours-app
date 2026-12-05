@@ -18,7 +18,7 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 | Bookings | booking, booking_traveller | Booking, Booking Traveller |
 | Health | health_question | Health Question. The API encrypts the question and answer (AES-256-GCM, key in the Vercel variable HEALTH_KEY) before they are stored, so the database holds ciphertext. Only staff with health_access read them |
 | Feedback | feedback, public_review | Feedback, Public Review |
-| Requests | request, request_update | Request, Request Update. request also carries the managing director's approval |
+| Requests | request, request_update | Request, Request Update. request also carries the managing director's approval, a guest-facing reference (RQ-), the guest's contact details, and who it is waiting on; request_update rows can be internal notes |
 | Admin | setting, message_template | Setting. message_template is new (gap E4) |
 | Messages | guest_message | New. One row per message a guest receives (confirmation, pre-trip details, cancellation), written from message_template |
 
@@ -38,8 +38,9 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 - A booking cannot take more seats than the trip has left (trigger `booking_seats`).
 - Minimum travellers cannot exceed group size; scores are 1 to 5; health questions need consent.
 - A confirmation message is written when a booking is confirmed, and a cancellation note when the guest cancels (trigger `booking_messages`). `send_pretrip()` writes pre-trip details once per booking, for trips starting tomorrow (Cairo time) or for one trip when staff press Send now.
+- `escalate_requests()` (run by the API when staff open the queue) marks requests with no first reply after `escalate_minutes` as Escalated, and closes requests the guest left unanswered for `auto_close_days` after our last reply.
 - Row level security is on for every table with no policies, so the browser's public key reads nothing. Only the API, using the server key kept in Vercel, reads and writes.
 
 ## Sample data
 
-Matches the published prototype: 3 tours, 12 departures with the same seats left, Hannah Clarke (AT-4182, 2 travellers, White & Black 10 Dec) and Klaus Becker (AT-4120, Safaga 14 Dec), 5 staff, 6 suppliers, preparation costs for 3 trips, 15 settings, 7 message templates (plus the guest cancellation template added with messages), 2 approvals waiting. Names of the other sample travellers are invented. New booking references start at AT-4201.
+Matches the published prototype: 3 tours, 12 departures with the same seats left, Hannah Clarke (AT-4182, 2 travellers, White & Black 10 Dec) and Klaus Becker (AT-4120, Safaga 14 Dec), 5 staff, 6 suppliers, preparation costs for 3 trips, 16 settings (auto_close_days was added with requests), 7 message templates (plus the guest cancellation template added with messages), 2 approvals waiting, each with a short request thread. New request references start at RQ-7303. Names of the other sample travellers are invented. New booking references start at AT-4201.

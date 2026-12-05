@@ -33,7 +33,7 @@ begin
   if (select last_value from booking_ref_seq) <> 4201 then raise exception 'ref sequence moved'; end if;
   -- Minimums, settings, templates, approvals.
   if (select string_agg(code||min_travellers, ',' order by code) from tour) <> 'he3,si4,wb6' then raise exception 'minimums'; end if;
-  if (select count(*) from setting) <> 15 then raise exception 'settings'; end if;
+  if (select count(*) from setting) <> 16 then raise exception 'settings'; end if;
   if (select count(*) from message_template) <> 8 then raise exception 'templates (7 sample + gcanc)'; end if;
   if (select count(*) from request where approval_status='Waiting') <> 2 then raise exception 'approvals'; end if;
   -- Every table has row level security on.

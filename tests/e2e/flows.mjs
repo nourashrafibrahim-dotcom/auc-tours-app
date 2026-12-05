@@ -16,7 +16,7 @@ ok('explore shows next seats for W&B', (await p.textContent('main')).includes('4
 await p.screenshot({ path: shots + '/1-explore.png', fullPage: true });
 
 // Tour page, book button disabled until a date is picked
-await p.click('text=View tour >> nth=0'); await p.waitForSelector('h1');
+await p.click('text=View tour >> nth=0'); await p.waitForSelector('#book');
 ok('tour page title', (await p.textContent('h1')).includes('White & Black'));
 ok('book disabled before date', await p.isDisabled('#book'));
 ok('full date disabled', await p.locator('.date[disabled]').count() >= 1);
@@ -188,6 +188,52 @@ if (process.env.E2E_HT_PW) {
   await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
   ok('customer care has no health menu', (await s.locator('.side >> text=Health questions').count()) === 0);
 }
+
+// Guest requests and the service queue: My trip link, Message us, staff reply with a template, guest answers and closes
+await p.goto(base + '/#/trip'); await p.waitForSelector('#bh');
+ok('my trip offers help', (await p.locator('a[href^="#/help?ref="]').count()) === 1);
+await p.click('a[href^="#/help?ref="]'); await p.waitForSelector('#rf');
+ok('help page prefills the booking', (await p.inputValue('#rb')) === ref);
+await p.click('#rf button[type=submit]'); ok('message us validates', await p.isVisible('#rt-e') && await p.isVisible('#rm-e'));
+await p.selectOption('#rt', 'Change my booking'); await p.fill('#rm', 'Can we move to a later date?'); await p.fill('#rn', 'Test Lead');
+await p.click('#rf button[type=submit]'); await p.waitForSelector('#rfo');
+const rqRef = ((await p.textContent('#rf .note')).match(/RQ-\d+/) || [''])[0];
+ok('request reference shown', /^RQ-\d+$/.test(rqRef), rqRef);
+await p.click('#rfo'); await p.waitForSelector('#fsend');
+ok('guest cannot close before a reply', (await p.locator('#fsolved').count()) === 0);
+await p.screenshot({ path: shots + '/15-help.png', fullPage: true });
+await s.click('.side >> text=Service queue'); await s.waitForSelector('.views');
+ok('queue lists the new request as New', (await s.textContent('#pane')).includes(rqRef.replace('RQ-', '')) || (await s.locator(`a[href="#/queue/${rqRef}"]`).count()) === 1);
+await s.click('.views >> text=Needs a reply'); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply');
+await s.click('#logb'); ok('log form opens', await s.isVisible('#logf'));
+await s.click('#logf button[type=submit]'); ok('log form validates', await s.isVisible('#ln-e'));
+await s.click('#logb'); ok('log form closes', !(await s.isVisible('#logf')));
+await s.screenshot({ path: shots + '/16-queue.png', fullPage: true });
+await s.click(`a[href="#/queue/${rqRef}"]`); await s.waitForSelector('#rf');
+ok('request shows the guest message', (await s.textContent('.msgs')).includes('later date'));
+await s.click('[data-tpl] >> nth=2'); ok('template fills the reply', (await s.inputValue('#rm')).includes('Hi Test'));
+await s.fill('#rm', 'Hi Test, yes. Which date suits you? Seats are open on the 17th.'); await s.click('#rf button[type=submit]'); await s.waitForSelector('text=Waiting for guest');
+ok('reply sets the owner', (await s.inputValue('#ho')) !== '');
+await s.fill('#rm', 'Called the guest, no answer.'); await s.check('#ri'); await s.click('#rf button[type=submit]'); await s.waitForSelector('.msgs li.internal');
+await s.selectOption('#hp', 'High'); await s.click('#hf button[type=submit]'); await s.waitForSelector('text=Saved.');
+ok('priority saved', (await s.inputValue('#hp')) === 'High');
+await s.screenshot({ path: shots + '/17-request.png', fullPage: true });
+await p.click('#ff button[type=submit]'); await p.waitForSelector('#fsolved');
+const thread = await p.textContent('#fres');
+ok('guest sees the reply, not the note', thread.includes('17th') && !thread.includes('no answer'));
+await p.fill('#fa', 'The 17th works, thanks.'); await p.click('#fsend'); await p.waitForSelector('text=The 17th works');
+await p.click('#fsolved'); await p.waitForSelector('text=now closed');
+ok('guest closed the request', (await p.textContent('#fres')).includes('This request is closed'));
+await s.reload(); await s.waitForSelector('#rf');
+ok('staff see it closed with a reopen button', (await s.locator('#reopen').count()) === 1 && (await s.textContent('#pane')).includes('Closed'));
+// Escalate a logged call to Approvals and see it there
+await s.click('.side >> text=Service queue'); await s.waitForSelector('#logb'); await s.click('#logb');
+await s.fill('#ln', 'Sora Tanaka'); await s.fill('#le', 'sora.tanaka@example.com'); await s.selectOption('#lc', 'Phone'); await s.fill('#lm', 'Booked by mistake, wants a full refund.');
+await s.click('#logf button[type=submit]'); await s.waitForSelector('#ef');
+await s.fill('#ep', 'Full refund outside the terms'); await s.fill('#ea', '9500'); await s.fill('#er', 'Asked within the hour of booking.'); await s.click('#ef button[type=submit]'); await s.waitForSelector('text=Sent to Approvals');
+ok('escalated request waits for the manager', (await s.textContent('#pane')).includes('With the manager'));
+await s.click('.side >> text=Approvals'); await s.waitForSelector('#pane h2');
+ok('approvals list the escalation', (await s.textContent('#pane')).includes('Full refund outside the terms'));
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 for (const r of results) console.log(r.join('  '));

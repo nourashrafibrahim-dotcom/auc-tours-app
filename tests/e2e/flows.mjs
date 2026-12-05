@@ -33,6 +33,10 @@ ok('book enabled after date', await p.isEnabled('#book') && /\d/.test(await p.te
 ok('itinerary has Day 2 stops', (await p.textContent('.steps')).includes('Crystal Mountain'));
 ok('tour page offers a question link', (await p.locator('a[href^="#/help?topic="]').count()) === 1);
 ok('back arrow goes to tours', (await p.getAttribute('[data-back]', 'href')) === '#/');
+ok('book now bar stays on screen while scrolling', await p.evaluate(() => { window.scrollTo(0, 600); const r = document.querySelector('#book').getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0; }));
+await p.click('[data-jump="rv"]'); await p.waitForTimeout(500);
+ok('reviews link stays on the tour page', (await p.evaluate(() => location.hash)) === '#/tour/wb' && (await p.isVisible('#book')));
+ok('tour header has help', (await p.locator('#top [aria-label="Help"]').count()) === 1);
 await p.screenshot({ path: shots + '/2-tour.png', fullPage: true });
 await p.click('#book'); await p.waitForSelector('#f');
 
@@ -56,11 +60,14 @@ await p.fill('#cn', '4242 4242 4242 4241'); await p.click('button[type=submit]')
 await p.fill('#cn', '4000 0000 0000 0002'); await p.click('button[type=submit]'); await p.waitForSelector('.note.bad');
 ok('no test-card hint on checkout', !(await p.textContent('main')).includes('4000'));
 ok('declined card message', (await p.textContent('.note.bad')).includes('declined') && await p.isVisible('#cn-e'));
+ok('declined card keeps the other fields', (await p.inputValue('#nm')).length > 0 && (await p.inputValue('#cn')) === '');
 await p.screenshot({ path: shots + '/4-pay-declined.png', fullPage: true });
 await p.fill('#nm', 'Test Guest'); await p.fill('#ex', '1230'); await p.fill('#cv', '123'); await p.check('#agree');
 await p.fill('#cn', '4242 4242 4242 4242'); await p.click('button[type=submit]'); await p.waitForSelector('text=Payment received');
 const ref = ((await p.textContent('#res')).match(/AT-\d+/) || [''])[0];
 ok('confirmation shows reference', /^AT-\d+$/.test(ref) && p.url().includes('#/trip/' + ref), ref);
+ok('my trip shows the itinerary', (await p.textContent('#ith')) === 'Your itinerary' && (await p.textContent('#res')).includes('Crystal Mountain'));
+ok('my trip header has help', (await p.locator('#top [aria-label="Help"]').count()) === 1);
 await p.screenshot({ path: shots + '/5-paid.png', fullPage: true });
 
 // My trip: shows booking, messages, pick-up, cancel with confirm

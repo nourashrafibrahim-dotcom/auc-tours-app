@@ -245,7 +245,7 @@ td.nowrap { white-space: nowrap; }
 .search { display: flex; align-items: center; }
 .search input { width: 100%; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-control); padding: 0 12px; font: inherit; background: var(--white); }
 .filters { display: flex; gap: 8px; overflow-x: auto; }
-.filter { flex: none; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--white); color: var(--ink); font: 600 14px var(--body); cursor: pointer; }
+.filter { flex: none; min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--white); color: var(--ink); font: 600 14px var(--body); cursor: pointer; }
 .filter[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--white); }
 .tlist { list-style: none; margin: 0; padding: 0 16px; display: grid; gap: 14px; }
 .pad.tlist { padding: 0 16px; }
@@ -285,3 +285,5 @@ a.note { display: flex; }
 .app .btn.ghost.small { min-height: var(--tap); }
 .app main h1 { font: 700 24px/1.2 var(--body); color: var(--ink); }
 .inline-link.small { white-space: nowrap; font-size: 14px; }
+.linkplain { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; }
+button.note.linkplain { padding: 12px 14px; background: var(--cream); color: var(--brick); border-radius: var(--r-control); }

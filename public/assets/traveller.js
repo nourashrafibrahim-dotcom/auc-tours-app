@@ -37,7 +37,7 @@ function view(html, title, o = {}) {
   if (stale()) return;
   const back = o.back ? `<a class="iconbtn" href="${o.back}" aria-label="Back" data-back>${I.back}</a>` : '';
   top.innerHTML = o.title
-    ? `<div class="top-in">${back}<h1 class="top-title">${esc(o.title)}</h1>${o.right || ''}</div>`
+    ? `<div class="top-in">${back}<h1 class="top-title">${esc(o.title)}</h1>${o.right ? `<span class="top-acts">${o.right}</span>` : ''}</div>`
     : `<div class="top-in"><a class="brand" href="#/" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></a>
        <span class="top-acts"><a class="iconbtn" href="#/help" aria-label="Help">${I.help}</a><a class="iconbtn" href="#/settings" aria-label="Settings and profile">${I.user}</a></span></div>`;
   top.hidden = o.bare === true;
@@ -46,6 +46,8 @@ function view(html, title, o = {}) {
   document.title = title ? title + ' · AUC Tours' : 'AUC Tours';
   app.focus({ preventScroll: true }); window.scrollTo(0, 0);
 }
+const helpBtn = () => `<a class="iconbtn" href="#/help" aria-label="Help">${I.help}</a>`;
+const jump = (id) => { const el = document.getElementById(id); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); const f = el.querySelector('h2, button, input'); if (f) f.focus({ preventScroll: true }); } };
 const fail = (e) => view(`<div class="pad">${notice(e.message)}<a class="btn ghost" href="#/">Back to tours</a></div>`, 'Problem', { title: 'Problem', back: '#/' });
 const stars = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(Math.round(n))}${'☆'.repeat(5 - Math.round(n))}</span>`;
 // A guest's last booking stays on the device so My trips and Messages open without typing.
@@ -56,7 +58,7 @@ let RULES = null;
 const rules = async () => RULES || (RULES = Object.fromEntries((await api('GET', '/settings', undefined, undefined)).settings.map((x) => [x.name, x.value])));
 const policyLine = (r) => r && r.full_refund_days != null ? `Free cancellation until ${r.full_refund_days} days before. After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that.` : 'The refund depends on how close to the trip you cancel.';
 const kind = (t) => t.tour_type === 'Health' ? 'Health trip' : 'Desert safari';
-const nights = (t) => t.duration_days > 1 ? `${t.duration_days - 1} night${t.duration_days === 2 ? '' : 's'}` : '1 day';
+const nights = (t) => t.tour_type === 'Health' ? `${t.duration_days} days` : t.duration_days > 1 ? `${t.duration_days - 1} night${t.duration_days === 2 ? '' : 's'}` : '1 day';
 
 // ---------- Welcome ----------
 function welcome() {
@@ -150,7 +152,7 @@ async function tour(code) {
   <section class="pad stack">
     <span class="kind">${kind(t)} · ${esc(t.destination)}</span>
     <h1>${esc(t.name)}</h1>
-    ${t.review_count ? `<a class="inline-link" href="#rv">${stars(t.rating)} ${t.rating} · read ${t.review_count} review${t.review_count === 1 ? '' : 's'}</a>` : ''}
+    ${t.review_count ? `<button type="button" class="inline-link linkplain" data-jump="rv">${stars(t.rating)} ${t.rating} · read ${t.review_count} review${t.review_count === 1 ? '' : 's'}</button>` : ''}
     <div class="facts"><div class="fact"><span>Length</span><b>${t.duration_days} days</b></div><div class="fact"><span>Group</span><b>Up to ${t.max_capacity}</b></div><div class="fact"><span>Starts</span><b>${esc(t.pickup_note)}</b></div></div>
   </section>
   <section class="pad stack" aria-labelledby="d"><h2 id="d">Pick a date</h2>
@@ -174,7 +176,7 @@ async function tour(code) {
     ${t.tour_type === 'Health' ? `<a class="inline-link" href="#/health">${I.lock} Ask our health team first, privately</a>` : ''}
   </section>
   <div class="actbar"><div><b class="pr">${egp(t.price_per_person)}</b><br><span class="small muted">per person · <span id="bk-h">pick a date</span></span></div>
-    <button class="btn" type="button" id="book" disabled>${moveRef ? 'Move my booking here' : 'Book now'}</button></div>`, t.short_name, { title: t.short_name, back: moveRef ? '#/trip/' + moveRef : '#/' });
+    <button class="btn" type="button" id="book" disabled>${moveRef ? 'Move my booking here' : 'Book now'}</button></div>`, t.short_name, { title: t.short_name, back: moveRef ? '#/trip/' + moveRef : '#/', right: helpBtn(), tabs: false });
   app.querySelectorAll('.date').forEach((b) => b.addEventListener('click', () => {
     app.querySelectorAll('.date').forEach((x) => x.setAttribute('aria-checked', 'false'));
     b.setAttribute('aria-checked', 'true');
@@ -341,7 +343,8 @@ async function tripPage(ref) {
     try { const r = await api('POST', `/bookings/${b.reference}/move`, { email, trip_id: q.get('move') }); if (!me()) saved.set({ ref: r.booking.reference, email }); location.hash = '#/trip/' + r.booking.reference + '?moved=1'; return; }
     catch (err) { view(`<div class="pad">${notice(err.message)}<a class="btn ghost" href="#/trip/${esc(ref)}">Back to the trip</a></div>`, 'My trip', { title: 'My trip', back: '#/trip/' + ref }); return; }
   }
-  view(`<div class="pad stack" id="res"></div>`, b.tour_name, { title: 'My trip', back: '#/trip' });
+  try { const { tour: t } = await api('GET', '/tours/' + encodeURIComponent(b.tour_code)); b.itinerary = t.itinerary; b.pickup_note = t.pickup_note; } catch (err) { if (err.cancelled) throw err; b.itinerary = []; }
+  view(`<div class="pad stack" id="res"></div>`, b.tour_name, { title: 'My trip', back: '#/trip', right: helpBtn() });
   show(b, email, { paid: q.get('paid') === '1', moved: q.get('moved') === '1' });
 }
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
@@ -396,6 +399,11 @@ function pickScore(form) {
   form.querySelectorAll('.score').forEach((b) => b.addEventListener('click', () => { form.querySelectorAll('.score').forEach((x) => x.setAttribute('aria-checked', 'false')); b.setAttribute('aria-checked', 'true'); v = +b.dataset.n; }));
   return () => v;
 }
+function itineraryCard(b) {
+  if (!b.itinerary || !b.itinerary.length || b.progress || ['Cancelled', 'Moved'].includes(b.status) || b.trip_cancelled) return '';
+  return `<section class="card" aria-labelledby="ith"><h2 id="ith">Your itinerary</h2>
+    <ol class="steps">${b.itinerary.map((s) => `<li><span class="muted">${esc(s.day_label)}</span><div><b>${esc(s.title)}</b><span class="muted">${esc(s.detail || '')}</span></div></li>`).join('')}</ol></section>`;
+}
 function show(b, email, flags = {}) {
   const [label, cls] = chipFor({ ...b, trip_status: b.trip_cancelled ? 'Cancelled' : b.progress ? (b.progress.finished ? 'Completed' : 'Running') : b.status === 'Confirmed' && started(b) ? 'Running' : null });
   const m = me();
@@ -403,17 +411,18 @@ function show(b, email, flags = {}) {
   ${flags.paid ? `<div class="note ok row nowrap" role="status"><span class="tick">${I.check}</span><span><b>Payment received. You're booked.</b><br><span class="small">Your reference is ${esc(b.reference)}. Your confirmation is in Messages${m ? '' : ' and under this email in My trips'}.</span></span></div>` : ''}
   ${flags.moved ? notice(`Your booking moved to ${longDay(b.start_date)}. Your new reference is ${b.reference}.`, 'ok') : ''}
   ${b.status === 'Confirmed' && b.progress && !b.progress.finished ? `<div class="note" role="status"><b>Your trip is on.</b> ${b.guide ? `${esc(b.guide)} messages you here if anything changes.` : 'Your guide messages you here if anything changes.'}</div>` : ''}
-  ${b.can_score ? `<a class="note row nowrap spread" href="#score"><span><b>Your trip has finished. How was it?</b><br><span class="small">Score it in 30 seconds. It goes straight to our manager.</span></span>${I.chev}</a>` : ''}
+  ${b.can_score ? `<button type="button" class="note row nowrap spread linkplain wide" data-jump="score"><span><b>Your trip has finished. How was it?</b><br><span class="small">Score it in 30 seconds. It goes straight to our manager.</span></span>${I.chev}</button>` : ''}
   <section class="stack" aria-labelledby="bh">
     <span class="chip ${cls}">${label}</span>
     <h2 id="bh" class="big">${esc(b.tour_name)}</h2>
     <p class="row nowrap"><span class="tick">${I.cal}</span><span>${longDay(b.start_date)}${b.end_date !== b.start_date ? ' to ' + longDay(b.end_date) : ''}</span></p>
     <p class="row nowrap"><span class="tick">${I.people}</span><span>${b.travellers.map((t) => esc(t.full_name)).join(', ')} · ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span></p>
-    <p class="row nowrap"><span class="tick">${I.pin}</span><span>${b.pickup_location ? esc(b.pickup_location) : 'Pick-up place not given yet'}</span></p>
+    <p class="row nowrap"><span class="tick">${I.pin}</span><span>${b.pickup_location ? esc(b.pickup_location) : b.pickup_note ? esc(b.pickup_note) + ' (add your hotel below)' : 'Pick-up place not given yet'}</span></p>
     <p class="small muted">Booking ${esc(b.reference)} · ${b.status === 'Cancelled' ? `cancelled, refund ${egp(b.refund_amount)}` : `paid ${egp(b.total_amount)}`}</p>
     ${b.status === 'Held' ? `<a class="btn" href="#/pay/${esc(b.reference)}">Finish payment</a>` : ''}
   </section>
   ${pickupCard(b)}
+  ${itineraryCard(b)}
   ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span></section>` : ''}
   ${progressCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Messages</h2><a class="inline-link" href="#/messages">All messages ${I.chev}</a></div>
@@ -781,5 +790,6 @@ async function route() {
     else view(`<div class="pad stack"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to tours</a></div>`, 'Not found', { title: 'Not found', back: '#/' });
   } catch (e) { if (!e.cancelled) fail(e); }
 }
+app.addEventListener('click', (e) => { const j = e.target.closest('[data-jump]'); if (j) jump(j.dataset.jump); });
 addEventListener('hashchange', route);
 route();

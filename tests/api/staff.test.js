@@ -44,8 +44,8 @@ test('only the managing director changes settings and decides approvals', async 
   assert.equal(ok.status, 200); assert.equal(ok.body.setting.value, 20);
   await call('PUT', '/api/staff/settings/hold_minutes', { value: 15 }, hassan);
   const list = (await call('GET', '/api/staff/approvals', null, lina)).body.approvals;
-  assert.equal(list.filter((a) => a.approval_status === 'Waiting').length, 2);
-  const id = list[0].id;
+  assert.ok(list.filter((a) => a.approval_status === 'Waiting').length >= 2, 'the two seed approvals wait (other tests may add more)');
+  const id = list.find((a) => a.subject === 'Partial refund after a poor trip').id; // a seed row, so parallel test files do not race
   assert.equal((await call('POST', `/api/staff/approvals/${id}`, { decision: 'Approved' }, lina)).status, 403);
   assert.equal((await call('POST', `/api/staff/approvals/${id}`, { decision: 'Approved' }, hassan)).status, 200);
   assert.equal((await call('POST', `/api/staff/approvals/${id}`, { decision: 'Declined' }, hassan)).status, 409, 'cannot decide twice');

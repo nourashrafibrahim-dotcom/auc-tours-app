@@ -210,6 +210,8 @@ function show(b, email) {
   ${pickupCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><h2 id="mh">Messages</h2>
     <ul class="msgs">${b.messages.map((m) => `<li><div class="row spread"><b>${esc(m.subject)}</b><span class="small muted">${when(m.created_at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul></section>` : ''}
+  <section class="card" aria-labelledby="hh"><h2 id="hh">Need help with this booking?</h2><p>Message us about dates, pick-up or anything on the trip. We reply within minutes during the day and you can follow the answer here.</p>
+    <div class="row"><a class="btn ghost" href="#/help?ref=${esc(b.reference)}">Message us</a>${b.tour_type === 'Health' ? '<a class="btn ghost" href="#/health">Ask a health question</a>' : ''}</div></section>
   ${b.status === 'Confirmed' ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
     <p>If you cancel now you get back <b>${egp(b.refund_if_cancelled_now)}</b>${b.refund_if_cancelled_now < b.total_amount ? ` of ${egp(b.total_amount)}` : ', the full amount'}.</p>
     <p class="small muted">${RULES ? `Full refund ${RULES.full_refund_days} days or more before pick-up, ${RULES.partial_refund_percent}% until ${RULES.partial_refund_hours} hours before, then no refund.` : 'The refund depends on how close to the trip you cancel.'}</p>
@@ -293,12 +295,86 @@ async function health() {
   });
 }
 
+// ---------- Help: message us and follow a request ----------
+const REQ_TOPICS = ['Change my booking', 'Question about a trip', 'Problem during my trip', 'Complaint', 'Something else'];
+async function help(ref) {
+  let minutes = 15; try { const r = await rules(); minutes = r.reply_minutes || 15; } catch { /* keep 15 */ }
+  const s = saved.get() || {}; const q = new URLSearchParams((location.hash.split('?')[1] || ''));
+  view(`<h1>Help</h1>
+  <p class="muted">Message us about a booking, a trip or anything else. We reply here within ${minutes} minutes during the day, and you get a reference so you can follow it.</p>
+  <div class="two start">
+  <form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">Message us</h2>
+    <fieldset><legend>Your message</legend>
+      <div class="field"><label for="rt">What is it about?</label><select id="rt"><option value="">Choose one</option>${REQ_TOPICS.map((x) => `<option ${q.get('topic') === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><span class="err" id="rt-e" hidden></span></div>
+      <div class="field"><label for="rm">Your message</label><textarea id="rm" rows="5"></textarea><span class="err" id="rm-e" hidden></span></div></fieldset>
+    <fieldset><legend>Who you are</legend>
+      ${field({ id: 'rn', label: 'Your name', attrs: 'autocomplete="name"' })}
+      ${field({ id: 're', label: 'Email', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+      ${field({ id: 'rb', label: 'Booking reference (optional)', value: q.get('ref') || s.ref || '', hint: 'If your message is about a booking, add its AT- reference', attrs: 'autocapitalize="characters"' })}</fieldset>
+    <div id="rmsg"></div><button class="btn" type="submit">Send message</button>
+    <p class="small muted">Health questions go to our health team instead: <a href="#/health">ask a health question</a>.</p></form>
+  <form class="card" id="ff" novalidate aria-labelledby="ffh"><h2 id="ffh">Follow a request</h2>
+    ${field({ id: 'fr', label: 'Request reference', value: ref || s.rq || '', hint: 'It starts with RQ- and is shown when you send a message', attrs: 'autocapitalize="characters"' })}
+    ${field({ id: 'fe', label: 'Email you used', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div><div id="fres" class="stack"></div></form></div>`, 'Help');
+  $('#rf').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#rmsg').innerHTML = '';
+    const v = { topic: $('#rt').value, message: $('#rm').value.trim(), name: $('#rn').value.trim(), email: $('#re').value.trim(), booking_reference: $('#rb').value.trim().toUpperCase() };
+    const errs = { rt: v.topic ? '' : 'Choose what your message is about', rm: v.message.length >= 5 ? '' : 'Write your message', rn: v.name.length >= 2 ? '' : 'Enter your name',
+      re: validEmail(v.email) ? '' : 'Enter an email address like name@example.com', rb: !v.booking_reference || /^AT-\d+$/.test(v.booking_reference) ? '' : 'A booking reference looks like AT-4201' };
+    Object.entries(errs).forEach(([k, m]) => setErr(k, m));
+    const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try {
+      const r = await api('POST', '/requests', v);
+      saved.set({ ...s, email: v.email, rq: r.reference });
+      $('#rf').innerHTML = `<h2 id="rfh">Message sent</h2>${notice(`Your reference is ${r.reference}. We reply within ${r.reply_within_minutes} minutes during the day.`, 'ok')}
+        <p>Come back to this page with your reference and email to read our reply and answer it.</p><div class="row"><button class="btn ghost" type="button" id="rfo">Show my request</button></div>`;
+      $('#fr').value = r.reference; $('#fe').value = v.email; $('#rfh').focus?.();
+      $('#rfo').addEventListener('click', () => $('#ff').requestSubmit());
+    } catch (err) { $('#rmsg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send message'; }
+  });
+  $('#ff').addEventListener('submit', async (e) => { e.preventDefault(); await follow(); });
+  if ((ref || s.rq) && s.email) await follow();
+}
+async function follow() {
+  const ref = $('#fr').value.trim().toUpperCase(), em = $('#fe').value.trim(); $('#fm').innerHTML = '';
+  setErr('fr', ref ? '' : 'Enter your request reference'); setErr('fe', validEmail(em) ? '' : 'Enter the email you used');
+  if (!ref || !validEmail(em)) return;
+  const btn = $('#ff button[type=submit]'); btn.disabled = true; btn.textContent = 'Loading';
+  try { const { request: r } = await api('GET', `/requests/${encodeURIComponent(ref)}?email=${encodeURIComponent(em)}`); showRequest(r, em); }
+  catch (err) { $('#fres').innerHTML = ''; $('#fm').innerHTML = notice(err.status === 404 ? 'We could not find a request with that reference and email. Check both and try again.' : err.message); }
+  btn.disabled = false; btn.textContent = 'Show request';
+}
+function showRequest(r, em) {
+  const state = r.status === 'Closed' ? ['Closed', 'grey'] : r.waiting_on === 'Guest' ? ['Replied, your turn', 'green'] : r.first_response_at ? ['With our team', ''] : ['Waiting for our reply', ''];
+  $('#fres').innerHTML = `<section aria-labelledby="rqh"><div class="row spread"><h3 id="rqh">${esc(r.reference)}: ${esc(r.subject)}</h3><span class="chip ${state[1]}">${state[0]}</span></div>
+    ${r.booking ? `<p class="small muted">About booking ${esc(r.booking)}${r.tour ? ', ' + esc(r.tour) + ' on ' + day(r.start_date) : ''}.</p>` : ''}
+    <ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? 'You' : esc(u.staff || 'AUC Tours')}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
+    ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/help">Send a new message</a> if you need anything else.</p>`
+      : `<div class="field"><label for="fa">Your answer</label><textarea id="fa" rows="3"></textarea><span class="err" id="fa-e" hidden></span></div><div id="fam"></div>
+         <div class="row"><button class="btn" type="button" id="fsend">Send answer</button>${r.first_response_at ? '<button class="btn ghost" type="button" id="fsolved">This is solved</button>' : ''}</div>`}</section>`;
+  const send = $('#fsend');
+  if (send) send.addEventListener('click', async () => {
+    const m = $('#fa').value.trim(); setErr('fa', m.length >= 2 ? '' : 'Write your answer'); if (m.length < 2) { $('#fa').focus(); return; }
+    send.disabled = true; send.textContent = 'Sending';
+    try { const x = await api('POST', `/requests/${r.reference}/reply`, { email: em, message: m }); showRequest(x.request, em); $('#rqh').focus?.(); }
+    catch (err) { $('#fam').innerHTML = notice(err.message); send.disabled = false; send.textContent = 'Send answer'; }
+  });
+  const solved = $('#fsolved');
+  if (solved) solved.addEventListener('click', async () => {
+    solved.disabled = true; solved.textContent = 'Closing';
+    try { const x = await api('POST', `/requests/${r.reference}/solved`, { email: em }); showRequest(x.request, em); $('#fam').innerHTML = notice('Thank you. This request is now closed.', 'ok'); }
+    catch (err) { $('#fam').innerHTML = notice(err.message); solved.disabled = false; solved.textContent = 'This is solved'; }
+  });
+}
+
 // ---------- Router ----------
 async function route() {
   clearInterval(timer);
-  const [, page, a, b] = (location.hash || '#/').split('/');
+  const [, page, a, b] = (location.hash || '#/').split('?')[0].split('/');
   document.querySelectorAll('[data-nav]').forEach((n) => n.removeAttribute('aria-current'));
-  const cur = page === 'trip' ? 'trip' : (!page ? 'explore' : null); if (cur) document.querySelector(`[data-nav="${cur}"]`).setAttribute('aria-current', 'page');
+  const cur = page === 'trip' ? 'trip' : page === 'help' ? 'help' : (!page ? 'explore' : null); if (cur) document.querySelector(`[data-nav="${cur}"]`).setAttribute('aria-current', 'page');
   try {
     if (!page) await explore();
     else if (page === 'tour') await tour(a);
@@ -307,6 +383,7 @@ async function route() {
     else if (page === 'done') await done(a);
     else if (page === 'trip') await trip();
     else if (page === 'health') await health();
+    else if (page === 'help') await help(a || '');
     else view(`<div class="card"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to all tours</a></div>`, 'Not found');
   } catch (e) { fail(e); }
 }

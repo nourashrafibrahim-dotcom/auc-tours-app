@@ -8,3 +8,4 @@ psql -q -v ON_ERROR_STOP=1 -d $DB -f supabase/seed.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/checks.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/rules.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/messages.sql
+psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/requests.sql

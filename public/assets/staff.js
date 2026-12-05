@@ -51,17 +51,36 @@ async function departures() {
     <tbody>${upcoming.map((x) => `<tr><td>${day(x.start_date)}</td><td>${esc(x.tour)}</td><td>${x.booked} of ${x.capacity}</td><td>${minChip(x.minimum)}</td><td>${x.guide ? esc(x.guide) : '<span class="chip">Not assigned</span>'}</td>
       <td><a class="btn ghost" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`).join('')}</tbody></table></div></section>`);
 }
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+function pretripCard(d, pre) {
+  const past = d.start_date < today();
+  const auto = new Date(d.start_date + 'T00:00:00Z'); auto.setUTCDate(auto.getUTCDate() - 1);
+  const status = !pre.bookings ? 'No confirmed bookings yet.'
+    : pre.sent >= pre.bookings ? `Sent to all ${pre.bookings} ${pre.bookings === 1 ? 'booking' : 'bookings'}.`
+    : `Sent to ${pre.sent} of ${pre.bookings} bookings. The rest go automatically on ${day(auto.toISOString().slice(0, 10))}.`;
+  return `<section class="card" aria-labelledby="preh"><h2 id="preh">Pre-trip details</h2>
+    <p class="muted">Guests get the pick-up place and time and their guide's name in My trip the day before departure.</p>
+    <p>${status}</p><div id="prem"></div>
+    ${pre.bookings && pre.sent < pre.bookings && !past ? '<div class="row"><button class="btn ghost" type="button" id="sendpre">Send now</button></div>' : ''}</section>`;
+}
 async function departure(id) {
   shell('departures', '<p class="loading">Loading departure</p>', 'Departure');
-  const { departure: d, guests, preparation: p } = await call('GET', '/staff/departures/' + id);
+  const { departure: d, guests, preparation: p, pretrip: pre } = await call('GET', '/staff/departures/' + id);
   const cost = p.reduce((n, x) => n + (x.cost || 0), 0);
   pane(`<a class="back" href="#/departures">‹ All departures</a>
   <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${d.status === 'Confirmed' ? 'green' : 'grey'}">${esc(d.status)}</span></div>
   <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up</th></tr></thead><tbody>
     ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
+  ${pretripCard(d, pre)}
   <section class="card"><h2>Preparation checklist</h2>${p.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Cost</th><th scope="col">Status</th></tr></thead><tbody>
     ${p.map((x) => `<tr><td>${esc(x.item_type)}</td><td>${esc(x.supplier || '')}</td><td>${esc(x.booking_reference || '')}</td><td>${egp(x.cost)}</td><td>${esc(x.status)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing booked with suppliers yet.</p>'}</section>`);
+  const sb = $('#sendpre');
+  if (sb) sb.addEventListener('click', async () => {
+    sb.disabled = true; sb.textContent = 'Sending';
+    try { await call('POST', `/staff/departures/${id}/pretrip`); await departure(id); $('#preh').focus?.(); }
+    catch (err) { $('#prem').innerHTML = notice(err.message); sb.disabled = false; sb.textContent = 'Send now'; }
+  });
 }
 
 // ---------- Approvals ----------

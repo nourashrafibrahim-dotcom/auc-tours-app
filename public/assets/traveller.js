@@ -75,10 +75,10 @@ async function checkout(code, tripId) {
       <div class="field"><label for="n">Number of travellers</label><select id="n">${Array.from({ length: max }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select><span class="hint">${dep.seats_left} seats left on this date</span></div>
       <div id="names" class="stack">${names(1)}</div></fieldset>
     <fieldset><legend>How we reach you</legend>
-      ${field({ id: 'em', label: 'Email', type: 'email', hint: 'Your booking reference and updates go here', attrs: 'autocomplete="email" required' })}
+      ${field({ id: 'em', label: 'Email', type: 'email', hint: 'You need it to find your booking. We also use it to contact you about your trip.', attrs: 'autocomplete="email" required' })}
       ${field({ id: 'ph', label: 'Phone (optional)', type: 'tel', attrs: 'autocomplete="tel"' })}</fieldset>
     <fieldset><legend>Pick-up</legend>
-      ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add it later' })}</fieldset>
+      ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add or change it later in My trip' })}</fieldset>
     <div id="msg"></div>
     <button class="btn" type="submit">Hold my seats and pay</button>
     <p class="small muted">Seats are held for you while you pay.</p>
@@ -158,7 +158,7 @@ async function done(ref) {
   view(`<section class="card" aria-labelledby="h">${notice('Payment accepted. Your booking is confirmed.', 'ok')}
     <h1 id="h">You're going to ${esc(b.tour_name.split(',')[0])}</h1>
     <div class="facts"><div class="fact"><span>Reference</span><b>${esc(b.reference)}</b></div><div class="fact"><span>Date</span><b>${longDay(b.start_date)}</b></div><div class="fact"><span>Paid</span><b>${egp(b.total_amount)}</b></div></div>
-    <h2>What happens next</h2><ul class="ticks"><li>Keep your reference ${esc(b.reference)}. You need it with your email to find this booking.</li><li>Your guide's name and phone arrive the day before.</li><li>You can cancel in My trip. The refund depends on how close to the trip you cancel.</li></ul>
+    <h2>What happens next</h2><ul class="ticks"><li>Keep your reference ${esc(b.reference)}. You need it with your email to find this booking.</li><li>Your guide's name and pick-up details arrive in My trip the day before.</li><li>You can cancel in My trip. The refund depends on how close to the trip you cancel.</li></ul>
     <div class="row"><a class="btn" href="#/trip">Open My trip</a><a class="btn ghost" href="#/">Explore more tours</a></div></section>`, 'Booked');
 }
 
@@ -187,20 +187,40 @@ async function trip() {
   $('#f').addEventListener('submit', (e) => { e.preventDefault(); find(); });
   if (s.ref && s.email) find();
 }
+const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
+const started = (b) => b.start_date <= new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+function pickupCard(b) {
+  const label = b.tour_type === 'Health' ? 'Flight number or arrival time' : 'Your hotel in Cairo';
+  if (!['Confirmed', 'Held'].includes(b.status)) return '';
+  if (started(b)) return b.pickup_location ? `<section class="card" aria-labelledby="ph"><h2 id="ph">Pick-up</h2><p>${esc(b.pickup_location)}</p></section>` : '';
+  return `<form class="card" id="pf" aria-labelledby="ph" novalidate><h2 id="ph">Pick-up</h2>
+    ${field({ id: 'pu', label, value: b.pickup_location || '', hint: b.pickup_location ? 'Change it any time before the trip starts' : 'Not given yet. Add it so your guide knows where to meet you.' })}
+    <div id="pum"></div><div class="row"><button class="btn ghost" type="submit">Save pick-up</button></div></form>`;
+}
 function show(b, email) {
   const chip = { Confirmed: 'green', Held: '', Cancelled: 'grey', Moved: 'grey' }[b.status];
   $('#res').innerHTML = `<section class="card" aria-labelledby="bh">
     <div class="row spread"><h2 id="bh">${esc(b.tour_name)}</h2><span class="chip ${chip}">${esc(b.status === 'Held' ? 'Waiting for payment' : b.status)}</span></div>
     <div class="facts"><div class="fact"><span>Reference</span><b>${esc(b.reference)}</b></div><div class="fact"><span>Dates</span><b>${day(b.start_date)} to ${day(b.end_date)}</b></div><div class="fact"><span>Paid</span><b>${egp(b.total_amount)}</b></div></div>
     <h3>Travellers</h3><ul class="ticks">${b.travellers.map((t) => `<li>${esc(t.full_name)}${t.is_lead ? ' <span class="muted">(lead)</span>' : ''}</li>`).join('')}</ul>
-    ${b.pickup_location ? `<p><span class="muted">Pick-up:</span> ${esc(b.pickup_location)}</p>` : ''}
     ${b.status === 'Cancelled' ? notice(`Cancelled. Refund: ${egp(b.refund_amount)}.`, b.refund_amount > 0 ? 'ok' : '') : ''}
     ${b.status === 'Held' ? `<a class="btn" href="#/pay/${esc(b.reference)}">Finish payment</a>` : ''}
   </section>
+  ${pickupCard(b)}
+  ${b.messages.length ? `<section class="card" aria-labelledby="mh"><h2 id="mh">Messages</h2>
+    <ul class="msgs">${b.messages.map((m) => `<li><div class="row spread"><b>${esc(m.subject)}</b><span class="small muted">${when(m.created_at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul></section>` : ''}
   ${b.status === 'Confirmed' ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
     <p>If you cancel now you get back <b>${egp(b.refund_if_cancelled_now)}</b>${b.refund_if_cancelled_now < b.total_amount ? ` of ${egp(b.total_amount)}` : ', the full amount'}.</p>
     <p class="small muted">${RULES ? `Full refund ${RULES.full_refund_days} days or more before pick-up, ${RULES.partial_refund_percent}% until ${RULES.partial_refund_hours} hours before, then no refund.` : 'The refund depends on how close to the trip you cancel.'}</p>
     <div id="cx"><button class="btn ghost" type="button" id="c1">Cancel this booking</button></div></section>` : ''}`;
+  const pf = $('#pf');
+  if (pf) pf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = $('#pu').value.trim(); setErr('pu', v ? '' : 'Enter where we pick you up'); if (!v) { $('#pu').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+    try { const r = await api('POST', `/bookings/${b.reference}/pickup`, { email, pickup: v }); show(r.booking, email); $('#pum').innerHTML = notice('Pick-up saved.', 'ok'); }
+    catch (err) { $('#pum').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Save pick-up'; }
+  });
   const c1 = $('#c1');
   if (c1) c1.addEventListener('click', () => {
     $('#cx').innerHTML = `${notice(`Cancel ${b.reference} and get ${egp(b.refund_if_cancelled_now)} back? This cannot be undone.`, '')}<div id="cxm"></div>

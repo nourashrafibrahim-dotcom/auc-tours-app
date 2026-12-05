@@ -76,7 +76,7 @@ SETTINGS = [('Booking Rules','hold_minutes',15,'min','How long seats are held wh
  ('Targets','target_score',4.5,'of 5','Weekly target: average trip score'),
  ('Targets','target_reviews_percent',100,'%','Weekly target: reviews answered in time')]
 
-TEMPLATES = [('conf','Booking confirmation','Guest',"Hi {name}, your booking for {tour} on {date} is confirmed. Your reference is {ref}. Your guide's name and phone arrive the day before.",['name','tour','date','ref']),
+TEMPLATES = [('conf','Booking confirmation','Guest',"Hi {name}, your booking for {tour} on {date} is confirmed. Your reference is {ref}. Your guide's name and pick-up details arrive the day before.",['name','tour','date','ref']),
  ('pre','Pre-trip details','Guest','Hi {name}, {tour} starts on {date}. Pick-up: {pickup}. Your guide is {guide}. See what to bring in My trip.',['name','tour','date','pickup','guide']),
  ('canc','Trip cancelled by AUC Tours','Guest','Hi {name}, we have had to cancel {tour} on {date} because {reason}. Choose a new date or a full refund in My trip by {deadline}.',['name','tour','date','reason','deadline']),
  ('itin','Itinerary updated','Guest','Hi {name}, we updated the plan for {tour} on {date}. See the latest itinerary in My trip.',['name','tour','date']),
@@ -129,6 +129,8 @@ for c,n,a,b,req in TEMPLATES: A(f"insert into message_template(code,name,audienc
 # Two approvals waiting for the managing director (prototype Approvals screen).
 A(f"insert into request(tourist_id,type,channel,status,subject,assigned_staff_id,approval_status,approval_amount) values ((select id from tourist where email='julie.dubois@example.com'),'Exception','App','Escalated','Partial refund after a poor trip',{S('lina')},'Waiting',2400);")
 A(f"insert into request(tourist_id,booking_id,type,channel,status,subject,assigned_staff_id,approval_status) values ((select id from tourist where email='klaus.becker@example.com'),(select id from booking where reference='AT-4120'),'Recovery','App','Escalated','Free airport transfer as a remedy',{S('lina')},'Waiting');")
+A("-- Confirmation messages for the sample bookings (needs the guest_messages migration).")
+A("select add_guest_message(id, 'conf') from booking where status = 'Confirmed';")
 A('commit;')
 pathlib.Path(__file__).resolve().parent.parent.joinpath('supabase','seed.sql').write_text('\n'.join(out)+'\n')
 print(len(out),'lines')

@@ -422,7 +422,9 @@ ok('approvals list the escalation', (await s.textContent('#pane')).includes('Ful
 
 // Feedback and reviews: score a finished trip, publish a review, see it on the tour page, manager replies
 await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
-await p.fill('#rf', 'AT-4104'); await p.fill('#em', 'ana.lopez@example.com'); await p.click('#f button[type=submit]'); await p.waitForSelector('#sf');
+await p.fill('#rf', 'AT-4104'); await p.fill('#em', 'ana.lopez@example.com'); await p.click('#f button[type=submit]'); await p.waitForSelector('#ratego');
+await p.click('#ratego'); await p.waitForSelector('#sf');
+ok('Rate your trip is its own screen', (await p.textContent('.top-title')) === 'Your trip' && (await p.textContent('#res h1')).startsWith('How was your trip, Ana'));
 await p.click('#sf button[type=submit]'); ok('score needed', await p.isVisible('#sc-e'));
 await p.click('#sf .score[data-n="5"]'); await p.fill('#scm', 'Perfect night sky.'); await p.click('#sf button[type=submit]'); await p.waitForSelector('#vf');
 ok('score saved and review invited', (await p.textContent('#res')).includes('5 of 5'));
@@ -482,9 +484,11 @@ await s.click('#cf button[type=submit]'); await s.waitForSelector('text=Cancelle
 ok('choices table shows guests not chosen', (await s.textContent('#pane')).includes('Not chosen yet'));
 ok('cancelled departure locks the checklist', (await s.locator('#pf').count()) === 0);
 await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
-await p.fill('#rf', guestRef); await p.fill('#em', guestEmail); await p.click('#f button[type=submit]'); await p.waitForSelector('#cxh');
-ok('guest sees the cancellation', (await p.textContent('#res')).includes('sandstorm warning') && (await p.textContent('.msgs')).includes('Trip cancelled by AUC Tours'));
+await p.fill('#rf', guestRef); await p.fill('#em', guestEmail); await p.click('#f button[type=submit]'); await p.waitForSelector('#updgo');
+ok('guest sees the cancellation', (await p.textContent('#updgo')).includes("can't go ahead") && (await p.textContent('.msgs')).includes('Trip cancelled by AUC Tours'));
 ok('guest cannot cancel or set pick-up now', (await p.locator('#c1').count()) === 0 && (await p.locator('#pf').count()) === 0);
+await p.click('#updgo'); await p.waitForSelector('#cxh');
+ok('Trip update is its own screen with the reason', (await p.textContent('.top-title')) === 'Trip update' && (await p.textContent('#res')).includes('sandstorm warning') && (await p.locator('#res a:has-text("Talk to us first")').count()) === 1);
 await p.screenshot({ path: shots + '/24-guest-cancelled.png', fullPage: true });
 ok('move disabled before a date', await p.isDisabled('#mv'));
 await p.click('#res .date >> nth=0'); await p.click('#mv'); await p.waitForFunction(() => location.hash.includes('?moved=1') && document.querySelector('#bh'));

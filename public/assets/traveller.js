@@ -541,7 +541,7 @@ async function trips() {
 }
 
 // ---------- One trip ----------
-async function tripPage(ref) {
+async function tripPage(ref, mode) {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const s = saved.get() || {}; const email = me() ? me().email : (s.ref === ref ? s.email : '');
   if (!email) { location.hash = '#/trip'; return; }
@@ -555,6 +555,10 @@ async function tripPage(ref) {
     catch (err) { view(`<div class="pad">${notice(err.message)}<a class="btn ghost" href="#/trip/${esc(ref)}">Back to the trip</a></div>`, 'My trip', { title: 'My trip', back: '#/trip/' + ref }); return; }
   }
   try { const { tour: t } = await api('GET', '/tours/' + encodeURIComponent(b.tour_code)); b.itinerary = t.itinerary; b.pickup_note = t.pickup_note; } catch (err) { if (err.cancelled) throw err; b.itinerary = []; }
+  if (mode === 'update' || mode === 'rate') {
+    view(`<div class="pad stack" id="res"></div>`, mode === 'rate' ? 'Your trip' : 'Trip update', { title: mode === 'rate' ? 'Your trip' : 'Trip update', back: '#/trip/' + b.reference, right: helpBtn() });
+    return show(b, email, { only: mode });
+  }
   view(`<div class="pad stack" id="res"></div>`, b.tour_name, { title: 'My trip', back: '#/trip', right: helpBtn() });
   show(b, email, { paid: q.get('paid') === '1', moved: q.get('moved') === '1' });
   tips('trip');
@@ -638,11 +642,21 @@ function calendarFile(b) {
 function show(b, email, flags = {}) {
   const [label, cls] = chipFor({ ...b, trip_status: b.trip_cancelled ? 'Cancelled' : b.progress ? (b.progress.finished ? 'Completed' : 'Running') : b.status === 'Confirmed' && started(b) ? 'Running' : null });
   const m = me();
+  if (flags.only) {
+    const first = (b.travellers[0] || {}).full_name ? b.travellers[0].full_name.split(' ')[0] : '';
+    const line = `<p class="muted">${esc(b.tour_name)} · ${longDay(b.start_date)}${b.guide ? ' · guide ' + esc(b.guide) : ''}</p>`;
+    $('#res').innerHTML = flags.only === 'rate'
+      ? (b.can_score || b.feedback ? `<h1>How was your trip${first ? ', ' + esc(first) : ''}?</h1>${line}${feedbackCard(b)}` : `${notice('You can score this trip once it has finished.', '')}`)
+      : (b.trip_cancelled && b.trip_cancelled.choice_open) || b.status === 'Moved' ? `${line}${cancelledTripCard(b)}<a class="btn ghost" href="#/ask?topic=${encodeURIComponent('Change my booking')}&ref=${esc(b.reference)}">${I.msgs} Talk to us first</a>`
+        : `${b.trip_cancelled ? notice(`This trip was cancelled. ${b.status === 'Cancelled' ? `Your refund of ${egp(b.refund_amount)} is on its way.` : ''}`, '') : notice('There is no change to this trip.', 'ok')}`;
+    $('#res').insertAdjacentHTML('beforeend', `<a class="btn ghost" href="#/trip/${esc(b.reference)}">Back to my trip</a>`);
+  } else
   $('#res').innerHTML = `
   ${flags.paid ? `<div class="note ok row nowrap" role="status"><span class="tick">${I.check}</span><span><b>Payment received. You're booked.</b><br><span class="small">Your reference is ${esc(b.reference)}. Your confirmation is in Messages${m ? '' : ' and under this email in My trips'}.</span></span></div>` : ''}
   ${flags.moved ? notice(`Your booking moved to ${longDay(b.start_date)}. Your new reference is ${b.reference}.`, 'ok') : ''}
   ${b.status === 'Confirmed' && b.progress && !b.progress.finished ? `<div class="note" role="status"><b>Your trip is on.</b> ${b.guide ? `${esc(b.guide)} messages you here if anything changes.` : 'Your guide messages you here if anything changes.'}</div>` : ''}
-  ${b.can_score ? `<button type="button" class="note row nowrap spread linkplain wide" data-jump="score"><span><b>Your trip has finished. How was it?</b><br><span class="small">Score it in 30 seconds. It goes straight to our manager.</span></span>${I.chev}</button>` : ''}
+  ${b.can_score ? `<a class="note row nowrap spread linkplain wide" href="#/trip/${esc(b.reference)}/rate" id="ratego"><span><b>Your trip has finished. How was it?</b><br><span class="small">Score it in 30 seconds. It goes straight to our manager.</span></span>${I.chev}</a>` : ''}
+  ${b.trip_cancelled && b.trip_cancelled.choice_open ? `<a class="note bad row nowrap spread linkplain wide" href="#/trip/${esc(b.reference)}/update" id="updgo"><span><b>Trip update</b><br><span class="small">Your trip on ${day(b.start_date)} can't go ahead. Choose what suits you.</span></span>${I.chev}</a>` : ''}
   <section class="stack" aria-labelledby="bh">
     <span class="chip ${cls}">${label}</span>
     <h2 id="bh" class="big">${esc(b.tour_name)}</h2>
@@ -660,12 +674,11 @@ function show(b, email, flags = {}) {
   ${progressCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Messages</h2><a class="inline-link" href="#/messages">All messages ${I.chev}</a></div>
     <ul class="msgs">${b.messages.slice(0, 2).map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>` : ''}
-  ${cancelledTripCard(b)}
+  ${b.status === 'Moved' ? cancelledTripCard(b) : ''}
   <section class="card" aria-labelledby="hh"><h2 id="hh">Need help?</h2><p class="small muted">${b.progress && !b.progress.finished && b.guide ? `During your trip, ${esc(b.guide.split(' ')[0])} answers first. If it cannot be fixed, our office takes over.` : 'We reply in the app within minutes during the day, and you can follow every request.'}</p>
     <ul class="menu">${[['My pick-up is late', 'Problem during my trip'], ['Change my booking', 'Change my booking'], ['Something else', 'Something else']].map(([l, t]) => `<li><a href="#/ask?topic=${encodeURIComponent(t)}&ref=${esc(b.reference)}">${esc(l)}${I.chev}</a></li>`).join('')}
     ${b.tour_type === 'Health' ? `<li><a href="#/health">Ask a health question${I.chev}</a></li>` : ''}</ul></section>
-  <div id="score"></div>
-  ${feedbackCard(b)}
+  ${b.feedback ? `<a class="card row nowrap spread linkplain wide" href="#/trip/${esc(b.reference)}/rate"><span><b>Your score: ${b.feedback.score} of 5</b><br><span class="small muted">${b.feedback.review ? 'Your review is on the tour page.' : 'Share your trip with other travellers.'}</span></span>${I.chev}</a>` : ''}
   ${b.status === 'Cancelled' && !b.trip_cancelled && b.payment_status !== 'Unpaid' && (b.refund_amount || 0) < b.total_amount ? `<section class="card stack" aria-labelledby="lr"><h2 id="lr">Ask for a larger refund</h2>
     ${localStorage.getItem('auc-lr-' + b.reference) ? notice('Request sent. Our team replies in Messages.', 'ok') : `<p class="small muted">Think you should get more back, for example because of illness? Tell us why. Our managing director decides.</p>
     <form id="lrf" class="stack" novalidate><div class="field"><label for="lrt">Why you are asking</label><textarea id="lrt" rows="3" maxlength="4000"></textarea><span class="err" id="lrt-e" hidden></span></div><div id="lrm"></div>
@@ -682,7 +695,7 @@ function show(b, email, flags = {}) {
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
     try {
       await api('POST', '/requests', { name: (me() || {}).full_name || b.travellers[0].full_name, email, topic: 'Ask for a larger refund', booking_reference: b.reference, message: `I cancelled ${b.reference} and got ${egp(b.refund_amount)} back. I am asking for a larger refund because: ${why}` });
-      localStorage.setItem('auc-lr-' + b.reference, '1'); show(b, email); $('#lr').focus?.();
+      localStorage.setItem('auc-lr-' + b.reference, '1'); show(b, email, { only: flags.only }); $('#lr').focus?.();
     } catch (err) { $('#lrm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send my request'; }
   });
   const mv = $('#mv');
@@ -699,10 +712,10 @@ function show(b, email, flags = {}) {
   const rf1 = $('#rf1');
   if (rf1) rf1.addEventListener('click', () => {
     $('#rfx').innerHTML = `${notice(`Refund ${egp(b.total_amount)} and cancel ${b.reference}? This cannot be undone.`, '')}<div class="row"><button class="btn danger" type="button" id="rf2">Yes, refund me</button><button class="btn ghost" type="button" id="rf3">Go back</button></div>`;
-    $('#rf3').addEventListener('click', () => show(b, email)); $('#rf2').focus();
+    $('#rf3').addEventListener('click', () => show(b, email, { only: flags.only })); $('#rf2').focus();
     $('#rf2').addEventListener('click', async (e) => {
       e.target.disabled = true; e.target.textContent = 'Refunding';
-      try { const r = await api('POST', `/bookings/${b.reference}/refund`, { email }); show(r.booking, email); }
+      try { const r = await api('POST', `/bookings/${b.reference}/refund`, { email }); show(r.booking, email, { only: flags.only }); }
       catch (err) { $('#cxm').innerHTML = notice(err.message); e.target.disabled = false; e.target.textContent = 'Yes, refund me'; }
     });
   });
@@ -710,7 +723,7 @@ function show(b, email, flags = {}) {
   if (sf) { const score = pickScore(sf); sf.addEventListener('submit', async (e) => {
     e.preventDefault(); const n = score(); setErr('sc', n ? '' : 'Pick a score from 1 to 5'); if (!n) { sf.querySelector('.score').focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
-    try { const r = await api('POST', `/bookings/${b.reference}/feedback`, { email, score: n, comments: $('#scm').value.trim() }); show(r.booking, email); $('#fh').focus?.(); }
+    try { const r = await api('POST', `/bookings/${b.reference}/feedback`, { email, score: n, comments: $('#scm').value.trim() }); show(r.booking, email, { only: flags.only }); $('#fh').focus?.(); }
     catch (err) { $('#sm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send my score'; }
   }); }
   const vf = $('#vf');
@@ -719,7 +732,7 @@ function show(b, email, flags = {}) {
     setErr('vr', n ? '' : 'Pick a rating from 1 to 5'); setErr('vt', t.length >= 10 ? '' : 'Write a sentence or two about your trip');
     if (!n || t.length < 10) { (n ? $('#vt') : vf.querySelector('.score')).focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Publishing';
-    try { await api('POST', '/reviews', { email, booking_reference: b.reference, rating: n, text: t }); const r = await api('GET', `/bookings/${b.reference}?email=${encodeURIComponent(email)}`); show(r.booking, email); $('#fh').focus?.(); }
+    try { await api('POST', '/reviews', { email, booking_reference: b.reference, rating: n, text: t }); const r = await api('GET', `/bookings/${b.reference}?email=${encodeURIComponent(email)}`); show(r.booking, email, { only: flags.only }); $('#fh').focus?.(); }
     catch (err) { $('#vm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Publish review'; }
   }); }
   const pf = $('#pf');
@@ -727,17 +740,17 @@ function show(b, email, flags = {}) {
     e.preventDefault();
     const v = $('#pu').value.trim(); setErr('pu', v ? '' : 'Enter where we pick you up'); if (!v) { $('#pu').focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
-    try { const r = await api('POST', `/bookings/${b.reference}/pickup`, { email, pickup: v }); show(r.booking, email); $('#pum').innerHTML = notice('Pick-up saved.', 'ok'); }
+    try { const r = await api('POST', `/bookings/${b.reference}/pickup`, { email, pickup: v }); show(r.booking, email, { only: flags.only }); $('#pum').innerHTML = notice('Pick-up saved.', 'ok'); }
     catch (err) { $('#pum').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Save pick-up'; }
   });
   const c1 = $('#c1');
   if (c1) c1.addEventListener('click', () => {
     $('#cx').innerHTML = `${notice(`Cancel ${b.reference} and get ${egp(b.refund_if_cancelled_now)} back? This cannot be undone.`, '')}<div id="cxm"></div>
       <div class="row"><button class="btn danger" type="button" id="c2">Yes, cancel my booking</button><button class="btn ghost" type="button" id="c3">Keep my booking</button></div>`;
-    $('#c3').addEventListener('click', () => show(b, email)); $('#c2').focus();
+    $('#c3').addEventListener('click', () => show(b, email, { only: flags.only })); $('#c2').focus();
     $('#c2').addEventListener('click', async (e) => {
       e.target.disabled = true; e.target.textContent = 'Cancelling';
-      try { const r = await api('POST', `/bookings/${b.reference}/cancel`, { email }); show(r.booking, email); }
+      try { const r = await api('POST', `/bookings/${b.reference}/cancel`, { email }); show(r.booking, email, { only: flags.only }); }
       catch (err) { $('#cxm').innerHTML = notice(err.message); e.target.disabled = false; e.target.textContent = 'Yes, cancel my booking'; }
     });
   });
@@ -1174,7 +1187,7 @@ async function route() {
     else if (page === 'book') await checkout(a, b);
     else if (page === 'pay') await pay(a);
     else if (page === 'done') { location.hash = '#/trip/' + a + '?paid=1'; }
-    else if (page === 'trip' && a) await tripPage(a);
+    else if (page === 'trip' && a) await tripPage(a, b);
     else if (page === 'trip') await trips();
     else if (page === 'messages') await messages();
     else if (page === 'settings') await settings();

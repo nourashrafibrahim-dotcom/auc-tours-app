@@ -132,12 +132,11 @@ main:focus, #pane:focus { outline: none; }
 .savebar { border-color: var(--navy); }
 .check { display: flex; gap: 10px; align-items: flex-start; min-height: var(--tap); cursor: pointer; }
 .check input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--navy); }
-.field textarea { border: 1px solid var(--line); border-radius: var(--r-control); padding: 10px 12px; font: inherit; color: var(--ink); background: var(--white); width: 100%; resize: vertical; }
 
 /* Service queue views and internal notes */
 .views { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
-.views a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line); background: #fff; color: var(--ink); text-decoration: none; font-weight: 600; }
-.views a[aria-current="page"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.views a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--white); color: var(--ink); text-decoration: none; font-weight: 600; }
+.views a[aria-current="page"] { background: var(--navy); border-color: var(--navy); color: var(--white); }
 .views .count { font-size: 13px; font-weight: 700; padding: 1px 8px; border-radius: var(--r-pill); background: var(--cream); color: var(--brick); }
 .msgs li.internal { background: var(--page); border-radius: var(--r-control); padding: 10px 12px; }
 .msgs li.internal + li.internal { border-top: 0; }
@@ -145,8 +144,8 @@ main:focus, #pane:focus { outline: none; }
 /* Scores and ratings */
 .stars { color: var(--brick); letter-spacing: 1px; }
 .scores { display: flex; gap: 8px; margin: 4px 0; }
-.score { min-width: var(--tap); min-height: var(--tap); border-radius: var(--r-control); border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; }
-.score[aria-checked="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.score { min-width: var(--tap); min-height: var(--tap); border-radius: var(--r-control); border: 1px solid var(--line); background: var(--white); font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; }
+.score[aria-checked="true"] { background: var(--navy); border-color: var(--navy); color: var(--white); }
 fieldset.field { gap: 4px; }
 
 /* Weekly summary */
@@ -159,7 +158,7 @@ tr.total td { border-top: 2px solid var(--line); }
 .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .bars li { display: grid; grid-template-columns: 52px 1fr 32px; align-items: center; gap: 8px; }
 .bars .bar { display: block; height: 14px; min-width: 2px; border-radius: 4px; background: var(--navy); }
-@media print { .top, .side, .foot, nav[aria-label="Week"], .back { display: none !important; } .console { display: block; } .card { break-inside: avoid; border: 1px solid #999; } }
+@media print { .top, .side, .foot, nav[aria-label="Week"], .back { display: none !important; } .console { display: block; } .card { break-inside: avoid; border: 1px solid var(--line); } }
 
 table.edit td { padding: 6px 8px 6px 0; vertical-align: middle; }
 table.edit input, table.edit select { min-width: 110px; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-control); padding: 0 10px; font: inherit; color: var(--ink); background: var(--white); width: 100%; }
@@ -172,7 +171,8 @@ table.edit input, table.edit select { min-width: 110px; min-height: var(--tap); 
 .ticklist li { border-top: 1px solid var(--line); padding: 6px 0; }
 .ticklist li:first-child { border-top: 0; }
 .ticklist .check span span { display: block; }
-.btn.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.btn.small { padding: 0 12px; font-size: 14px; }
+td.nowrap { white-space: nowrap; }
 .progress { display: grid; gap: 0; }
 .progress li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); align-items: start; }
 .progress li:first-child { border-top: 0; }

@@ -38,6 +38,7 @@ test('guides: destinations and days off; suppliers; templates keep their fields;
   r = await call('PUT', `/api/staff/admin/guides/${mona.id}`, { destination_ids: [...mona.destination_ids, siwa.id], languages: 'Arabic, English, German, Italian' }, hassan);
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(r.body.guide.destination_ids.includes(siwa.id)); assert.match(r.body.guide.languages, /Italian/);
   assert.equal((await call('POST', `/api/staff/admin/guides/${mona.id}/days-off`, { from_date: '2026-12-15', to_date: '2026-12-16' }, hassan)).status, 409, 'she guides Safaga 14 Dec');
+  assert.equal((await call('POST', `/api/staff/admin/guides/${mona.id}/days-off`, { from_date: '2027-02-30', to_date: '2027-02-30' }, hassan)).status, 400, 'a date that does not exist');
   r = await call('POST', `/api/staff/admin/guides/${mona.id}/days-off`, { from_date: '2027-03-01', to_date: '2027-03-03', note: 'Leave' }, hassan);
   assert.equal(r.status, 201, JSON.stringify(r.body)); const off = r.body.guide.days_off.find((d) => d.from_date === '2027-03-01'); assert.ok(off);
   r = await call('DELETE', `/api/staff/admin/guides/${mona.id}/days-off/${off.id}`, null, hassan); assert.equal(r.status, 200); assert.ok(!r.body.guide.days_off.find((d) => d.id === off.id));

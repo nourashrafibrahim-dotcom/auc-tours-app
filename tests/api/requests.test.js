@@ -65,6 +65,7 @@ test('staff log a call, escalate it to Approvals, the manager decides', async ()
   r = await call('POST', `/api/staff/queue/${ref}/escalate`, { kind: 'Exception', amount: 9500, reason: 'Booked by mistake, asked within the hour', proposal: 'Full refund outside the terms' }, lina);
   assert.equal(r.status, 200); assert.equal(r.body.request.approval_status, 'Waiting'); assert.equal(r.body.request.status, 'Escalated');
   assert.equal((await call('POST', `/api/staff/queue/${ref}/status`, { status: 'Closed' }, lina)).status, 409, 'not before the decision');
+  assert.equal((await call('POST', `/api/requests/${ref}/solved`, { email: 'sora.tanaka@example.com' })).status, 409, 'the guest cannot close it before the decision either');
   r = await call('GET', '/api/staff/approvals', null, hassan);
   const a = r.body.approvals.find((x) => x.reference === ref); assert.ok(a, 'escalation shows in Approvals'); assert.equal(a.amount, 9500);
   r = await call('POST', `/api/staff/approvals/${a.id}`, { decision: 'Approved', note: 'Once only' }, hassan);

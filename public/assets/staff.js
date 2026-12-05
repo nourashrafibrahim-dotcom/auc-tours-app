@@ -142,7 +142,7 @@ function liveCard(d, progress, problems, requests, step_in) {
     <div class="two start">
       <div><h3>Milestones</h3><ol class="progress">${progress.stops.map((s, i) => `<li class="${s.done_at ? 'done' : i === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${s.done_at ? '✓' : ''}</span><div><b>${esc(s.title)}</b><span class="small muted">${esc(s.day_label)}${s.done_at ? `, done ${when(s.done_at)}` : ''}${s.note ? `. ${esc(s.note)}` : ''}</span></div></li>`).join('')}</ol></div>
       <div><h3>Problems from the guide</h3>${problems.length ? `<ul class="msgs">${problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}, ${esc(p.reported_by || 'guide')}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip red">Open</span>'}</div><p>${esc(p.description)}</p>
-        ${p.resolved_at ? `<p class="small muted">${esc(p.resolved_by)}: ${esc(p.resolution)}</p>` : `<form class="stack" data-problem="${p.id}" novalidate><div class="field"><label for="pr-${p.id}">What the office did</label><input id="pr-${p.id}" maxlength="400"></div><div class="row"><button class="btn ghost" type="submit">Mark handled</button></div></form>`}</li>`).join('')}</ul>` : '<p class="muted">None reported.</p>'}
+        ${p.resolved_at ? `<p class="small muted">${esc(p.resolved_by)}: ${esc(p.resolution)}</p>` : `<form class="stack" data-problem="${p.id}" novalidate>${field({ id: `pr-${p.id}`, label: 'What the office did', attrs: 'maxlength="400"' })}<div class="row"><button class="btn ghost" type="submit">Mark handled</button></div></form>`}</li>`).join('')}</ul>` : '<p class="muted">None reported.</p>'}
       <h3>Requests on this trip</h3>${open.length ? `<ul class="msgs">${open.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b>${stateChip(r)}</div><p class="small">${esc(r.last_message || r.subject)}</p><p class="small muted">${r.owner ? 'With ' + esc(r.owner) : 'No owner yet'} · <a href="#/queue/${esc(r.reference)}">${esc(r.reference)}</a></p></li>`).join('')}</ul>` : '<p class="muted">No open requests.</p>'}</div>
     </div></section>`;
 }
@@ -164,7 +164,7 @@ async function departure(id) {
   ${prepCard(p, ready, suppliers, cancelled || past)}`);
   $('#pane').querySelectorAll('form[data-problem]').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const inp = f.querySelector('input'); const v = inp.value.trim();
-    if (v.length < 2) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
+    setErr(inp.id, v.length < 2 ? 'Say what the office did' : ''); if (v.length < 2) { inp.focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
     try { await call('POST', `/staff/departures/${id}/problems/${f.dataset.problem}`, { resolution: v }); await departure(id); $('#lvh').focus?.(); }
     catch (err) { f.insertAdjacentHTML('afterend', notice(err.message)); btn.disabled = false; btn.textContent = 'Mark handled'; }
@@ -237,7 +237,7 @@ async function approvals() {
   <section class="card"><h2>Waiting (${waiting.length})</h2>${waiting.length ? waiting.map((x) => `<div class="card soft">
     <div class="row spread"><h3>${esc(x.subject)}</h3>${x.amount ? `<b>${egp(x.amount)}</b>` : ''}</div>
     <p class="small muted">${esc(x.type)} for ${esc(x.guest || 'a guest')}${x.booking ? ', booking ' + esc(x.booking) : ''}. Raised by ${esc(x.raised_by || 'staff')}. <a href="#/queue/${esc(x.reference)}">Open the request</a></p>
-    ${isMD() ? `<div class="row"><button class="btn green" data-id="${x.id}" data-d="Approved">Approve</button><button class="btn ghost" data-id="${x.id}" data-d="Declined">Decline</button></div>` : ''}</div>`).join('') : '<p class="muted">Nothing is waiting for a decision.</p>'}</section>
+    ${isMD() ? `<div class="row"><button class="btn green" type="button" data-id="${x.id}" data-d="Approved">Approve</button><button class="btn ghost" type="button" data-id="${x.id}" data-d="Declined">Decline</button></div>` : ''}</div>`).join('') : '<p class="muted">Nothing is waiting for a decision.</p>'}</section>
   <section class="card"><h2>Decided</h2>${a.filter((x) => x.approval_status !== 'Waiting').map((x) => `<p><span class="chip ${x.approval_status === 'Approved' ? 'green' : 'grey'}">${esc(x.approval_status)}</span> ${esc(x.subject)}, ${esc(x.guest || '')} <span class="small muted">by ${esc(x.decided_by || '')}</span></p>`).join('') || '<p class="muted">None yet.</p>'}</section>`);
   root.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', async () => {
     const label = b.textContent; b.disabled = true; b.textContent = b.dataset.d === 'Approved' ? 'Approving' : 'Declining';
@@ -487,7 +487,7 @@ async function designEdit(code) {
     ${field({ id: 'tp', label: 'Price per person (EGP)', value: t.price_per_person, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
     ${field({ id: 'tdays', label: 'Length (days)', value: t.duration_days, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
     ${field({ id: 'tmax', label: 'Group size (most travellers)', value: t.max_capacity, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
-    ${field({ id: 'tmin', label: 'Minimum travellers to run', value: t.min_travellers, hint: 'Checked before departure (see Settings)', attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+    ${field({ id: 'tmin', label: 'Minimum travellers to run', value: t.min_travellers, hint: 'Checked before departure (see Admin settings)', attrs: `inputmode="numeric" class="narrow" ${dis}` })}
   </div>${isNew ? '' : '<p class="small muted">A new price applies to new bookings. Existing bookings keep what they paid.</p>'}</section>
   <section class="card" aria-labelledby="b3"><h2 id="b3">What travellers read</h2>
     ${area({ id: 'tsum', label: 'Summary', value: t.summary, hint: 'One or two sentences on the tour list and tour page', attrs: dis })}
@@ -559,7 +559,7 @@ async function healthQueue() {
       : `<form data-ref="${esc(q.reference)}" novalidate><div class="field"><label for="a-${esc(q.reference)}">Your answer</label><textarea id="a-${esc(q.reference)}" rows="3"></textarea><span class="err" id="a-${esc(q.reference)}-e" hidden></span></div>
          <div data-msg></div><div class="row"><button class="btn" type="submit">Send answer</button></div>
          ${q.reply_by !== 'App and email' ? `<p class="small muted">The guest asked for a ${esc(q.reply_by.toLowerCase())}. Record what you told them here as well.</p>` : ''}</form>`}</div>`;
-  pane(`<h1>Health questions</h1><p class="muted">Sensitive data: only the health team sees this page. Answer each question within the reply time set in Settings.</p>
+  pane(`<h1>Health questions</h1><p class="muted">Sensitive data: only the health team sees this page. Answer each question within the reply time set in Admin settings.</p>
     <section class="card"><h2>Waiting (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">No open questions.</p>'}</section>
     <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
   root.querySelectorAll('form[data-ref]').forEach((f) => f.addEventListener('submit', async (e) => {
@@ -591,7 +591,7 @@ async function queue() {
       <div class="field"><label for="lc">How they contacted us</label><select id="lc">${channels.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
       <div class="field"><label for="lt">What it is about</label><select id="lt">${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
       ${field({ id: 'lb', label: 'Booking reference (optional)', attrs: 'autocapitalize="characters"' })}
-      <div class="field"><label for="lp">Priority</label><select id="lp"><option>Normal</option><option>Low</option><option>High</option><option>Urgent</option></select></div></div>
+      <div class="field"><label for="lp">Priority</label><select id="lp"><option>Low</option><option selected>Normal</option><option>High</option><option>Urgent</option></select></div></div>
     <div class="field"><label for="lm">What the guest said</label><textarea id="lm" rows="3"></textarea><span class="err" id="lm-e" hidden></span></div>
     <div id="logm"></div><div class="row"><button class="btn" type="submit">Add to the queue</button></div></form>
   <nav class="views" aria-label="Views">${VIEWS.map(([k, l, f]) => `<a href="#/queue" data-v="${k}" ${k === qview ? 'aria-current="page"' : ''}>${l} <span class="count">${all.filter(f).length}</span></a>`).join('')}</nav>
@@ -599,7 +599,7 @@ async function queue() {
     ${rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Waiting</th><th scope="col">Request</th><th scope="col">Priority</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Owner</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
     ${(qview === 'closed' ? [...rows].reverse() : rows).map((r) => `<tr><td><b>${esc(r.contact_name)}</b><br><span class="small muted">${r.tour ? esc(r.tour) + ', ' + day(r.start_date) : 'No booking linked'}</span></td><td class="nowrap">${r.status === 'Closed' ? '' : ago(r.last_update_at)}</td>
       <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${r.priority === 'Normal' ? '' : `<span class="chip ${['High', 'Urgent'].includes(r.priority) ? 'red' : 'grey'}">${esc(r.priority)}</span>`}</td><td>${esc(r.type)}</td><td>${esc(r.channel)}</td><td>${esc(r.owner || '')}</td>
-      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing here right now.</p>'}</section>`);
+      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : `<p class="muted">${qview === 'closed' ? 'No requests were closed in the last 30 days.' : 'No requests here. New messages show here as they come in.'}</p>`}</section>`);
   root.querySelectorAll('[data-v]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); qview = a.dataset.v; queue(); }));
   const lb = $('#logb'), lf = $('#logf');
   lb.addEventListener('click', () => { const open = lf.hidden; lf.hidden = !open; lb.setAttribute('aria-expanded', String(open)); if (open) $('#ln').focus(); });
@@ -625,20 +625,20 @@ async function request(ref) {
   <div class="facts"><div class="fact"><span>Guest</span><b>${esc(r.contact_name)}</b><span class="small muted">${esc(r.contact_email)}</span></div>
     <div class="fact"><span>Booking</span><b>${r.booking ? esc(r.booking) : 'None linked'}</b>${r.tour ? `<span class="small muted">${esc(r.tour)}, ${day(r.start_date)}${r.during_trip ? ', running now' : ''}</span>` : ''}</div>
     <div class="fact"><span>Came in by</span><b>${esc(r.channel)}</b><span class="small muted">${when(r.created_at)}</span></div>
-    <div class="fact"><span>First reply</span><b>${r.first_response_at ? ago(r.created_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>
+    <div class="fact"><span>First reply</span><b>${r.first_response_at ? agoBetween(r.created_at, r.first_response_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>
   <div class="two start">
   <section class="card" aria-labelledby="th"><h2 id="th">Conversation</h2>
     <ul class="msgs">${r.updates.map((u) => `<li class="${u.internal ? 'internal' : ''}"><div class="row spread"><b>${u.from_guest ? esc(r.contact_name) : esc(u.staff || 'AUC Tours')}${u.internal ? ' <span class="chip grey">Internal note</span>' : ''}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
     <form id="rf" novalidate>
       <div class="field"><label for="rm">${closed ? 'Internal note' : 'Reply to ' + esc(r.contact_name.split(' ')[0])}</label><textarea id="rm" rows="4"></textarea><span class="err" id="rm-e" hidden></span></div>
-      ${closed ? '' : `<p class="small muted">Templates: ${r.templates.map((t) => `<button type="button" class="linkbtn" data-tpl="${esc(t.body)}">${esc(t.name.replace('Reply: ', ''))}</button>`).join(' · ')}</p>
+      ${closed ? '' : `<div class="row" role="group" aria-label="Templates"><span class="small muted">Templates:</span>${r.templates.map((t) => `<button type="button" class="btn ghost small" data-tpl="${esc(t.body)}">${esc(sentence(t.name.replace('Reply: ', '')))}</button>`).join('')}</div>
       <label class="check"><input type="checkbox" id="ri"> Internal note, not sent to the guest</label>`}
       <div id="rmm"></div><div class="row"><button class="btn" type="submit">${closed ? 'Add note' : 'Send reply'}</button></div></form></section>
   <div class="stack">
   <form class="card" id="hf" novalidate aria-labelledby="hh"><h2 id="hh">Handling</h2>
     <div class="field"><label for="ho">Owner</label><select id="ho"><option value="">Nobody yet</option>${staff.map((x) => `<option value="${x.id}" ${x.id === r.owner_id ? 'selected' : ''}>${esc(x.full_name)}${x.id === me.id ? ' (me)' : ''}</option>`).join('')}</select></div>
     <div class="field"><label for="hp">Priority</label><select id="hp">${['Low', 'Normal', 'High', 'Urgent'].map((x) => `<option ${x === r.priority ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-    <p class="small muted">Status: ${closed ? 'closed ' + when(r.closed_at) : r.waiting_on === 'Guest' ? 'replied, waiting for the guest. Closes by itself after the auto-close period in Settings if they do not answer.' : r.approval_status === 'Waiting' ? 'waiting for the managing director in Approvals.' : 'waiting for our reply.'}</p>
+    <p class="small muted">Status: ${closed ? 'closed ' + when(r.closed_at) : r.waiting_on === 'Guest' ? 'replied, waiting for the guest. Closes by itself after the auto-close period in Admin settings if they do not answer.' : r.approval_status === 'Waiting' ? 'waiting for the managing director in Approvals.' : 'waiting for our reply.'}</p>
     <div id="hm"></div><div class="row"><button class="btn ghost" type="submit">Save handling</button>${closed ? '<button class="btn ghost" type="button" id="reopen">Reopen</button>' : r.approval_status === 'Waiting' ? '' : '<button class="btn ghost" type="button" id="close">Close as solved</button>'}</div></form>
   ${closed || r.approval_status === 'Waiting' ? '' : `<form class="card" id="ef" novalidate aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">A refund outside the terms or a remedy for the guest needs the managing director's approval. It goes to Approvals and comes back here with the decision.</p>
     <div class="field"><label for="ek">What for</label><select id="ek"><option value="Exception">Refund outside the terms</option><option value="Recovery">A remedy (free transfer, upgrade, voucher)</option></select></div>
@@ -705,7 +705,7 @@ async function reviews() {
       : isMD() ? `<form data-id="${v.id}" novalidate><div class="field"><label for="r-${v.id}">Public reply</label><textarea id="r-${v.id}" rows="3"></textarea><span class="err" id="r-${v.id}-e" hidden></span></div>
          <div data-msg></div><div class="row"><button class="btn" type="submit">Post reply</button></div><p class="small muted">Posting puts the reply on the tour page for every visitor.</p></form>`
       : '<p class="small muted">Only the managing director posts public replies.</p>'}</div>`;
-  pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Settings.</p>
+  pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Admin settings.</p>
     <section class="card"><h2>Needs an answer (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">All caught up. New reviews show here as they come in.</p>'}</section>
     <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
   root.querySelectorAll('form[data-id]').forEach((f) => f.addEventListener('submit', async (e) => {
@@ -731,7 +731,7 @@ async function week(from) {
   pane(`<div class="row spread"><h1>${d.week.is_current ? 'This week' : 'Week'}, ${day(d.week.from)} to ${day(d.week.to)}</h1>
     <nav class="row" aria-label="Week"><a class="btn ghost" href="#/week/${prev}">‹ Earlier week</a>${d.week.is_current ? '' : `<a class="btn ghost" href="#/week/${nxt}">Later week ›</a>`}<button type="button" class="btn ghost" id="print">Print or save as PDF</button></nav></div>
   <p class="muted">Worked out from bookings, trip costs, scores, reviews and requests as they stand now.</p>
-  <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a href="#/settings">Targets are set in Settings</a></div>
+  <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a href="#/settings">Targets are set in Admin settings</a></div>
     <ul class="kpis">${d.measures.map((m) => `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}</li>`).join('')}</ul></section>
   <section class="card" aria-labelledby="m2"><div class="row spread"><h2 id="m2">2. Trips this week and next: bookings and profit</h2><a href="#/departures">Open Tour management</a></div>
     <p class="small muted">Profit is the money taken minus the trip costs recorded in each trip's preparation checklist. It stays an estimate until the trip has run.</p>

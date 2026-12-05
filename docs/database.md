@@ -50,3 +50,9 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 ## Sample data
 
 Matches the published prototype: 3 tours, 12 departures with the same seats left, Hannah Clarke (AT-4182, 2 travellers, White & Black 10 Dec) and Klaus Becker (AT-4120, Safaga 14 Dec), 5 staff, 6 suppliers, preparation costs for 3 trips, 16 settings (auto_close_days was added with requests), 7 message templates (plus the guest cancellation template added with messages), 2 approvals waiting, each with a short request thread. New request references start at RQ-7303. Two past trips (White & Black 26 Nov, Safaga 9 Nov) with bookings AT-4101 to AT-4104, three scores and three public reviews (one answered) were added with feedback. Names of the other sample travellers are invented. New booking references start at AT-4201.
+
+## Defects pass (migration 20261206040000)
+
+- The database's default time zone is Africa/Cairo, so `current_date` and `now()::date` in every rule mean Cairo's day.
+- `cancel_booking` on a departure the operator has cancelled hands over to `refund_cancelled_booking` (full refund); a booking on a trip that has started can no longer be cancelled by the guest.
+- Tour design keeps each itinerary day's row when a tour is edited (guides' milestones point at it); a day a guide has ticked cannot be removed, only reworded.

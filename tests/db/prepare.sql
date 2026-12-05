@@ -20,12 +20,21 @@ begin
   if (select count(*) from booking_traveller where booking_id = nb.id) <> 2 then raise exception 'travellers not copied'; end if;
   if (select status from booking where reference = 'AT-4182') <> 'Moved' then raise exception 'old booking not Moved'; end if;
   if (select seats_left from trip_seats where trip_id = new_trip) <> 7 then raise exception 'seats after move: %', (select seats_left from trip_seats where trip_id = new_trip); end if;
-  -- Another guest takes the refund; the rest are refunded at the deadline.
+  -- Another guest takes the refund; a third presses Cancel instead and still gets everything back; the rest are refunded at the deadline.
   select * into b from refund_cancelled_booking((select id from booking where trip_id = t.id and status = 'Confirmed' limit 1));
   if b.refund_amount <> b.total_amount or b.payment_status <> 'Refunded' then raise exception 'refund_cancelled_booking'; end if;
+  select * into b from cancel_booking((select id from booking where trip_id = t.id and status = 'Confirmed' limit 1));
+  if b.refund_amount <> b.total_amount or b.payment_status <> 'Refunded' then raise exception 'cancel_booking on a cancelled trip must refund in full'; end if;
+  -- A booking on a trip that has already run cannot be cancelled by the guest.
+  begin
+    perform cancel_booking((select id from booking where reference = 'AT-4101'));
+    raise exception 'cancel after the trip started was allowed';
+  exception when others then
+    if sqlerrm not like '%already started%' then raise; end if;
+  end;
   update trip set choice_deadline = now() - interval '1 minute' where id = t.id;
   select settle_cancelled_trips() into n;
-  if n <> 2 then raise exception 'settle: % refunded', n; end if;
+  if n <> 1 then raise exception 'settle: % refunded', n; end if;
   if (select count(*) from booking where trip_id = t.id and status = 'Confirmed') <> 0 then raise exception 'unsettled bookings'; end if;
   raise notice 'Prepare and cancel checks passed';
 end $$;

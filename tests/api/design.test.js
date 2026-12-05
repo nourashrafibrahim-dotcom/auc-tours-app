@@ -54,4 +54,20 @@ test('editing an existing tour changes what travellers see', async () => {
   await call('PUT', '/api/staff/design/si', t, md);
 });
 
+test('an itinerary stop a guide has ticked keeps its row and cannot be removed', async () => {
+  const md = await tok('hassan.omar@auctours.example');
+  const t = (await call('GET', '/api/staff/design/si', null, md)).body.tour;
+  const [day] = await sql`select d.id from tour_itinerary_day d join tour o on o.id = d.tour_id where o.code = 'si' order by d.sort_order desc limit 1`;
+  const [trip] = await sql`select t.id from trip t join tour o on o.id = t.tour_id where o.code = 'si' order by t.start_date limit 1`;
+  await sql`insert into trip_milestone(trip_id, itinerary_day_id, milestone, done) values (${trip.id}, ${day.id}, 'test tick', true)`;
+  try {
+    let r = await call('PUT', '/api/staff/design/si', { ...t, itinerary: t.itinerary.map((d, i) => i === t.itinerary.length - 1 ? { ...d, title: d.title + ' (reworded)' } : d) }, md);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok((await sql`select 1 from tour_itinerary_day where id = ${day.id}`).length, 'the ticked stop keeps its id');
+    r = await call('PUT', '/api/staff/design/si', { ...t, itinerary: t.itinerary.slice(0, -1) }, md);
+    assert.equal(r.status, 409); assert.match(r.body.error, /already been marked/);
+    r = await call('PUT', '/api/staff/design/si', t, md); assert.equal(r.status, 200);
+  } finally { await sql`delete from trip_milestone where milestone = 'test tick'`; }
+});
+
 test.after(() => sql.end());

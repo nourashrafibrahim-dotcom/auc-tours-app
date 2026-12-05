@@ -25,9 +25,11 @@ test('tour page has itinerary, lists and departures', async () => {
 test('book, decline, pay, view and cancel', async () => {
   const [{ id: trip }] = await sql`insert into trip(tour_id,start_date,end_date,capacity) select id, current_date+40, current_date+42, 4 from tour where code='wb' returning id`;
   const email = 'test.guest@example.com';
-  let r = await call('POST', '/api/bookings', { email, trip_id: trip, travellers: ['Test Guest', 'Second Guest'] });
+  assert.equal((await call('POST', '/api/bookings', { email, trip_id: trip, travellers: ['Test Guest'], notes: 'x'.repeat(1001) })).status, 400, 'note too long');
+  let r = await call('POST', '/api/bookings', { email, trip_id: trip, travellers: ['Test Guest', 'Second Guest'], notes: 'Vegetarian, please.' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const ref = r.body.reference;
+  assert.equal((await sql`select guest_notes from booking where reference = ${ref}`)[0].guest_notes, 'Vegetarian, please.');
   assert.equal(r.body.status, 'Held'); assert.equal(r.body.total_amount, 19000);
   r = await call('POST', `/api/bookings/${ref}/pay`, { email, card_number: '4000 0000 0000 0002' });
   assert.equal(r.status, 402); assert.equal(r.body.status, 'Held');

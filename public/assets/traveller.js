@@ -355,6 +355,8 @@ async function tour(code) {
 // ---------- Booking details (checkout) ----------
 const stepsBar = (n) => `<ol class="bsteps" aria-label="Booking steps">${['Date', 'Your details', 'Payment'].map((s, i) => `<li class="${i < n ? 'done' : i === n ? 'now' : ''}" ${i === n ? 'aria-current="step"' : ''}><span>${i < n ? I.check : i + 1}</span>${s}</li>`).join('')}</ol>`;
 const tripLine = (name, date, n, pick) => `<div class="card soft row nowrap"><span class="tick">${I.cal}</span><span><b>${esc(name)}</b><br><span class="small muted">${day(date)} · ${n} traveller${n === 1 ? '' : 's'} · ${esc(pick)}</span></span></div>`;
+// Country codes for the WhatsApp number (the prototype's picker). A number typed with + keeps its own code.
+const CODES = [['Egypt', '+20'], ['United Kingdom', '+44'], ['Germany', '+49'], ['France', '+33'], ['Italy', '+39'], ['Spain', '+34'], ['Netherlands', '+31'], ['United States', '+1'], ['Canada', '+1'], ['Saudi Arabia', '+966'], ['United Arab Emirates', '+971'], ['Kuwait', '+965'], ['Japan', '+81'], ['China', '+86'], ['India', '+91'], ['Russia', '+7'], ['Australia', '+61'], ['Other: type + and the code', '']];
 async function checkout(code, tripId) {
   view('<p class="loading pad">Loading</p>', 'Book your tour', { title: 'Book your tour', back: '#/tour/' + code, tabs: false });
   const [{ tour: t }, r] = await Promise.all([api('GET', '/tours/' + encodeURIComponent(code)), rules().catch(() => ({}))]);
@@ -373,8 +375,12 @@ async function checkout(code, tripId) {
       ${m ? `<p class="small muted">Signed in as ${esc(m.email)}.</p>` : '<p class="small muted">No account needed. Already booked with us? <a href="#/signin?to=' + encodeURIComponent(location.hash) + '">Sign in to fill this in</a>.</p>'}
       ${field({ id: 'tn0', label: 'Full name', value: m ? m.full_name : '', attrs: 'autocomplete="name"' })}
       ${field({ id: 'em', label: 'Email', type: 'email', value: m ? m.email : '', hint: m ? '' : 'Your confirmation and booking reference appear in My trips under this email.', attrs: 'autocomplete="email"' + (m ? ' readonly' : '') })}
-      ${field({ id: 'ph', label: 'WhatsApp number', type: 'tel', value: m ? m.phone || '' : '', hint: 'For trip updates and to reach your guide', attrs: 'autocomplete="tel"' })}
+      <div class="field"><label for="ph">WhatsApp number</label><span class="hint" id="ph-h">For trip updates and to reach your guide</span>
+        <div class="row nowrap phone"><label class="sr" for="cc">Country code</label><select id="cc" autocomplete="tel-country-code">${CODES.map(([c, k]) => `<option value="${k}" ${k === '+20' ? 'selected' : ''}>${k ? k + ' ' : ''}${esc(c)}</option>`).join('')}</select>
+        <input id="ph" name="ph" type="tel" inputmode="tel" autocomplete="tel-national" aria-describedby="ph-h ph-e" value="${esc(m && m.phone ? m.phone : '')}"></div><span class="err" id="ph-e" hidden></span></div>
       ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add or change it later in My trips' })}
+      <div class="field"><label for="nt">Anything we should know? (optional)</label><span class="hint" id="nt-h">Food needs, mobility, a celebration. For anything about your health, use <a href="#/health">Ask a health question</a> so only trained staff see it.</span>
+        <textarea id="nt" rows="3" maxlength="1000" aria-describedby="nt-h"></textarea></div>
       <p class="small muted">How we use your details: <a href="#/privacy">privacy notice</a>.</p></fieldset>
     <fieldset id="others" ${n > 1 ? '' : 'hidden'}><legend>Other travellers</legend><div id="names" class="stack">${others()}</div></fieldset>
     <section class="card" aria-labelledby="s"><h2 id="s">Price</h2><div class="summary">
@@ -393,11 +399,13 @@ async function checkout(code, tripId) {
     e.preventDefault(); let ok = true;
     const travellers = Array.from({ length: n }, (_, i) => { const v = $('#tn' + i).value.trim(); setErr('tn' + i, v ? '' : (i ? 'Enter this traveller\'s full name' : 'Enter your full name')); if (!v) ok = false; return v; });
     const email = $('#em').value.trim(); setErr('em', validEmail(email) ? '' : 'Enter an email address like name@example.com'); if (!validEmail(email)) ok = false;
-    const phone = $('#ph').value.trim(); setErr('ph', /^\+?[\d\s()-]{7,}$/.test(phone) ? '' : 'Enter a phone number with the country code, like +44 7700 900123'); if (!/^\+?[\d\s()-]{7,}$/.test(phone)) ok = false;
+    const raw = $('#ph').value.trim(); const phone = raw.startsWith('+') ? raw : `${$('#cc').value} ${raw.replace(/^0+/, '')}`;
+    const phOk = /^\+?[\d\s()-]{6,}$/.test(raw) && raw.replace(/\D/g, '').length >= 6 && (raw.startsWith('+') || $('#cc').value);
+    setErr('ph', phOk ? '' : raw && !raw.startsWith('+') && !$('#cc').value ? 'Type + and your country code before the number' : 'Enter your WhatsApp number, like 100 123 4567'); if (!phOk) ok = false;
     if (!ok) { app.querySelector('[aria-invalid="true"]').focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Holding your seats';
     try {
-      const b = await api('POST', '/bookings', { email, trip_id: tripId, travellers, phone, pickup: $('#pk').value.trim() || null });
+      const b = await api('POST', '/bookings', { email, trip_id: tripId, travellers, phone, pickup: $('#pk').value.trim() || null, notes: $('#nt').value.trim() || null });
       saved.set({ ref: b.reference, email }); location.hash = '#/pay/' + b.reference;
     } catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Continue to payment'; }
   });

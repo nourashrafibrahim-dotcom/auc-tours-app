@@ -62,7 +62,8 @@ ok('total updates for 2', (await p.textContent('#tot')).includes('19,000') && (a
 await p.click('#plus'); await p.click('#minus'); ok('stepper goes back to 2', (await p.textContent('#ncount')) === '2' && (await p.locator('#others input').count()) === 1);
 await p.fill('#tn0', 'Test Lead'); await p.fill('#tn1', 'Test Second'); await p.fill('#em', 'e2e.guest@example.com'); await p.fill('#ph', '12345'); await p.fill('#pk', 'Hotel Nile');
 await p.click('button[type=submit]'); ok('short phone refused', await p.isVisible('#ph-e') && (await p.locator('#cn').count()) === 0);
-await p.fill('#ph', '+44 7700 900123');
+await p.selectOption('#cc', ''); await p.fill('#ph', '7700 900123'); await p.click('button[type=submit]'); ok('missing country code explained', (await p.textContent('#ph-e')).includes('country code'));
+await p.selectOption('#cc', '+44'); await p.fill('#nt', 'Celebrating a birthday on day 2.');
 await p.screenshot({ path: shots + '/3-checkout.png', fullPage: true });
 await p.click('button[type=submit]'); await p.waitForSelector('#cn');
 ok('pay page shows timer', /\d+:\d\d/.test(await p.textContent('#left')));

@@ -3,12 +3,18 @@ import { $, esc, egp, day, api, LOGO, notice, field, setErr, validEmail, sentenc
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>STAFF</span></span>';
 const root = $('#root');
 const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null'), set: (v) => v ? sessionStorage.setItem('auc-staff', JSON.stringify(v)) : sessionStorage.removeItem('auc-staff') };
-const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
+// Requests belong to the page that started them: leaving the page cancels them, so a slow page never paints over the next one.
+let pageCtrl = new AbortController();
+const call = (m, p, b) => api(m, p, b, (S.get() || {}).token, pageCtrl.signal);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
 const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
 const menu = () => { const me = (S.get() || {}).staff || {}; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
 
+// The hash the current route was started for; a page the user has already left must not paint over the new one.
+let routeHash = '';
+const stale = () => (location.hash || '#/') !== routeHash;
 function shell(cur, html, title) {
+  if (stale()) return;
   const me = S.get().staff;
   $('#acct').innerHTML = `<span class="small muted who">${esc(me.full_name)}, ${esc(me.role)}</span><button type="button" class="linkbtn" id="out">Sign out</button>`;
   $('#out').addEventListener('click', async () => { try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
@@ -16,7 +22,7 @@ function shell(cur, html, title) {
   document.title = title + ' · AUC Tours staff';
   $('#pane').focus({ preventScroll: true });
 }
-const pane = (html) => { $('#pane').innerHTML = html; };
+const pane = (html) => { if (stale()) return; $('#pane').innerHTML = html; };
 
 // ---------- Sign in ----------
 function login(msg) {
@@ -756,6 +762,8 @@ async function route() {
   const s = S.get();
   if (!s) return login();
   const [, page, id] = (location.hash || '#/').split('/');
+  routeHash = location.hash || '#/';
+  pageCtrl.abort(); pageCtrl = new AbortController();
   try {
     if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);
@@ -767,8 +775,9 @@ async function route() {
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);
-    else { if (page !== 'departures') history.replaceState(null, '', '#/departures'); await departures(); }
+    else { if (page !== 'departures') { history.replaceState(null, '', '#/departures'); routeHash = '#/departures'; } await departures(); }
   } catch (e) {
+    if (e.cancelled) return;
     if (e.status === 401) { S.set(null); return login('Your session has ended. Please sign in again.'); }
     const p = $('#pane'); if (p) p.innerHTML = notice(e.message); else root.innerHTML = `<main>${notice(e.message)}</main>`;
   }

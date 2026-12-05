@@ -7,12 +7,15 @@ export const day = (iso) => D(iso).toLocaleDateString('en-GB', { weekday: 'short
 export const longDay = (iso) => D(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 // Calls the API; throws an Error carrying the API's own message and status.
-export async function api(method, path, body, token) {
+export async function api(method, path, body, token, signal) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   let r;
-  try { r = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
-  catch { const e = new Error('No connection. Check your internet and try again.'); e.status = 0; throw e; }
+  try { r = await fetch('/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal }); }
+  catch (err) {
+    if (err && err.name === 'AbortError') { const e = new Error('Cancelled'); e.status = -1; e.cancelled = true; throw e; }
+    const e = new Error('No connection. Check your internet and try again.'); e.status = 0; throw e;
+  }
   let data = null; try { data = await r.json(); } catch { /* empty body */ }
   if (!r.ok) { const e = new Error((data && data.error) || 'Something went wrong. Please try again.'); e.status = r.status; e.data = data; throw e; }
   return data;

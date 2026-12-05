@@ -1,10 +1,15 @@
-import { $, esc, egp, day, longDay, api, LOGO, notice, field, setErr, validEmail } from './common.js';
+import { $, esc, egp, day, longDay, api as apiRaw, LOGO, notice, field, setErr, validEmail } from './common.js';
+// Requests belong to the page that started them: leaving the page cancels them, so a slow page never paints over the next one.
+let pageCtrl = new AbortController();
+const api = (m, p, b) => apiRaw(m, p, b, undefined, pageCtrl.signal);
 
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>TOURS</span></span>';
 const app = $('#app');
 let timer = null;
 
-const view = (html, title) => { app.innerHTML = html; document.title = title ? title + ' · AUC Tours' : 'AUC Tours'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
+let routeHash = '';
+const stale = () => (location.hash || '#/') !== routeHash;
+const view = (html, title) => { if (stale()) return; app.innerHTML = html; document.title = title ? title + ' · AUC Tours' : 'AUC Tours'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
 const fail = (e) => view(`<div class="card">${notice(e.message)}<a class="btn ghost" href="#/">Back to all tours</a></div>`, 'Problem');
 const stars = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(Math.round(n))}${'☆'.repeat(5 - Math.round(n))}</span>`;
 const saved = { get: () => JSON.parse(sessionStorage.getItem('auc-booking') || 'null'), set: (v) => sessionStorage.setItem('auc-booking', JSON.stringify(v)) };
@@ -531,6 +536,8 @@ async function privacy() {
 async function route() {
   clearInterval(timer);
   const [, page, a, b] = (location.hash || '#/').split('?')[0].split('/');
+  routeHash = location.hash || '#/';
+  pageCtrl.abort(); pageCtrl = new AbortController();
   document.querySelectorAll('[data-nav]').forEach((n) => n.removeAttribute('aria-current'));
   const cur = page === 'trip' ? 'trip' : page === 'help' ? 'help' : (!page ? 'explore' : null); if (cur) document.querySelector(`[data-nav="${cur}"]`).setAttribute('aria-current', 'page');
   try {
@@ -546,7 +553,7 @@ async function route() {
     else if (page === 'terms') await terms();
     else if (page === 'privacy') await privacy();
     else view(`<div class="card"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to all tours</a></div>`, 'Not found');
-  } catch (e) { fail(e); }
+  } catch (e) { if (!e.cancelled) fail(e); }
 }
 addEventListener('hashchange', route);
 route();

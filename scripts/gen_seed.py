@@ -123,6 +123,27 @@ for t in TOURS:
             B = f"(select id from booking where reference={q(ref)})"
             A(f'insert into booking_traveller(booking_id,full_name,is_lead) values ({B},{q(name)},true);')
             for j in range(2,n+1): A(f"insert into booking_traveller(booking_id,full_name) values ({B},{q(next(companion)+' '+name.split()[-1])});")
+# Past trips (sample, chosen 5 Dec): one White & Black and one Safaga trip already completed, with scores and public reviews.
+PAST = [('wb','2026-11-26','karim',[('Marco Rossi','AT-4101',2),('Sora Tanaka','AT-4102',1),('Ana Lopez','AT-4104',1)]),('he','2026-11-09','mona',[('Julie Dubois','AT-4103',1)])]
+for code,date,g,books in PAST:
+    t = next(x for x in TOURS if x['code']==code)
+    A(f"insert into trip(tour_id,guide_id,start_date,end_date,capacity,status) values ((select id from tour where code={q(code)}),{S(g)},{q(date)},date {q(date)} + {t['days']-1},{t['max']},'Completed');")
+    TR = f"(select tr.id from trip tr join tour x on x.id=tr.tour_id where x.code={q(code)} and tr.start_date={q(date)})"
+    for name,ref,n in books:
+        email = name.lower().replace(' ','.') + '@example.com'
+        A(f'insert into tourist(full_name,email) values ({q(name)},{q(email)}) on conflict (email) do nothing;')
+        A(f"insert into booking(reference,tourist_id,trip_id,num_travellers,total_amount,status,payment_status,payment_reference,created_at) values ({q(ref)},(select id from tourist where email={q(email)}),{TR},{n},{n*t['price']},'Confirmed','Paid',{q('PAY-'+ref[3:])},date {q(date)} - 20);")
+        B = f"(select id from booking where reference={q(ref)})"
+        A(f'insert into booking_traveller(booking_id,full_name,is_lead) values ({B},{q(name)},true);')
+        for j in range(2,n+1): A(f"insert into booking_traveller(booking_id,full_name) values ({B},{q(next(companion)+' '+name.split()[-1])});")
+# Scores and public reviews (ages from the prototype Reviews screen: Marco 26 h, Sora 30 h answered in time, Julie 40 h).
+FEEDBACK = [('AT-4101',5,'Everything was on time and the camp dinner under the stars was the highlight.',26,'Karim knew every rock and star. The camp dinner was the best meal of our holiday.',None),
+ ('AT-4102',4,'Lovely trip, long drive.',30,'Beautiful desert and a kind guide. The drive back felt long, bring a pillow.','Thank you, Sora. We are adding a stop on the way back so the drive is easier.'),
+ ('AT-4103',2,'The hotel was nothing like the photos.',40,'The sessions were well run but the hotel was tired and the photos online are misleading.',None)]
+for ref,score,comm,hours,text,reply in FEEDBACK:
+    B = f"(select id from booking where reference={q(ref)})"
+    A(f"insert into feedback(booking_id,score,comments,review_invite_sent,created_at) values ({B},{score},{q(comm)},true,now()-interval '{hours+1} hours');")
+    A(f"insert into public_review(feedback_id,tour_id,author_name,platform,rating,review_text,posted_at{',replied_by,reply_text,replied_at' if reply else ''}) select f.id,t.tour_id,x.full_name,'AUC Tours site',{score},{q(text)},now()-interval '{hours} hours'{(',' + S('hassan') + ',' + q(reply) + ',now()-interval ' + repr(str(hours-20)+' hours')) if reply else ''} from feedback f join booking b on b.id=f.booking_id join trip t on t.id=b.trip_id join tourist x on x.id=b.tourist_id where b.reference={q(ref)};")
 for code,date,sup,typ,ref,cost in PREP:
     A(f"insert into trip_preparation(trip_id,supplier_id,item_type,booking_reference,cost,status) values ((select tr.id from trip tr join tour x on x.id=tr.tour_id where x.code={q(code)} and tr.start_date={q(date)}),(select id from supplier where name={q(sup)}),{q(typ)},{q(ref)},{cost},'Booked');")
 for c,n,v,u,dsc in SETTINGS: A(f'insert into setting(category,name,value,unit,description) values ({q(c)},{q(n)},{v},{q(u)},{q(dsc)});')
@@ -134,6 +155,7 @@ A(f"insert into request_update(request_id,staff_id,from_guest,body,created_at) s
 A(f"insert into request(tourist_id,contact_name,contact_email,booking_id,type,channel,status,subject,assigned_staff_id,approval_status,created_at,first_response_at) values ((select id from tourist where email='klaus.becker@example.com'),'Klaus Becker','klaus.becker@example.com',(select id from booking where reference='AT-4120'),'Recovery','App','Escalated','Free airport transfer as a remedy',{S('lina')},'Waiting',now()-interval '2 days',now()-interval '2 days');")
 A(f"insert into request_update(request_id,staff_id,from_guest,body,created_at) select id,{S('lina')},false,'Klaus scored the trip 2 of 5 because the pick-up was 40 minutes late. Proposing a free airport transfer on his next trip.',created_at from request where subject='Free airport transfer as a remedy';")
 A("-- Confirmation messages for the sample bookings (needs the guest_messages migration).")
+A("update request set feedback_id=(select f.id from feedback f join booking b on b.id=f.booking_id where b.reference='AT-4103'), booking_id=(select id from booking where reference='AT-4103') where subject='Partial refund after a poor trip';")
 A("select add_guest_message(id, 'conf') from booking where status = 'Confirmed';")
 A('commit;')
 pathlib.Path(__file__).resolve().parent.parent.joinpath('supabase','seed.sql').write_text('\n'.join(out)+'\n')

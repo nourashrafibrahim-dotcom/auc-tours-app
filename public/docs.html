@@ -72,6 +72,13 @@
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/health</code></div><p>Health team only (staff with health access): every question, decrypted, with the reply deadline and the guest's confirmed trips. Other staff get 403.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/health/{reference}/answer</code></div><p>Health team only. Stores the answer encrypted.</p><pre>{ "answer": "…" }</pre></div>
   <p>Every booking response includes <code>messages</code>: the confirmation, pre-trip details and cancellation notes written from the Admin templates.</p>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/feedback</code></div>
+    <p>Scores the trip (1 to 5) once it has started, one score per booking. A score at or below the low-score setting opens a Recovery request in the service queue and returns its reference.</p>
+    <pre>{ "email": "guest@example.com", "score": 4, "comments": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/reviews</code></div>
+    <p>Publishes a public review for a scored trip. It appears on the tour page under the guest's first name and initial, with the managing director's reply once posted.</p>
+    <pre>{ "email": "guest@example.com", "booking_reference": "AT-4104", "rating": 5, "text": "…" }</pre></div>
+  <p>Tour responses carry <code>rating</code>, <code>review_count</code> and, on a single tour, <code>reviews</code>.</p>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/requests</code></div>
     <p>Message us. Opens a request in the service queue and returns a reference like <code>RQ-7303</code> with the reply target in minutes. A booking reference is optional and must belong to the email.</p>
     <pre>{ "name": "Hannah Clarke", "email": "guest@example.com", "topic": "Change my booking", "message": "…", "booking_reference": "AT-4182" }</pre></div>
@@ -102,6 +109,9 @@
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/queue/{reference}/escalate</code></div>
     <p>Sends a refund exception or a remedy to Approvals. The managing director's decision comes back to the request thread as a note, and the request returns to the owner to tell the guest.</p>
     <pre>{ "kind": "Exception", "amount": 9500, "proposal": "Full refund outside the terms", "reason": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/reviews</code></div>
+    <p>Every public review, unanswered first, with the reply deadline (review reply hours in Settings), whether it is overdue or was answered in time, the private score and any recovery case.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/reviews/{id}/reply</code></div><p>Managing director only. Posts the public reply.</p><pre>{ "reply": "…" }</pre></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures</code></div>
     <p>Tour management: every departure with guide, seats, minimum check, preparation cost and revenue. Customer care and managing director.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures/{trip_id}</code></div>

@@ -129,7 +129,7 @@ if (process.env.E2E_CC_PW) {
   ok('lina settings read-only', await s.isDisabled('#s-hold_minutes'));
   await s.click('.side >> text=Tour design'); await s.waitForSelector('#pane article');
   ok('lina sees tours but cannot create', (await s.locator('text=New tour').count()) === 0);
-  await s.click('text=View >> nth=0'); await s.waitForSelector('#tf');
+  await s.click('#pane article >> text=View >> nth=0'); await s.waitForSelector('#tf');
   ok('lina tour form read-only', await s.isDisabled('#tn') && (await s.locator('text=Save changes').count()) === 0);
   await s.click('#out'); await s.waitForSelector('#pw'); ok('sign out', true);
 }
@@ -234,6 +234,31 @@ await s.fill('#ep', 'Full refund outside the terms'); await s.fill('#ea', '9500'
 ok('escalated request waits for the manager', (await s.textContent('#pane')).includes('With the manager'));
 await s.click('.side >> text=Approvals'); await s.waitForSelector('#pane h2');
 ok('approvals list the escalation', (await s.textContent('#pane')).includes('Full refund outside the terms'));
+
+// Feedback and reviews: score a finished trip, publish a review, see it on the tour page, manager replies
+await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
+await p.fill('#rf', 'AT-4104'); await p.fill('#em', 'ana.lopez@example.com'); await p.click('#f button[type=submit]'); await p.waitForSelector('#sf');
+await p.click('#sf button[type=submit]'); ok('score needed', await p.isVisible('#sc-e'));
+await p.click('#sf .score[data-n="5"]'); await p.fill('#scm', 'Perfect night sky.'); await p.click('#sf button[type=submit]'); await p.waitForSelector('#vf');
+ok('score saved and review invited', (await p.textContent('#res')).includes('5 of 5'));
+await p.screenshot({ path: shots + '/18-score.png', fullPage: true });
+await p.click('#vf button[type=submit]'); ok('review validates', await p.isVisible('#vr-e') && await p.isVisible('#vt-e'));
+await p.click('#vf .score[data-n="5"]'); await p.fill('#vt', 'The stars over the White Desert were unreal. Great guide.'); await p.click('#vf button[type=submit]'); await p.waitForSelector('text=Your public review');
+ok('review published', (await p.textContent('#res')).includes('tour page'));
+await p.goto(base + '/#/tour/wb'); await p.waitForSelector('#rv');
+ok('tour page shows the review by first name', (await p.textContent('main')).includes('Ana L.') && (await p.textContent('main')).includes('stars over the White Desert'));
+await p.screenshot({ path: shots + '/19-tour-reviews.png', fullPage: true });
+await s.click('.side >> text=Reviews'); await s.waitForSelector('#pane >> text=Needs an answer');
+ok('customer care reads reviews without a reply box', (await s.locator('form[data-id]').count()) === 0 && (await s.textContent('#pane')).includes('Ana Lopez'));
+await s.click('#out'); await s.waitForSelector('#em');
+await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+await s.click('.side >> text=Reviews'); await s.waitForSelector('form[data-id]');
+const ana = s.locator('.card.soft:has-text("Ana Lopez")'); const vf = ana.locator('form[data-id]'); await vf.locator('button[type=submit]').click(); ok('reply needed', (await s.locator('.err:not([hidden])').count()) >= 1);
+await vf.locator('textarea').fill('Thank you, Ana. The night sky is our favourite part too.'); await vf.locator('button[type=submit]').click(); await s.waitForSelector('.card.soft:has-text("Ana Lopez") .note.ok');
+ok('manager replied', (await s.textContent('#pane')).includes('favourite part'));
+await s.screenshot({ path: shots + '/20-staff-reviews.png', fullPage: true });
+await p.reload(); await p.waitForSelector('#rv');
+ok('reply shows on the tour page', (await p.textContent('main')).includes('favourite part'));
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 for (const r of results) console.log(r.join('  '));

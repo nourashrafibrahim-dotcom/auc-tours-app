@@ -6,6 +6,7 @@ let timer = null;
 
 const view = (html, title) => { app.innerHTML = html; document.title = title ? title + ' · AUC Tours' : 'AUC Tours'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
 const fail = (e) => view(`<div class="card">${notice(e.message)}<a class="btn ghost" href="#/">Back to all tours</a></div>`, 'Problem');
+const stars = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(Math.round(n))}${'☆'.repeat(5 - Math.round(n))}</span>`;
 const saved = { get: () => JSON.parse(sessionStorage.getItem('auc-booking') || 'null'), set: (v) => sessionStorage.setItem('auc-booking', JSON.stringify(v)) };
 
 // ---------- Explore ----------
@@ -20,6 +21,7 @@ async function explore() {
       <h2>${esc(t.name)}</h2>
       <p class="muted">${esc(t.summary)}</p>
       <div class="facts"><div class="fact"><span>Length</span><b>${t.duration_days} days</b></div><div class="fact"><span>Group</span><b>Up to ${t.max_capacity}</b></div></div>
+      ${t.review_count ? `<p class="small">${stars(t.rating)} ${t.rating} from ${t.review_count} review${t.review_count === 1 ? '' : 's'}</p>` : ''}
       <p class="small">${t.next_departure ? `Next date with seats: <b>${day(t.next_departure.start_date)}</b>, ${t.next_departure.seats_left} left` : 'No dates with seats right now'}</p>
       <div class="row spread"><span class="price">${egp(t.price_per_person)}</span><a class="btn" href="#/tour/${esc(t.code)}">View tour</a></div>
     </article>`).join('')}</div>`, 'Explore tours');
@@ -50,6 +52,9 @@ async function tour(code) {
     <section class="card" aria-labelledby="inc"><h2 id="inc">Included</h2><ul class="ticks">${t.included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>
     <section class="card" aria-labelledby="exc"><h2 id="exc">Not included</h2><ul class="ticks">${t.not_included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section></div>` : ''}
   ${t.good_to_know ? `<section class="card" aria-labelledby="k"><h2 id="k">Good to know</h2><p>${esc(t.good_to_know)}</p></section>` : ''}
+  <section class="card" aria-labelledby="rv"><div class="row spread"><h2 id="rv">Reviews</h2>${t.review_count ? `<span class="small">${stars(t.rating)} ${t.rating} from ${t.review_count}</span>` : ''}</div>
+    ${t.reviews.length ? `<ul class="msgs">${t.reviews.map((v) => `<li><div class="row spread"><b>${esc(v.author_name)} ${stars(v.rating)}</b><span class="small muted">${day(v.posted_at.slice(0, 10))}</span></div><p>${esc(v.review_text)}</p>
+      ${v.reply_text ? `<div class="note ok"><b>Reply from AUC Tours</b><br>${esc(v.reply_text)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No reviews yet. Guests can write one after their trip.</p>'}</section>
   ${t.tour_type === 'Health' ? `<section class="card" aria-labelledby="hq"><h2 id="hq">Questions about your health?</h2><p class="muted">Ask our health team before you book. Only trained health staff read it.</p><div class="row"><a class="btn ghost" href="#/health">Ask a health question</a></div></section>` : ''}`, t.short_name);
   app.querySelectorAll('.date').forEach((b) => b.addEventListener('click', () => {
     app.querySelectorAll('.date').forEach((x) => x.setAttribute('aria-checked', 'false'));
@@ -198,6 +203,27 @@ function pickupCard(b) {
     ${field({ id: 'pu', label, value: b.pickup_location || '', hint: b.pickup_location ? 'Change it any time before the trip starts' : 'Not given yet. Add it so your guide knows where to meet you.' })}
     <div id="pum"></div><div class="row"><button class="btn ghost" type="submit">Save pick-up</button></div></form>`;
 }
+function feedbackCard(b) {
+  const f = b.feedback;
+  if (f) return `<section class="card" aria-labelledby="fh"><h2 id="fh">Your score</h2><p>${stars(f.score)} You scored this trip <b>${f.score} of 5</b>.${f.comments ? ` <span class="muted">${esc(f.comments)}</span>` : ''}</p>
+    ${f.score <= (RULES ? RULES.low_score : 2) ? '<p class="small muted">We are sorry it was not what you hoped for. Our manager will contact you personally.</p>' : ''}
+    ${f.review ? `<h3>Your public review</h3><p>${stars(f.review.rating)} ${esc(f.review.text)}</p>${f.review.reply ? `<div class="note ok"><b>Reply from AUC Tours</b><br>${esc(f.review.reply)}</div>` : '<p class="small muted">It is on the tour page. Our manager replies to every review.</p>'}`
+      : `<form id="vf" novalidate aria-labelledby="vh"><h3 id="vh">Share your trip with other travellers</h3><p class="small muted">Your review appears on the tour page with your first name. We invite every guest, whatever the score.</p>
+         <fieldset class="field"><legend>Rating</legend><div class="scores" id="vr" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="score" role="radio" aria-checked="false" data-n="${n}" aria-label="${n} of 5">${n}</button>`).join('')}</div><span class="err" id="vr-e" hidden></span></fieldset>
+         <div class="field"><label for="vt">Your review</label><textarea id="vt" rows="3"></textarea><span class="err" id="vt-e" hidden></span></div>
+         <div id="vm"></div><div class="row"><button class="btn ghost" type="submit">Publish review</button></div></form>`}</section>`;
+  if (!b.can_score) return '';
+  return `<form class="card" id="sf" novalidate aria-labelledby="fh"><h2 id="fh">How was your trip?</h2>
+    <fieldset class="field"><legend>Your score</legend><div class="scores" id="sc" role="radiogroup" aria-label="Your score">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="score" role="radio" aria-checked="false" data-n="${n}" aria-label="${n} of 5">${n}</button>`).join('')}</div>
+      <span class="hint">1 is poor, 5 is excellent. If something went wrong, our manager will contact you personally.</span><span class="err" id="sc-e" hidden></span></fieldset>
+    <div class="field"><label for="scm">Anything to tell us? (optional)</label><textarea id="scm" rows="3"></textarea></div>
+    <div id="sm"></div><div class="row"><button class="btn" type="submit">Send my score</button></div></form>`;
+}
+function pickScore(form) {
+  let v = 0;
+  form.querySelectorAll('.score').forEach((b) => b.addEventListener('click', () => { form.querySelectorAll('.score').forEach((x) => x.setAttribute('aria-checked', 'false')); b.setAttribute('aria-checked', 'true'); v = +b.dataset.n; }));
+  return () => v;
+}
 function show(b, email) {
   const chip = { Confirmed: 'green', Held: '', Cancelled: 'grey', Moved: 'grey' }[b.status];
   $('#res').innerHTML = `<section class="card" aria-labelledby="bh">
@@ -210,12 +236,29 @@ function show(b, email) {
   ${pickupCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><h2 id="mh">Messages</h2>
     <ul class="msgs">${b.messages.map((m) => `<li><div class="row spread"><b>${esc(m.subject)}</b><span class="small muted">${when(m.created_at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul></section>` : ''}
+  ${feedbackCard(b)}
   <section class="card" aria-labelledby="hh"><h2 id="hh">Need help with this booking?</h2><p>Message us about dates, pick-up or anything on the trip. We reply within minutes during the day and you can follow the answer here.</p>
     <div class="row"><a class="btn ghost" href="#/help?ref=${esc(b.reference)}">Message us</a>${b.tour_type === 'Health' ? '<a class="btn ghost" href="#/health">Ask a health question</a>' : ''}</div></section>
-  ${b.status === 'Confirmed' ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
+  ${b.status === 'Confirmed' && !started(b) ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
     <p>If you cancel now you get back <b>${egp(b.refund_if_cancelled_now)}</b>${b.refund_if_cancelled_now < b.total_amount ? ` of ${egp(b.total_amount)}` : ', the full amount'}.</p>
     <p class="small muted">${RULES ? `Full refund ${RULES.full_refund_days} days or more before pick-up, ${RULES.partial_refund_percent}% until ${RULES.partial_refund_hours} hours before, then no refund.` : 'The refund depends on how close to the trip you cancel.'}</p>
     <div id="cx"><button class="btn ghost" type="button" id="c1">Cancel this booking</button></div></section>` : ''}`;
+  const sf = $('#sf');
+  if (sf) { const score = pickScore(sf); sf.addEventListener('submit', async (e) => {
+    e.preventDefault(); const n = score(); setErr('sc', n ? '' : 'Pick a score from 1 to 5'); if (!n) { sf.querySelector('.score').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try { const r = await api('POST', `/bookings/${b.reference}/feedback`, { email, score: n, comments: $('#scm').value.trim() }); show(r.booking, email); $('#fh').focus?.(); }
+    catch (err) { $('#sm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send my score'; }
+  }); }
+  const vf = $('#vf');
+  if (vf) { const rating = pickScore(vf); vf.addEventListener('submit', async (e) => {
+    e.preventDefault(); const n = rating(), t = $('#vt').value.trim();
+    setErr('vr', n ? '' : 'Pick a rating from 1 to 5'); setErr('vt', t.length >= 10 ? '' : 'Write a sentence or two about your trip');
+    if (!n || t.length < 10) { (n ? $('#vt') : vf.querySelector('.score')).focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Publishing';
+    try { await api('POST', '/reviews', { email, booking_reference: b.reference, rating: n, text: t }); const r = await api('GET', `/bookings/${b.reference}?email=${encodeURIComponent(email)}`); show(r.booking, email); $('#fh').focus?.(); }
+    catch (err) { $('#vm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Publish review'; }
+  }); }
   const pf = $('#pf');
   if (pf) pf.addEventListener('submit', async (e) => {
     e.preventDefault();

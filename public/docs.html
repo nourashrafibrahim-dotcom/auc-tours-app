@@ -181,6 +181,24 @@
 </section>
 
 <section>
+  <h2>Admin settings</h2>
+  <p>Managing director only. Numeric rules and targets use <code>PUT /api/staff/settings/{name}</code> above (with limits: percentages 0 to 100, scores 0 to 5, the partial refund window inside the full refund window). A saved change applies from now on; bookings already paid keep the cancellation terms shown when they paid.</p>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/admin/staff</code></div><p>Everyone on the staff list with role, health access and whether they have a password.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/admin/staff</code></div>
+    <p>Adds a staff member and makes their first password, returned once. Giving health access needs <code>"health_confirmed": true</code>; without it the answer is 409 with <code>"confirm": "health"</code> so the console can ask. A guide can never read health questions.</p>
+    <pre>{ "full_name": "Nadia Fathy", "email": "nadia.fathy@auctours.example", "role": "Customer Care", "health_access": true, "health_confirmed": true }</pre></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/admin/staff/{id}</code></div><p>Changes name, role, phone, languages, health access (same confirmation) or <code>is_active</code>. Removing someone ends their sessions. The managing director cannot remove their own access.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/admin/staff/{id}/password</code></div><p>Makes a new password, returned once, and ends that person's sessions.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/admin/guides</code></div><p>Guides with the destinations they know, their days off and upcoming trips, plus the destination list.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/admin/guides/{id}</code></div><p>Sets the destinations (and languages). Tour management offers only guides who cover the destination.</p><pre>{ "destination_ids": ["…"], "languages": "Arabic, English" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/admin/guides/{id}/days-off</code></div><p>Adds days the guide cannot work. Refused when they are assigned to a trip on those dates. <code>DELETE …/days-off/{id}</code> removes one.</p><pre>{ "from_date": "2027-03-01", "to_date": "2027-03-03", "note": "Leave" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/admin/suppliers</code></div><p>Suppliers with what they supply, where, and how many trips use them. <code>POST</code> adds one, <code>PUT …/{id}</code> changes it or sets <code>is_active</code>.</p>
+    <pre>{ "name": "Safaga clinic partner", "supplier_type": "Clinic", "destination_id": "…", "phone": "+20 65 000 0000" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/admin/templates</code></div><p>Message templates. <code>PUT …/{code}</code> changes the name and the message; the fields in braces that the system fills in must stay (the database refuses otherwise).</p>
+    <pre>{ "name": "Booking confirmation", "body": "Hi {name}, your booking for {tour} on {date} is confirmed. Reference {ref}." }</pre></div>
+</section>
+
+<section>
   <h2>Public views</h2>
   <p class="lead">Readable without signing in.</p>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/settings</code><a class="try" href="/api/settings">Try it</a></div>

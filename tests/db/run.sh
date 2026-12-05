@@ -12,3 +12,4 @@ psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/requests.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/feedback.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/prepare.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/run_trips.sql
+psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/admin.sql

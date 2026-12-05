@@ -294,7 +294,7 @@ async function explore() {
         <span class="chips">${t.next_departure ? `<span class="chip">${t.next_departure.seats_left} seats left</span>` : '<span class="chip grey">No dates yet</span>'}${r.full_refund_days ? `<span class="chip green">${I.check}Free cancellation</span>` : ''}${t.review_count ? `<span class="chip gold">${stars(t.rating)} ${t.rating}</span>` : ''}</span>
         <span class="row spread"><span class="small muted">${t.next_departure ? `Next: ${day(t.next_departure.start_date)}` : 'Dates coming soon'}</span><span><b class="pr">${egp(t.price_per_person)}</b> <span class="small muted">per person</span></span></span>
       </a></li>`).join('')
-      : `<li class="card soft"><b>No tours match "${esc(tourQuery)}".</b><span class="small muted">Try a place like Siwa or Safaga, or <a href="#/help?topic=Question about a trip">ask us</a>.</span></li>`;
+      : `<li class="card soft"><b>No tours match "${esc(tourQuery)}".</b><span class="small muted">Try a place like Siwa or Safaga, or <a href="#/ask?topic=Question about a trip">ask us</a>.</span></li>`;
   };
   view(`<h1 class="h-page">Tours from Cairo</h1>
   <div class="pad stack">
@@ -324,7 +324,7 @@ async function tour(code) {
     ${t.departures.length ? `<div class="dates" role="radiogroup" aria-labelledby="d">${t.departures.map((d) => `
       <button type="button" class="date" role="radio" aria-checked="false" data-trip="${d.trip_id}" ${d.seats_left ? '' : 'disabled'}
         aria-label="${day(d.start_date)}, ${d.seats_left ? d.seats_left + ' seats left' : 'full'}"><span>${day(d.start_date).split(' ')[0]}</span><b>${day(d.start_date).split(' ').slice(1).join(' ')}</b><span>${d.seats_left ? d.seats_left + ' seats left' : 'Full'}</span></button>`).join('')}</div>`
-      : '<p class="card soft">New tour: dates are coming soon. <a href="#/help?topic=Question about a trip">Ask us to hear first when they open.</a></p>'}
+      : '<p class="card soft">New tour: dates are coming soon. <a href="#/ask?topic=Question about a trip">Ask us to hear first when they open.</a></p>'}
   </section>
   <section class="pad"><div class="card soft row nowrap" id="policy"><span class="tick">${I.check}</span><span><b>${r.full_refund_days ? `Free cancellation until ${r.full_refund_days} days before` : 'Cancellation terms'}</b><br><span class="small muted">${r.full_refund_days ? `After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that. You see this again before you pay.` : policyLine(r)}</span></span></div></section>
   <section class="pad stack" aria-labelledby="i"><h2 id="i">Itinerary</h2>
@@ -337,7 +337,7 @@ async function tour(code) {
     ${t.reviews.length ? `<ul class="msgs">${t.reviews.map((v) => `<li><div class="row spread"><b>${esc(v.author_name)} ${stars(v.rating)}</b><span class="small muted">${day(v.posted_at.slice(0, 10))}</span></div><p>${esc(v.review_text)}</p>
       ${v.reply_text ? `<div class="note ok"><b>Reply from AUC Tours</b><br>${esc(v.reply_text)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No reviews yet. Guests can write one after their trip.</p>'}</section>
   <section class="pad stack">
-    <a class="inline-link" href="#/help?topic=Question about a trip">${I.help} Ask a question about this tour</a>
+    <a class="inline-link" href="#/ask?topic=Question about a trip">${I.help} Ask a question about this tour</a>
     ${t.tour_type === 'Health' ? `<a class="inline-link" href="#/health">${I.lock} Ask our health team first, privately</a>` : ''}
   </section>
   <div class="actbar"><div><b class="pr">${egp(t.price_per_person)}</b><br><span class="small muted">per person · <span id="bk-h">pick a date</span></span></div>
@@ -597,7 +597,7 @@ function show(b, email, flags = {}) {
     <ul class="msgs">${b.messages.slice(0, 2).map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>` : ''}
   ${cancelledTripCard(b)}
   <section class="card" aria-labelledby="hh"><h2 id="hh">Need help?</h2><p class="small muted">${b.progress && !b.progress.finished && b.guide ? `During your trip, ${esc(b.guide.split(' ')[0])} answers first. If it cannot be fixed, our office takes over.` : 'We reply in the app within minutes during the day, and you can follow every request.'}</p>
-    <ul class="menu">${[['My pick-up is late', 'Problem during my trip'], ['Change my booking', 'Change my booking'], ['Something else', 'Something else']].map(([l, t]) => `<li><a href="#/help?topic=${encodeURIComponent(t)}&ref=${esc(b.reference)}">${esc(l)}${I.chev}</a></li>`).join('')}
+    <ul class="menu">${[['My pick-up is late', 'Problem during my trip'], ['Change my booking', 'Change my booking'], ['Something else', 'Something else']].map(([l, t]) => `<li><a href="#/ask?topic=${encodeURIComponent(t)}&ref=${esc(b.reference)}">${esc(l)}${I.chev}</a></li>`).join('')}
     ${b.tour_type === 'Health' ? `<li><a href="#/health">Ask a health question${I.chev}</a></li>` : ''}</ul></section>
   <div id="score"></div>
   ${feedbackCard(b)}
@@ -742,7 +742,7 @@ async function guestMessages() {
     ${m && !list.length ? '<section class="card soft stack"><h2>No messages yet</h2><p class="small muted">Your booking confirmation, pre-trip details and any changes appear here.</p><a class="btn ghost" href="#/">Explore tours</a></section>' : ''}
     ${groups.map((g) => `<section class="card" aria-labelledby="g${esc(g.reference)}"><div class="row spread nowrap"><h2 id="g${esc(g.reference)}">${esc(g.tour_name)}</h2><a class="inline-link small" href="#/trip/${esc(g.reference)}">Open trip ${I.chev}</a></div><p class="small muted">${longDay(g.start_date)} · ${esc(g.reference)}</p>
       <ul class="msgs">${g.items.map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>`).join('')}
-    <section class="card soft stack"><b>Need something?</b><p class="small muted">Message us about a booking or a trip. You get a reference and can follow the answer.</p><a class="btn" href="#/help">Message us</a></section></div>`, 'Messages');
+    <section class="card soft stack"><b>Need something?</b><p class="small muted">Message us about a booking or a trip. You get a reference and can follow the answer.</p><a class="btn" href="#/ask">Message us</a></section></div>`, 'Messages');
 }
 
 // ---------- Settings ----------
@@ -849,10 +849,46 @@ async function health() {
 
 // ---------- Help: message us and follow a request ----------
 const REQ_TOPICS = ['Change my booking', 'Question about a trip', 'Problem during my trip', 'Complaint', 'Something else'];
-async function help(ref) {
+// Help, as in the prototype: search, most-asked questions, topics, then message or call us.
+async function help() {
+  let r = {}; try { r = await rules(); } catch { /* the page still reads without the figures */ }
+  const m = me(); const ask = m ? '#/messages' : '#/ask';
+  const FAQ = [
+    ['Is the price per person?', 'Yes. Every price is per person and already includes taxes, fees, park entry and your guide.'],
+    ['Can I cancel?', policyLine(r) + ' If we cancel, you choose a new date or a full refund.'],
+    ['What should I bring?', 'For desert safaris: warm layers for the night, a hat, sunscreen, closed shoes and your passport. Water and camping gear are provided. For health trips, your coordinator sends a list before you travel.'],
+  ];
+  const TOPICS = [
+    ['Booking and payment', `Pick a date with seats, add your details and pay by card. Your seats are held for ${r.hold_minutes || 15} minutes while you pay. You get a booking reference straight away, and it shows under My trips.`, I.trips],
+    ['Cancellations and refunds', policyLine(r) + ' If we cancel, you choose a new date or a full refund. Cancel from the trip page under My trips.', I.check],
+    ['What to bring', FAQ[2][1], I.explore],
+    ['During your trip', 'Message us or your guide from Messages. Your guide answers first; if it cannot be fixed, our office takes over with everything you already said.', I.msgs],
+    ['Health trips', `Questions about a medical condition go to our trained health team only, with your consent, and are answered within ${r.health_reply_hours || 24} hours.`, I.help, '<a class="btn ghost" href="#/health">Ask a health question</a>'],
+  ];
+  view(`<div class="pad stack"><h1>How can we help?</h1>
+    <label class="search"><span class="sr">Search help</span><input id="hq" type="search" placeholder="Search help" autocomplete="off"></label>
+    <section class="card soft stack" id="hnone" hidden><b id="hnone-t"></b><span class="small muted">Ask us instead. We reply within ${r.reply_minutes || 15} minutes.</span><a class="btn" href="${ask}">Ask our team</a></section>
+    <section class="stack" aria-labelledby="faq"><h2 id="faq">Most asked</h2>
+      <div class="faq">${FAQ.map(([q, a]) => `<details class="hitem"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div></section>
+    <section class="stack" aria-labelledby="tops"><h2 id="tops">Browse by topic</h2>
+      <div class="faq">${TOPICS.map(([t, a, ic, extra]) => `<details class="hitem"><summary><span class="ti">${ic}</span>${esc(t)}</summary><p>${esc(a)}</p>${extra || ''}</details>`).join('')}</div></section>
+    <section class="card stack" aria-labelledby="still"><h2 id="still">Still need help?</h2>
+      <p class="small muted">Message us any time. We reply in the app, on WhatsApp or by email, and you get a reference so you can follow it.</p>
+      <a class="btn" href="${ask}">${I.msgs} Message us</a>
+      <a class="btn ghost" href="tel:${CONTACT.phone.replace(/\s/g, '')}">Or call us: ${CONTACT.phone}</a><p class="small muted center">Phone line open ${CONTACT.hours}</p></section></div>`, 'Help', { title: 'Help', back: '#/' });
+  const q = $('#hq');
+  q.addEventListener('input', () => {
+    const t = q.value.trim().toLowerCase(); let shown = 0;
+    app.querySelectorAll('.hitem').forEach((d) => { const hit = !t || d.textContent.toLowerCase().includes(t); d.hidden = !hit; if (hit) shown++; if (t && hit) d.open = true; if (!t) d.open = false; });
+    app.querySelectorAll('.faq').forEach((g) => { g.closest('section').hidden = !!t && ![...g.children].some((d) => !d.hidden); });
+    $('#hnone').hidden = !t || shown > 0; $('#hnone-t').textContent = `Nothing matches "${q.value.trim()}".`;
+  });
+}
+
+async function ask(ref) {
   let minutes = 15; try { const r = await rules(); minutes = r.reply_minutes || 15; } catch { /* keep 15 */ }
-  const s = saved.get() || {}; const q = new URLSearchParams((location.hash.split('?')[1] || ''));
-  view(`<div class="pad stack"><h1>Help</h1>
+  const s = saved.get() || {}; const acct = me(); const q = new URLSearchParams((location.hash.split('?')[1] || ''));
+  view(`<div class="pad stack"><h1>Message us</h1>
   <p class="muted">Message us about a booking, a trip or anything else. We reply here within ${minutes} minutes during the day, and you get a reference so you can follow it.</p>
   <div class="two start">
   <form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">Message us</h2>
@@ -860,15 +896,15 @@ async function help(ref) {
       <div class="field"><label for="rt">What is it about?</label><select id="rt"><option value="">Choose one</option>${REQ_TOPICS.map((x) => `<option ${q.get('topic') === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><span class="err" id="rt-e" hidden></span></div>
       <div class="field"><label for="rm">Your message</label><textarea id="rm" rows="5"></textarea><span class="err" id="rm-e" hidden></span></div></fieldset>
     <fieldset><legend>Who you are</legend>
-      ${field({ id: 'rn', label: 'Your name', attrs: 'autocomplete="name"' })}
-      ${field({ id: 're', label: 'Email', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+      ${field({ id: 'rn', label: 'Your name', value: acct ? acct.full_name : '', attrs: 'autocomplete="name"' })}
+      ${field({ id: 're', label: 'Email', type: 'email', value: acct ? acct.email : s.email || '', attrs: `autocomplete="email" ${acct ? 'readonly' : ''}` })}
       ${field({ id: 'rb', label: 'Booking reference (optional)', value: q.get('ref') || s.ref || '', hint: 'If your message is about a booking, add its AT- reference', attrs: 'autocapitalize="characters"' })}</fieldset>
     <div id="rmsg"></div><button class="btn" type="submit">Send message</button>
     <p class="small muted">Health questions go to our health team instead: <a href="#/health">ask a health question</a>.</p></form>
-  <form class="card" id="ff" novalidate aria-labelledby="ffh"><h2 id="ffh">Follow a request</h2>
+  ${acct ? '' : `<form class="card" id="ff" novalidate aria-labelledby="ffh"><h2 id="ffh">Follow a request</h2>
     ${field({ id: 'fr', label: 'Request reference', value: ref || s.rq || '', hint: 'It starts with RQ- and is shown when you send a message', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'fe', label: 'Email you used', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
-    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div><div id="fres" class="stack"></div></form></div></div>`, 'Help', { title: 'Help', back: '#/' });
+    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div><div id="fres" class="stack"></div></form>`}</div></div>`, 'Message us', { title: 'Message us', back: '#/help' });
   $('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#rmsg').innerHTML = '';
     const v = { topic: $('#rt').value, message: $('#rm').value.trim(), name: $('#rn').value.trim(), email: $('#re').value.trim(), booking_reference: $('#rb').value.trim().toUpperCase() };
@@ -881,11 +917,12 @@ async function help(ref) {
       const r = await api('POST', '/requests', v);
       saved.set({ ...s, email: v.email, rq: r.reference });
       $('#rf').innerHTML = `<h2 id="rfh">Message sent</h2>${notice(`Your reference is ${r.reference}. We reply within ${r.reply_within_minutes} minutes during the day.`, 'ok')}
-        <p>Come back to this page with your reference and email to read our reply and answer it.</p><div class="row"><button class="btn ghost" type="button" id="rfo">Show my request</button></div>`;
-      $('#fr').value = r.reference; $('#fe').value = v.email; $('#rfh').focus?.();
-      $('#rfo').addEventListener('click', () => $('#ff').requestSubmit());
+        ${acct ? '<p>Our reply appears in Messages, where you can answer it.</p><div class="row"><a class="btn ghost" href="#/messages">Open Messages</a></div>'
+          : '<p>Come back to this page with your reference and email to read our reply and answer it.</p><div class="row"><button class="btn ghost" type="button" id="rfo">Show my request</button></div>'}`;
+      if (!acct) { $('#fr').value = r.reference; $('#fe').value = v.email; $('#rfo').addEventListener('click', () => $('#ff').requestSubmit()); }
     } catch (err) { $('#rmsg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send message'; }
   });
+  if (acct) return;
   $('#ff').addEventListener('submit', async (e) => { e.preventDefault(); await follow(); });
   if ((ref || s.rq) && s.email) await follow();
 }
@@ -904,7 +941,7 @@ function showRequest(r, em) {
   $('#fres').innerHTML = `<section aria-labelledby="rqh"><div class="row spread"><h3 id="rqh">${esc(r.reference)}: ${esc(r.subject)}</h3><span class="chip ${state[1]}">${state[0]}</span></div>
     ${r.booking ? `<p class="small muted">About booking ${esc(r.booking)}${r.tour ? ', ' + esc(r.tour) + ' on ' + day(r.start_date) : ''}.${r.status !== 'Closed' && r.handled_by === 'Guide' ? ` During your trip ${who} answers first.` : ''}</p>` : ''}
     <ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? 'You' : esc(u.staff || 'AUC Tours')}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
-    ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/help">Send a new message</a> if you need anything else.</p>`
+    ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/ask">Send a new message</a> if you need anything else.</p>`
       : `${r.waiting_on === 'Guest' && r.first_response_at ? `<div class="note" id="fq"><b>Is this solved?</b><div class="row"><button class="btn" type="button" id="fsolved">Yes, thanks</button><button class="btn ghost" type="button" id="fnot">Not yet</button></div></div>` : ''}
          <div class="field"><label for="fa">Your answer</label><textarea id="fa" rows="3"></textarea><span class="err" id="fa-e" hidden></span></div><div id="fam"></div>
          <div class="row"><button class="btn ghost" type="button" id="fsend">Send answer</button>${r.first_response_at && !(r.waiting_on === 'Guest') && !r.with_manager ? '<button class="btn ghost" type="button" id="fsolved">This is solved</button>' : ''}</div>`}</section>`;
@@ -930,14 +967,14 @@ function showRequest(r, em) {
 }
 
 // ---------- About pages: contact, booking terms, privacy. Figures come from the live settings. ----------
-const CONTACT = { phone: '+20 2 2795 1234', email: 'hello@auctours.example', hours: 'Sunday to Thursday, 9:00 to 18:00 Cairo time' };
+const CONTACT = { phone: '+20 2 2795 1234', email: 'hello@auctours.example', hours: '9:00 to 21:00 Cairo time' };
 async function contact() {
   let r = {}; try { r = await rules(); } catch { /* the page still reads without the figures */ }
   view(`<div class="pad stack"><h1>Contact us</h1><p class="muted">AUC Tours, Cairo, Egypt. Desert safaris and health trips.</p>
   <div class="two start">
   <section class="card" aria-labelledby="c1"><h2 id="c1">Fastest: message us in the app</h2>
     <p>We reply within ${r.reply_minutes || 15} minutes during office hours, and you can follow every request with its reference.</p>
-    <div class="row"><a class="btn" href="#/help">Message us</a><a class="btn ghost" href="#/health">Ask a health question</a></div>
+    <div class="row"><a class="btn" href="#/ask">Message us</a><a class="btn ghost" href="#/health">Ask a health question</a></div>
     <p class="small muted">Health questions go to our health team and are answered within ${r.health_reply_hours || 24} hours.</p></section>
   <section class="card" aria-labelledby="c2"><h2 id="c2">Phone, WhatsApp and email</h2>
     <p><b>Phone and WhatsApp:</b> <a href="tel:${CONTACT.phone.replace(/\s/g, '')}">${CONTACT.phone}</a></p>
@@ -1016,7 +1053,8 @@ async function route() {
     else if (page === 'messages') await messages();
     else if (page === 'settings') await settings();
     else if (page === 'health') await health();
-    else if (page === 'help') await help(a || '');
+    else if (page === 'help') await help();
+    else if (page === 'ask') await ask(a || '');
     else if (page === 'contact') await contact();
     else if (page === 'terms') await terms();
     else if (page === 'privacy') await privacy();

@@ -358,3 +358,14 @@ button.note.linkplain { padding: 12px 14px; background: var(--cream); color: var
 .composer .send:disabled { background: var(--off); }
 .app main:has(> .composer) { display: flex; flex-direction: column; padding-bottom: 0; }
 .app main > .composer { margin-top: auto; }
+
+/* Help: questions and topics that open in place */
+.faq { border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+.hitem + .hitem { border-top: 1px solid var(--line); }
+.hitem summary { min-height: var(--tap); padding: 12px 16px; display: flex; align-items: center; gap: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.hitem summary::-webkit-details-marker { display: none; }
+.hitem summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute); transform: rotate(45deg); transition: transform .15s; flex: none; }
+.hitem[open] summary::after { transform: rotate(-135deg); }
+.hitem p { margin: 0; padding: 0 16px 14px; color: var(--mute); }
+.hitem > .btn { margin: 0 16px 14px; }
+.hitem .ti { color: var(--orange); display: inline-flex; }

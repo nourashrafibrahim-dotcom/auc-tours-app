@@ -43,7 +43,7 @@ ok('full date disabled', await p.locator('.date[disabled]').count() >= 1);
 await p.click('.date:not([disabled]) >> nth=-1');
 ok('book enabled after date', await p.isEnabled('#book') && /\d/.test(await p.textContent('#bk-h')));
 ok('itinerary has Day 2 stops', (await p.textContent('.steps')).includes('Crystal Mountain'));
-ok('tour page offers a question link', (await p.locator('a[href^="#/help?topic="]').count()) === 1);
+ok('tour page offers a question link', (await p.locator('a[href^="#/ask?topic="]').count()) === 1);
 ok('back arrow goes to tours', (await p.getAttribute('[data-back]', 'href')) === '#/');
 ok('book now bar stays on screen while scrolling', await p.evaluate(() => { window.scrollTo(0, 600); const r = document.querySelector('#book').getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0; }));
 await p.click('[data-jump="rv"]'); await p.waitForTimeout(500);
@@ -347,7 +347,15 @@ const rqRef = ((await p.textContent('#rf .note')).match(/RQ-\d+/) || [''])[0];
 ok('request reference shown', /^RQ-\d+$/.test(rqRef), rqRef);
 await p.click('#rfo'); await p.waitForSelector('#fsend');
 ok('guest cannot close before a reply', (await p.locator('#fsolved').count()) === 0);
+await p.screenshot({ path: shots + '/15-ask.png', fullPage: true });
+// Help home: search, most asked, topics, message or call
+await p.goto(base + '/#/help'); await p.waitForSelector('#hq');
+ok('help home has most asked and 5 topics', (await p.locator('#faq ~ .faq .hitem').count()) === 3 && (await p.locator('#tops ~ .faq .hitem').count()) === 5 && (await p.textContent('#app')).includes('Or call us: +20 2 2795 1234') && (await p.textContent('#app')).includes('Phone line open'));
+await p.click('summary:has-text("Can I cancel?")'); ok('a question opens with the live refund rule', (await p.textContent('details[open]')).includes('Free cancellation until 7 days before'));
+await p.fill('#hq', 'camping'); ok('search keeps only matches, opened', (await p.locator('.hitem:not([hidden])').count()) === 2 && (await p.locator('.hitem[open]:not([hidden])').count()) === 2);
+await p.fill('#hq', 'zzzz'); ok('no match offers to ask the team', await p.isVisible('#hnone') && (await p.getAttribute('#hnone a', 'href')) === '#/ask');
 await p.screenshot({ path: shots + '/15-help.png', fullPage: true });
+await p.fill('#hq', ''); ok('clearing search restores everything', (await p.locator('.hitem:not([hidden])').count()) === 8 && await p.isHidden('#hnone'));
 await s.click('.side >> text=Service queue'); await s.waitForSelector('.views');
 ok('queue lists the new request as New', (await s.textContent('#pane')).includes(rqRef.replace('RQ-', '')) || (await s.locator(`a[href="#/queue/${rqRef}"]`).count()) === 1);
 await s.click('.views >> text=Needs a reply'); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply');
@@ -364,7 +372,7 @@ await s.fill('#rm', 'Called the guest, no answer.'); await s.check('#ri'); await
 await s.selectOption('#hp', 'High'); await s.click('#hf button[type=submit]'); await s.waitForSelector('text=Saved.');
 ok('priority saved', (await s.inputValue('#hp')) === 'High');
 await s.screenshot({ path: shots + '/17-request.png', fullPage: true });
-await p.click('#ff button[type=submit]'); await p.waitForSelector('#fsolved');
+await p.goto(base + '/#/ask'); await p.waitForSelector('#ff'); await p.click('#ff button[type=submit]'); await p.waitForSelector('#fsolved');
 const thread = await p.textContent('#fres');
 ok('guest sees the reply, not the note', thread.includes('17th') && !thread.includes('no answer'));
 await p.fill('#fa', 'The 17th works, thanks.'); await p.click('#fsend'); await p.waitForSelector('text=The 17th works');
@@ -470,7 +478,7 @@ ok('milestone marked done', (await g.textContent('#ml')).includes('Done '));
 // The guest writes during the trip: it goes to the guide (the fixture booking's reference comes from the guide API)
 const gt = await (await fetch(base + '/api/staff/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'karim.mansour@auctours.example', password: process.env.E2E_GD_PW }) })).json();
 const refFromGuide = [(await (await fetch(base + '/api/guide/today', { headers: { Authorization: 'Bearer ' + gt.token } })).json()).guests[0].reference];
-await p.goto(base + '/#/help'); await p.waitForSelector('#rf');
+await p.goto(base + '/#/ask'); await p.waitForSelector('#rf');
 await p.selectOption('#rt', 'Problem during my trip'); await p.fill('#rm', 'The jeep has not come to the hotel yet'); await p.fill('#rn', 'Road Guest'); await p.fill('#re', 'road.guest@example.com');
 await p.fill('#rb', refFromGuide[0]); await p.click('#rf button[type=submit]');
 try { await p.waitForSelector('text=Message sent', { timeout: 10000 }); } catch { console.log('help form said: ' + (await p.textContent('#rf'))); throw new Error('message not sent'); }

@@ -49,7 +49,8 @@ async function tour(code) {
   ${t.included.length || t.not_included.length ? `<div class="two">
     <section class="card" aria-labelledby="inc"><h2 id="inc">Included</h2><ul class="ticks">${t.included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>
     <section class="card" aria-labelledby="exc"><h2 id="exc">Not included</h2><ul class="ticks">${t.not_included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section></div>` : ''}
-  ${t.good_to_know ? `<section class="card" aria-labelledby="k"><h2 id="k">Good to know</h2><p>${esc(t.good_to_know)}</p></section>` : ''}`, t.short_name);
+  ${t.good_to_know ? `<section class="card" aria-labelledby="k"><h2 id="k">Good to know</h2><p>${esc(t.good_to_know)}</p></section>` : ''}
+  ${t.tour_type === 'Health' ? `<section class="card" aria-labelledby="hq"><h2 id="hq">Questions about your health?</h2><p class="muted">Ask our health team before you book. Only trained health staff read it.</p><div class="row"><a class="btn ghost" href="#/health">Ask a health question</a></div></section>` : ''}`, t.short_name);
   app.querySelectorAll('.date').forEach((b) => b.addEventListener('click', () => {
     app.querySelectorAll('.date').forEach((x) => x.setAttribute('aria-checked', 'false'));
     b.setAttribute('aria-checked', 'true');
@@ -234,6 +235,64 @@ function show(b, email) {
   });
 }
 
+// ---------- Health questions ----------
+const TOPICS = ['Is this program right for my condition?', 'Changing a treatment session', 'Medication and travel', 'Something else'];
+async function health() {
+  let hours = 24; try { const r = await rules(); hours = r.health_reply_hours || 24; } catch { /* keep 24 */ }
+  const s = saved.get() || {};
+  view(`<h1>Ask our health team</h1>
+  <p class="muted">Only our trained health staff read your question. Most questions are answered within ${hours} hours.</p>
+  <div class="two start">
+  <form class="card" id="hf" novalidate aria-labelledby="hfh"><h2 id="hfh">Ask a health question</h2>
+    <fieldset><legend>Your question</legend>
+      <div class="field"><label for="ht">What is it about?</label><select id="ht"><option value="">Choose one</option>${TOPICS.map((x) => `<option>${esc(x)}</option>`).join('')}</select><span class="err" id="ht-e" hidden></span></div>
+      <div class="field"><label for="hq">Your question</label><textarea id="hq" rows="5" aria-describedby="hq-h"></textarea><span class="hint" id="hq-h">Please do not attach medical reports. If we need them, the health team will tell you how to share them safely.</span><span class="err" id="hq-e" hidden></span></div></fieldset>
+    <fieldset><legend>How we reach you</legend>
+      ${field({ id: 'hn', label: 'Your name', attrs: 'autocomplete="name"' })}
+      ${field({ id: 'he', label: 'Email', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+      <div class="field"><label for="hr">How should we reply?</label><select id="hr"><option value="App and email">Here, with your reference and email</option><option value="Phone call">Phone call</option><option value="WhatsApp">WhatsApp</option></select></div>
+      <div id="hpw" hidden>${field({ id: 'hp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="tel"' })}</div></fieldset>
+    <fieldset><legend>Your health information</legend>
+      <p class="small">It is stored as sensitive data, seen only by trained health staff, and used only to answer you and plan your trip. You can ask us to delete it at any time.</p>
+      <label class="check"><input type="checkbox" id="hc"> I agree that AUC Tours stores my health information for this purpose.</label><span class="err" id="hc-e" hidden></span></fieldset>
+    <div id="hm"></div><button class="btn" type="submit">Send to the health team</button></form>
+  <form class="card" id="lf" novalidate aria-labelledby="lfh"><h2 id="lfh">Check your answer</h2>
+    ${field({ id: 'lr', label: 'Question reference', hint: 'It starts with HQ- and is shown when you send your question', attrs: 'autocapitalize="characters"' })}
+    ${field({ id: 'le', label: 'Email you used', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+    <div id="lm"></div><div class="row"><button class="btn ghost" type="submit">Check answer</button></div></form></div>`, 'Health question');
+  $('#hr').addEventListener('change', (e) => { $('#hpw').hidden = e.target.value === 'App and email'; });
+  $('#hf').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#hm').innerHTML = '';
+    const v = { topic: $('#ht').value, question: $('#hq').value.trim(), name: $('#hn').value.trim(), email: $('#he').value.trim(), reply_by: $('#hr').value, phone: $('#hp').value.trim(), consent: $('#hc').checked };
+    const errs = { ht: v.topic ? '' : 'Choose what your question is about', hq: v.question.length >= 10 ? '' : 'Write your question in a sentence or two', hn: v.name ? '' : 'Enter your name',
+      he: validEmail(v.email) ? '' : 'Enter an email address like name@example.com', hp: v.reply_by === 'App and email' || /^\+?[\d\s()-]{7,}$/.test(v.phone) ? '' : 'Enter a phone number so we can reach you',
+      hc: v.consent ? '' : 'Tick the box so we can store your question' };
+    Object.entries(errs).forEach(([k, m]) => setErr(k, m));
+    const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try {
+      const r = await api('POST', '/health-questions', v);
+      $('#hf').innerHTML = `<h2 id="hfh">Question sent</h2>${notice(`Your reference is ${r.reference}. Only the health team can read your question.`, 'ok')}
+        <p>We reply within ${r.reply_within_hours} hours${v.reply_by === 'App and email' ? '. Check your answer here with your reference and email.' : ` by ${v.reply_by === 'WhatsApp' ? 'WhatsApp' : 'phone'}.`}</p>
+        <div class="row"><a class="btn ghost" href="#/">Back to tours</a></div>`;
+      $('#lr').value = r.reference; $('#le').value = v.email; $('#hfh').focus?.();
+    } catch (err) { $('#hm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send to the health team'; }
+  });
+  $('#lf').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#lm').innerHTML = '';
+    const ref = $('#lr').value.trim(), em = $('#le').value.trim();
+    setErr('lr', ref ? '' : 'Enter your question reference'); setErr('le', validEmail(em) ? '' : 'Enter the email you used');
+    if (!ref || !validEmail(em)) return;
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Checking';
+    try {
+      const { question: q } = await api('GET', `/health-questions/${encodeURIComponent(ref)}?email=${encodeURIComponent(em)}`);
+      $('#lm').innerHTML = `<div class="stack"><p class="small muted">${esc(q.topic || '')}</p><p><b>Your question:</b> ${esc(q.question)}</p>
+        ${q.answer ? `<div class="note ok"><b>Answer from the health team</b><br>${esc(q.answer)}</div>` : notice('No answer yet. The health team will reply soon.', '')}</div>`;
+    } catch (err) { $('#lm').innerHTML = notice(err.status === 404 ? 'We could not find a question with that reference and email. Check both and try again.' : err.message); }
+    btn.disabled = false; btn.textContent = 'Check answer';
+  });
+}
+
 // ---------- Router ----------
 async function route() {
   clearInterval(timer);
@@ -247,6 +306,7 @@ async function route() {
     else if (page === 'pay') await pay(a);
     else if (page === 'done') await done(a);
     else if (page === 'trip') await trip();
+    else if (page === 'health') await health();
     else view(`<div class="card"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to all tours</a></div>`, 'Not found');
   } catch (e) { fail(e); }
 }

@@ -56,7 +56,7 @@ async function departures() {
     </div><div id="addm"></div><div class="row"><button class="btn" type="submit">Add departure</button></div></form>
   <section class="card"><h2>Departures</h2>${upcoming.length ? '' : '<p class="muted">No departures are planned yet.</p>'}<div class="table-wrap" ${upcoming.length ? '' : 'hidden'}><table>
     <thead><tr><th scope="col">Date</th><th scope="col">Tour</th><th scope="col">Seats</th><th scope="col">Minimum</th><th scope="col">Guide</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
-    <tbody>${upcoming.map((x) => `<tr><td>${day(x.start_date)}</td><td>${esc(x.tour)}</td><td>${x.booked} of ${x.capacity}</td><td>${minChip(x.minimum)}</td><td>${x.guide ? esc(x.guide) : '<span class="chip">Not assigned</span>'}</td>
+    <tbody>${upcoming.map((x) => `<tr><td>${day(x.start_date)}</td><td>${esc(x.tour)}</td><td>${x.booked} of ${x.capacity}</td><td>${x.status === 'Running' ? '<span class="chip">Running</span>' : minChip(x.minimum)}</td><td>${x.guide ? esc(x.guide) : '<span class="chip">Not assigned</span>'}</td>
       <td><a class="btn ghost" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`).join('')}</tbody></table></div></section>`);
   const sel = $('#at'), seats = $('#ac');
   sel.addEventListener('change', () => { const m = sel.selectedOptions[0].dataset.max; seats.value = m; $('#ac-h').textContent = `Up to ${m} for this tour`; });
@@ -76,7 +76,9 @@ const tomorrow = () => { const t = new Date(today() + 'T00:00:00Z'); t.setUTCDat
 const preview = (d, reason) => `Hi [name], we have had to cancel ${d.tour} on ${longDayOf(d.start_date)} because ${reason || '[reason]'}. Choose a new date or a full refund in My trip by [deadline].`;
 const longDayOf = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 function minimumCard(d, alternatives) {
-  if (d.end_date < today()) return '';
+  if (d.end_date < today() || d.status === 'Completed') return '';
+  if (d.status === 'Running' || d.start_date <= today()) return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(d.booked >= d.min_travellers ? 'Minimum met' : 'Running below minimum')}</div>
+    <p>${d.booked} booked, ${d.min_travellers} needed. The trip is under way${d.booked < d.min_travellers ? ' below its minimum, as decided' : ''}.</p></section>`;
   const below = d.booked < d.min_travellers;
   const state = d.minimum || (below ? 'Below minimum' : 'Minimum met');
   const text = state === 'Minimum met' ? `${d.booked} booked, ${d.min_travellers} needed. The trip goes ahead.`
@@ -120,31 +122,53 @@ function guideCard(d, guides) {
     <div id="gm"></div><div class="row"><button class="btn ghost" type="submit">Save guide</button></div></form>`;
 }
 function pretripCard(d, pre) {
-  const past = d.start_date < today();
+  const past = d.start_date <= today();
   const auto = new Date(d.start_date + 'T00:00:00Z'); auto.setUTCDate(auto.getUTCDate() - 1);
   const status = !pre.bookings ? 'No confirmed bookings yet.'
     : pre.sent >= pre.bookings ? `Sent to all ${pre.bookings} ${pre.bookings === 1 ? 'booking' : 'bookings'}.`
+    : past ? `Sent to ${pre.sent} of ${pre.bookings} bookings before departure.`
     : `Sent to ${pre.sent} of ${pre.bookings} bookings. The rest go automatically on ${day(auto.toISOString().slice(0, 10))}.`;
   return `<section class="card" aria-labelledby="preh"><h2 id="preh">Pre-trip details</h2>
     <p class="muted">Guests get the pick-up place and time and their guide's name in My trip the day before departure.</p>
     <p>${status}</p><div id="prem"></div>
     ${pre.bookings && pre.sent < pre.bookings && !past ? '<div class="row"><button class="btn ghost" type="button" id="sendpre">Send now</button></div>' : ''}</section>`;
 }
+function liveCard(d, progress, problems, requests, step_in) {
+  if (!progress.running && d.status !== 'Completed') return '';
+  const open = requests.filter((r) => r.status !== 'Closed');
+  const next = progress.stops.findIndex((s) => !s.done_at);
+  return `<section class="card" aria-labelledby="lvh"><div class="row spread"><h2 id="lvh">${d.status === 'Completed' ? 'Trip finished' : `Live, day ${progress.day_number}`}</h2><span class="chip ${progress.done === progress.total ? 'green' : ''}">${progress.done} of ${progress.total} milestones done</span></div>
+    ${step_in.length ? `<div class="note" role="status"><b>Where to step in</b><ul class="ticks">${step_in.map((x) => `<li>${esc(x.text)}${x.link ? ` <a href="#/queue/${esc(x.link)}">Open the request</a>` : ''}</li>`).join('')}</ul></div>` : '<p class="note ok" role="status">Nothing needs the office right now.</p>'}
+    <div class="two start">
+      <div><h3>Milestones</h3><ol class="progress">${progress.stops.map((s, i) => `<li class="${s.done_at ? 'done' : i === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${s.done_at ? '✓' : ''}</span><div><b>${esc(s.title)}</b><span class="small muted">${esc(s.day_label)}${s.done_at ? `, done ${when(s.done_at)}` : ''}${s.note ? `. ${esc(s.note)}` : ''}</span></div></li>`).join('')}</ol></div>
+      <div><h3>Problems from the guide</h3>${problems.length ? `<ul class="msgs">${problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}, ${esc(p.reported_by || 'guide')}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip red">Open</span>'}</div><p>${esc(p.description)}</p>
+        ${p.resolved_at ? `<p class="small muted">${esc(p.resolved_by)}: ${esc(p.resolution)}</p>` : `<form class="stack" data-problem="${p.id}" novalidate><div class="field"><label for="pr-${p.id}">What the office did</label><input id="pr-${p.id}" maxlength="400"></div><div class="row"><button class="btn ghost" type="submit">Mark handled</button></div></form>`}</li>`).join('')}</ul>` : '<p class="muted">None reported.</p>'}
+      <h3>Requests on this trip</h3>${open.length ? `<ul class="msgs">${open.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b>${stateChip(r)}</div><p class="small">${esc(r.last_message || r.subject)}</p><p class="small muted">${r.owner ? 'With ' + esc(r.owner) : 'No owner yet'} · <a href="#/queue/${esc(r.reference)}">${esc(r.reference)}</a></p></li>`).join('')}</ul>` : '<p class="muted">No open requests.</p>'}</div>
+    </div></section>`;
+}
 async function departure(id) {
   shell('departures', '<p class="loading">Loading departure</p>', 'Departure');
-  const { departure: d, guests, preparation: p, ready, suppliers, alternatives, choices, pretrip: pre, guides } = await call('GET', '/staff/departures/' + id);
+  const { departure: d, guests, preparation: p, ready, suppliers, alternatives, choices, pretrip: pre, guides, progress, problems, requests, step_in } = await call('GET', '/staff/departures/' + id);
   const cost = p.reduce((n, x) => n + (x.cost || 0), 0);
   const cancelled = d.status === 'Cancelled', past = d.end_date < today();
   const chip = cancelled ? 'grey' : d.status === 'Confirmed' ? 'green' : d.status === 'Running' ? '' : 'grey';
   pane(`<a class="back" href="#/departures">‹ All departures</a>
-  <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${chip}">${cancelled ? 'Cancelled, guests told' : esc(d.status)}</span></div>
+  <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${chip}">${cancelled ? 'Cancelled, guests told' : d.status === 'Completed' ? 'Finished' : esc(d.status)}</span></div>
   <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
+  ${cancelled ? '' : liveCard(d, progress, problems, requests, step_in)}
   ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives)}
   ${cancelled ? '' : guideCard(d, guides)}
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up</th></tr></thead><tbody>
     ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
   ${cancelled ? '' : pretripCard(d, pre)}
   ${prepCard(p, ready, suppliers, cancelled || past)}`);
+  $('#pane').querySelectorAll('form[data-problem]').forEach((f) => f.addEventListener('submit', async (e) => {
+    e.preventDefault(); const inp = f.querySelector('input'); const v = inp.value.trim();
+    if (v.length < 2) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+    try { await call('POST', `/staff/departures/${id}/problems/${f.dataset.problem}`, { resolution: v }); await departure(id); $('#lvh').focus?.(); }
+    catch (err) { f.insertAdjacentHTML('afterend', notice(err.message)); btn.disabled = false; btn.textContent = 'Mark handled'; }
+  }));
   const cf = $('#cf');
   if (cf) {
     $('#cxr').addEventListener('input', () => { $('#cxp').textContent = preview(d, $('#cxr').value.trim()); });

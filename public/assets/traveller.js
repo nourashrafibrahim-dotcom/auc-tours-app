@@ -216,6 +216,14 @@ function cancelledTripCard(b) {
     <h3>Or get your money back</h3><p class="small muted">The full ${egp(b.total_amount)} goes back to your card.</p>
     <div id="rfx"><button class="btn ghost" type="button" id="rf1">Full refund</button></div><div id="cxm"></div></section>`;
 }
+function progressCard(b) {
+  const p = b.progress; if (!p || !p.total) return '';
+  const next = p.stops.findIndex((s) => !s.done_at);
+  const guide = p.finished ? 'Your trip is complete. We hope you loved it.' : `${p.done} of ${p.total} stops done${next >= 0 ? `. Next: ${esc(p.stops[next].title)}` : ''}.`;
+  return `<section class="card" aria-labelledby="prh"><div class="row spread"><h2 id="prh">Trip progress</h2><span class="chip ${p.finished ? 'green' : ''}">${p.finished ? 'Finished' : `${p.done} of ${p.total}`}</span></div>
+    <p class="muted">${guide} Your guide updates this as you go.</p>
+    <ol class="progress">${p.stops.map((s, i) => `<li class="${s.done_at ? 'done' : i === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${s.done_at ? '✓' : ''}</span><div><b>${esc(s.title)}</b><span class="small muted">${esc(s.day_label)}${s.done_at ? `, done ${when(s.done_at)}` : i === next ? ', next' : ''}</span></div></li>`).join('')}</ol></section>`;
+}
 function feedbackCard(b) {
   const f = b.feedback;
   if (f) return `<section class="card" aria-labelledby="fh"><h2 id="fh">Your score</h2><p>${stars(f.score)} You scored this trip <b>${f.score} of 5</b>.${f.comments ? ` <span class="muted">${esc(f.comments)}</span>` : ''}</p>
@@ -247,6 +255,7 @@ function show(b, email) {
     ${b.status === 'Held' ? `<a class="btn" href="#/pay/${esc(b.reference)}">Finish payment</a>` : ''}
   </section>
   ${pickupCard(b)}
+  ${progressCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><h2 id="mh">Messages</h2>
     <ul class="msgs">${b.messages.map((m) => `<li><div class="row spread"><b>${esc(m.subject)}</b><span class="small muted">${when(m.created_at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul></section>` : ''}
   ${cancelledTripCard(b)}
@@ -425,13 +434,15 @@ async function follow() {
   btn.disabled = false; btn.textContent = 'Show request';
 }
 function showRequest(r, em) {
-  const state = r.status === 'Closed' ? ['Closed', 'grey'] : r.waiting_on === 'Guest' ? ['Replied, your turn', 'green'] : r.first_response_at ? ['With our team', ''] : ['Waiting for our reply', ''];
+  const who = r.handled_by === 'Guide' ? `your guide ${r.guide}` : 'our team';
+  const state = r.status === 'Closed' ? ['Closed', 'grey'] : r.waiting_on === 'Guest' ? ['Replied, your turn', 'green'] : r.first_response_at ? [`With ${r.handled_by === 'Guide' ? 'your guide' : 'our team'}`, ''] : [`Waiting for ${r.handled_by === 'Guide' ? 'your guide' : 'our reply'}`, ''];
   $('#fres').innerHTML = `<section aria-labelledby="rqh"><div class="row spread"><h3 id="rqh">${esc(r.reference)}: ${esc(r.subject)}</h3><span class="chip ${state[1]}">${state[0]}</span></div>
-    ${r.booking ? `<p class="small muted">About booking ${esc(r.booking)}${r.tour ? ', ' + esc(r.tour) + ' on ' + day(r.start_date) : ''}.</p>` : ''}
+    ${r.booking ? `<p class="small muted">About booking ${esc(r.booking)}${r.tour ? ', ' + esc(r.tour) + ' on ' + day(r.start_date) : ''}.${r.status !== 'Closed' && r.handled_by === 'Guide' ? ` During your trip ${who} answers first.` : ''}</p>` : ''}
     <ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? 'You' : esc(u.staff || 'AUC Tours')}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
     ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/help">Send a new message</a> if you need anything else.</p>`
-      : `<div class="field"><label for="fa">Your answer</label><textarea id="fa" rows="3"></textarea><span class="err" id="fa-e" hidden></span></div><div id="fam"></div>
-         <div class="row"><button class="btn" type="button" id="fsend">Send answer</button>${r.first_response_at ? '<button class="btn ghost" type="button" id="fsolved">This is solved</button>' : ''}</div>`}</section>`;
+      : `${r.waiting_on === 'Guest' && r.first_response_at ? `<div class="note" id="fq"><b>Is this solved?</b><div class="row"><button class="btn" type="button" id="fsolved">Yes, thanks</button><button class="btn ghost" type="button" id="fnot">Not yet</button></div></div>` : ''}
+         <div class="field"><label for="fa">Your answer</label><textarea id="fa" rows="3"></textarea><span class="err" id="fa-e" hidden></span></div><div id="fam"></div>
+         <div class="row"><button class="btn ghost" type="button" id="fsend">Send answer</button>${r.first_response_at && !(r.waiting_on === 'Guest') ? '<button class="btn ghost" type="button" id="fsolved">This is solved</button>' : ''}</div>`}</section>`;
   const send = $('#fsend');
   if (send) send.addEventListener('click', async () => {
     const m = $('#fa').value.trim(); setErr('fa', m.length >= 2 ? '' : 'Write your answer'); if (m.length < 2) { $('#fa').focus(); return; }
@@ -441,9 +452,15 @@ function showRequest(r, em) {
   });
   const solved = $('#fsolved');
   if (solved) solved.addEventListener('click', async () => {
-    solved.disabled = true; solved.textContent = 'Closing';
+    const was = solved.textContent; solved.disabled = true; solved.textContent = 'Closing';
     try { const x = await api('POST', `/requests/${r.reference}/solved`, { email: em }); showRequest(x.request, em); $('#fam').innerHTML = notice('Thank you. This request is now closed.', 'ok'); }
-    catch (err) { $('#fam').innerHTML = notice(err.message); solved.disabled = false; solved.textContent = 'This is solved'; }
+    catch (err) { $('#fam').innerHTML = notice(err.message); solved.disabled = false; solved.textContent = was; }
+  });
+  const not = $('#fnot');
+  if (not) not.addEventListener('click', async () => {
+    not.disabled = true; not.textContent = 'Sending';
+    try { const x = await api('POST', `/requests/${r.reference}/unsolved`, { email: em, message: $('#fa').value.trim() }); showRequest(x.request, em); $('#fam').innerHTML = notice(r.handled_by === 'Guide' ? 'Our customer care team takes it from here. You do not need to repeat yourself.' : 'Our team will come back to you.', 'ok'); }
+    catch (err) { $('#fam').innerHTML = notice(err.message); not.disabled = false; not.textContent = 'Not yet'; }
   });
 }
 

@@ -14,7 +14,7 @@ const login = async (e) => (await call('POST', '/api/staff/login', { email: e, p
 
 test('sign-in refuses wrong details and accepts right ones', async () => {
   assert.equal((await call('POST', '/api/staff/login', { email: 'hassan.omar@auctours.example', password: 'wrong' })).status, 401);
-  assert.equal((await call('POST', '/api/staff/login', { email: 'karim.mansour@auctours.example', password: PW })).status, 401, 'no password set');
+  assert.equal((await call('POST', '/api/staff/login', { email: 'omar.saeed@auctours.example', password: PW })).status, 401, 'no password set');
   const r = await call('POST', '/api/staff/login', { email: 'Hassan.Omar@auctours.example', password: PW });
   assert.equal(r.status, 200); assert.equal(r.body.staff.role, 'Managing Director'); assert.ok(r.body.token.length > 30);
   assert.equal((await call('GET', '/api/staff/me', null, r.body.token)).body.staff.full_name, 'Hassan Omar');

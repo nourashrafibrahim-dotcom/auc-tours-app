@@ -101,7 +101,7 @@ if (process.env.E2E_CC_PW) {
   await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
   ok('lina sees departures', (await s.locator('tbody tr').count()) >= 10);
   await s.screenshot({ path: shots + '/8-staff-departures.png', fullPage: true });
-  await s.click('tbody tr >> nth=0 >> text=Open'); await s.waitForSelector('text=Guests');
+  await s.click('tr:has-text("White & Black"):has-text("10 Dec") >> text=Open'); await s.waitForSelector('text=Guests');
   ok('departure guests 4 bookings', (await s.locator('.card:has(h2:text-is("Guests")) tbody tr').count()) === 4);
   ok('pre-trip card shows none sent', (await s.textContent('#preh + p + p')).includes('Sent to 0 of 4'));
   await s.click('#sendpre'); await s.waitForSelector('text=Sent to all 4 bookings');
@@ -308,6 +308,55 @@ ok('moved booking has a new reference', /^AT-\d+$/.test(newRef) && newRef !== gu
 ok('new booking confirmed with messages', (await p.textContent('#res')).includes('Confirmed') && (await p.textContent('.msgs')).includes('Booking confirmation'));
 await s.reload(); await s.waitForSelector('text=Cancelled, guests told');
 ok('staff see the move', (await s.textContent('#pane')).includes('Moved to'));
+
+// Run trips: guide app on a phone, request during the trip, office live view, My trip progress
+const g = await newPage(390, 844);
+await g.goto(base + '/guide.html'); await g.waitForSelector('#em');
+await g.fill('#em', 'lina.emad@auctours.example'); await g.fill('#pw', process.env.E2E_CC_PW); await g.click('button[type=submit]'); await g.waitForSelector('.note.bad');
+ok('guide app refuses office staff', (await g.textContent('#msg')).includes('for guides'));
+await g.fill('#em', 'karim.mansour@auctours.example'); await g.fill('#pw', process.env.E2E_GD_PW); await g.click('button[type=submit]'); await g.waitForSelector('#ml');
+ok('guide sees day 2 of 3', (await g.textContent('h1')).includes('Day 2 of 3'));
+ok('guide sees guest pick-up', (await g.textContent('main')).includes('Hotel Nile, Garden City'));
+ok('guide phone no horizontal scroll', await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+await g.screenshot({ path: shots + '/25-guide-today.png', fullPage: true });
+await g.check('#ml input >> nth=0'); await g.waitForSelector('text=1 of 4 done');
+ok('milestone marked done', (await g.textContent('#ml')).includes('Done '));
+// The guest writes during the trip: it goes to the guide (the fixture booking's reference comes from the guide API)
+const gt = await (await fetch(base + '/api/staff/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'karim.mansour@auctours.example', password: process.env.E2E_GD_PW }) })).json();
+const refFromGuide = [(await (await fetch(base + '/api/guide/today', { headers: { Authorization: 'Bearer ' + gt.token } })).json()).guests[0].reference];
+await p.goto(base + '/#/help'); await p.waitForSelector('#rf');
+await p.selectOption('#rt', 'Problem during my trip'); await p.fill('#rm', 'The jeep has not come to the hotel yet'); await p.fill('#rn', 'Road Guest'); await p.fill('#re', 'road.guest@example.com');
+await p.fill('#rb', refFromGuide[0]); await p.click('#rf button[type=submit]');
+try { await p.waitForSelector('text=Message sent', { timeout: 10000 }); } catch { console.log('help form said: ' + (await p.textContent('#rf'))); throw new Error('message not sent'); }
+await p.click('#rfo'); await p.waitForSelector('#rqh');
+ok('guest told the guide answers first', (await p.textContent('#fres')).includes('your guide Karim Mansour answers first'));
+await g.reload(); await g.waitForSelector('#ml');
+ok('guide sees the request', (await g.textContent('main')).includes('1 needs you'));
+await g.click('text=Answer'); await g.waitForSelector('#rm');
+await g.click('[data-q] >> nth=0'); ok('quick reply fills the box', (await g.inputValue('#rm')).includes('On my way'));
+await g.screenshot({ path: shots + '/26-guide-request.png', fullPage: true });
+await g.click('#rf button[type=submit]'); await g.waitForSelector('#ml');
+ok('request leaves the guide list once answered', (await g.textContent('main')).includes('None waiting'));
+await p.click('#ff button[type=submit]'); await p.waitForSelector('#fq');
+ok('guest asked "Is this solved?"', (await p.textContent('#fq')).includes('Is this solved'));
+await p.screenshot({ path: shots + '/27-guest-is-this-solved.png', fullPage: true });
+await p.fill('#fa', 'Still nobody at the hotel'); await p.click('#fnot'); await p.waitForSelector('text=customer care team takes it from here');
+ok('not solved goes to the office', (await p.textContent('#fres')).includes('With our team'));
+// Guide reports a problem; the office sees it under "Where to step in"
+await g.fill('#pd', 'Jeep 2 has a flat tyre, 40 minutes delay'); await g.click('#pf button[type=submit]'); await g.waitForSelector('text=With the office');
+await s.click('.side >> text=Tour management'); await s.waitForSelector('#addf'); await s.waitForSelector('tbody tr');
+ok('running trip shows in the list', (await s.textContent('tbody')).includes('Running'));
+await s.click('tr:has-text("Running") >> text=Open'); await s.waitForSelector('#lvh');
+ok('office sees live day 2', (await s.textContent('#lvh')).includes('Live, day 2'));
+ok('step in lists the problem and the request', (await s.textContent('#pane')).includes('flat tyre') && (await s.textContent('#pane')).includes('Where to step in'));
+await s.screenshot({ path: shots + '/28-staff-live-trip.png', fullPage: true });
+await s.fill('form[data-problem] input', 'Spare jeep sent from Bahariya'); await s.click('form[data-problem] button'); await s.waitForSelector('text=Handled');
+ok('problem handled', (await s.textContent('#pane')).includes('Spare jeep sent'));
+// The guest sees the progress in My trip
+await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
+await p.fill('#rf', refFromGuide[0]); await p.fill('#em', 'road.guest@example.com'); await p.click('#f button[type=submit]'); await p.waitForSelector('#prh');
+ok('guest sees 1 of 4 stops done', (await p.textContent('#res')).includes('1 of 4'));
+await p.screenshot({ path: shots + '/29-guest-progress.png', fullPage: true });
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 for (const r of results) console.log(r.join('  '));

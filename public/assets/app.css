@@ -163,3 +163,20 @@ tr.total td { border-top: 2px solid var(--line); }
 
 table.edit td { padding: 6px 8px 6px 0; vertical-align: middle; }
 table.edit input, table.edit select { min-width: 110px; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-control); padding: 0 10px; font: inherit; color: var(--ink); background: var(--white); width: 100%; }
+
+/* Guide app (phone first) */
+.phone main { max-width: 560px; }
+.phone .top-in, .phone .foot { max-width: 560px; }
+.offline { background: var(--navy); color: var(--white); text-align: center; font-size: 14px; font-weight: 600; padding: 8px 16px; }
+.ticklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.ticklist li { border-top: 1px solid var(--line); padding: 6px 0; }
+.ticklist li:first-child { border-top: 0; }
+.ticklist .check span span { display: block; }
+.btn.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.progress { display: grid; gap: 0; }
+.progress li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); align-items: start; }
+.progress li:first-child { border-top: 0; }
+.progress .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--white); margin-top: 2px; }
+.progress .done .dot { background: var(--green); border-color: var(--green); }
+.progress .next .dot { border-color: var(--navy); }
+.progress b { display: block; }

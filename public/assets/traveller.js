@@ -279,33 +279,69 @@ async function signin(mode = 'in') {
 
 // ---------- Tours ----------
 let tourFilter = 'all', tourQuery = '';
+// Date filter state (prototype: "Any date" opens a month calendar; pick a first and a last day).
+let dateFrom = '', dateTo = '', calMonth = '';
+const iso = (d) => d.toISOString().slice(0, 10);
+const shortDay = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const dateLabel = () => !dateFrom ? 'Any date' : dateTo && dateTo !== dateFrom ? `${shortDay(dateFrom)} to ${shortDay(dateTo)}` : shortDay(dateFrom);
+const inDates = (d) => !dateFrom || (d.start_date >= dateFrom && d.start_date <= (dateTo || dateFrom));
 async function explore() {
   view(`<h1 class="h-page">Tours from Cairo</h1><p class="sr" role="status">Loading tours</p><ul class="tlist pad" aria-hidden="true">${'<li class="tcard skel"><span class="sk-img"></span><span class="sk-l"></span><span class="sk-l short"></span></li>'.repeat(3)}</ul>`, 'Tours');
   const [{ tours }, r] = await Promise.all([api('GET', '/tours'), rules().catch(() => ({}))]);
+  const tourDays = new Set(tours.flatMap((t) => t.departures.map((d) => d.start_date)));
+  const today = iso(new Date());
   const render = () => {
     const q = tourQuery.trim().toLowerCase();
-    const list = tours.filter((t) => (tourFilter === 'all' || (tourFilter === 'health') === (t.tour_type === 'Health')) && (!q || [t.name, t.destination, t.summary].join(' ').toLowerCase().includes(q)));
-    $('#cnt').textContent = `${list.length} tour${list.length === 1 ? '' : 's'} · prices per person, all fees included`;
-    $('#list').innerHTML = list.length ? list.map((t) => `<li><a class="tcard" href="#/tour/${esc(t.code)}">
+    const list = tours.map((t) => ({ t, dep: dateFrom ? t.departures.find(inDates) : t.next_departure }))
+      .filter(({ t, dep }) => (tourFilter === 'all' || (tourFilter === 'health') === (t.tour_type === 'Health')) && (!q || [t.name, t.destination, t.summary].join(' ').toLowerCase().includes(q)) && (!dateFrom || dep));
+    $('#cnt').textContent = `${list.length} tour${list.length === 1 ? '' : 's'}${dateFrom ? ' on your dates' : ''} · prices per person, all fees included`;
+    $('#list').innerHTML = list.length ? list.map(({ t, dep }) => `<li><a class="tcard" href="#/tour/${esc(t.code)}">
         ${scene(t.tour_type)}
         <span class="kind">${kind(t)}</span>
         <span class="tname">${esc(t.name)}</span>
-        <span class="small muted">${nights(t)} · ${esc(t.pickup_note)}</span>
-        <span class="chips">${t.next_departure ? `<span class="chip">${t.next_departure.seats_left} seats left</span>` : '<span class="chip grey">No dates yet</span>'}${r.full_refund_days ? `<span class="chip green">${I.check}Free cancellation</span>` : ''}${t.review_count ? `<span class="chip gold">${stars(t.rating)} ${t.rating}</span>` : ''}</span>
-        <span class="row spread"><span class="small muted">${t.next_departure ? `Next: ${day(t.next_departure.start_date)}` : 'Dates coming soon'}</span><span><b class="pr">${egp(t.price_per_person)}</b> <span class="small muted">per person</span></span></span>
+        <span class="small muted">${nights(t)}${t.pickup_note ? ' · ' + esc(t.pickup_note) : ''}</span>
+        <span class="chips">${dep ? `<span class="chip">${dep.seats_left} seats left</span>` : '<span class="chip grey">No dates yet</span>'}${r.full_refund_days ? `<span class="chip green">${I.check}Free cancellation</span>` : ''}${t.review_count ? `<span class="chip gold">${stars(t.rating)} ${t.rating}</span>` : ''}</span>
+        <span class="row spread"><span class="small muted">${dep ? `${dateFrom ? 'On your dates' : 'Next'}: ${day(dep.start_date)}` : 'Dates coming soon'}</span><span><b class="pr">${egp(t.price_per_person)}</b> <span class="small muted">per person</span></span></span>
       </a></li>`).join('')
-      : `<li class="card soft"><b>No tours match "${esc(tourQuery)}".</b><span class="small muted">Try a place like Siwa or Safaga, or <a href="#/ask?topic=Question about a trip">ask us</a>.</span></li>`;
+      : `<li class="card soft"><b>${dateFrom && !q ? 'No tours on these dates.' : `No tours match "${esc(tourQuery)}"${dateFrom ? ' on these dates' : ''}.`}</b><span class="small muted">${dateFrom ? 'Try other dates, ' : 'Try a place like Siwa or Safaga, '}or <a href="#/ask?topic=Question about a trip">ask us</a>.</span></li>`;
   };
+  const cal = () => {
+    const m = new Date((calMonth || (dateFrom || today).slice(0, 7)) + '-01T12:00:00Z'); calMonth = iso(m).slice(0, 7);
+    const first = (m.getUTCDay() + 6) % 7, days = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getUTCDate();
+    const cells = Array.from({ length: first }, () => '<span></span>').concat(Array.from({ length: days }, (_, i) => {
+      const d = `${calMonth}-${String(i + 1).padStart(2, '0')}`, past = d <= today, on = dateFrom && d >= dateFrom && d <= (dateTo || dateFrom);
+      return `<button type="button" class="cd${tourDays.has(d) ? ' has' : ''}${on ? ' on' : ''}" data-d="${d}" ${past ? 'disabled' : ''} aria-pressed="${!!on}" aria-label="${new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}${tourDays.has(d) ? ', tours leave' : ''}">${i + 1}</button>`;
+    })).join('');
+    const prevOk = calMonth > today.slice(0, 7);
+    $('#calp').innerHTML = `<div class="row spread nowrap"><button type="button" class="iconbtn" id="cpv" aria-label="Previous month" ${prevOk ? '' : 'disabled'}>‹</button><b aria-live="polite">${m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</b><button type="button" class="iconbtn" id="cnx" aria-label="Next month">›</button></div>
+      <div class="cgrid" aria-hidden="true">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((x) => `<span class="cw">${x}</span>`).join('')}</div>
+      <div class="cgrid" role="group" aria-label="Days">${cells}</div>
+      <p class="small muted" id="chint">${!dateFrom ? 'Pick your first day. Underlined days have tours leaving.' : !dateTo ? 'Now pick your last day, or show tours for this day.' : `${shortDay(dateFrom)} to ${shortDay(dateTo)}.`}</p>
+      <div class="row"><button type="button" class="btn ghost" id="cclr">Clear</button><button type="button" class="btn" id="cshow">Show tours</button></div>`;
+    $('#cpv').addEventListener('click', () => { const x = new Date(calMonth + '-01T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() - 1); calMonth = iso(x).slice(0, 7); cal(); });
+    $('#cnx').addEventListener('click', () => { const x = new Date(calMonth + '-01T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1); calMonth = iso(x).slice(0, 7); cal(); });
+    app.querySelectorAll('.cd:not([disabled])').forEach((b) => b.addEventListener('click', () => {
+      const d = b.dataset.d;
+      if (!dateFrom || dateTo) { dateFrom = d; dateTo = ''; } else if (d < dateFrom) { dateTo = dateFrom; dateFrom = d; } else dateTo = d;
+      cal(); const again = app.querySelector(`.cd[data-d="${d}"]`); if (again) again.focus();
+    }));
+    $('#cclr').addEventListener('click', () => { dateFrom = dateTo = ''; cal(); close(); });
+    $('#cshow').addEventListener('click', close);
+  };
+  const close = () => { $('#calp').hidden = true; const b = $('#dbtn'); b.setAttribute('aria-expanded', 'false'); b.querySelector('span').textContent = dateLabel(); b.setAttribute('aria-pressed', String(!!dateFrom)); render(); b.focus(); };
   view(`<h1 class="h-page">Tours from Cairo</h1>
   <div class="pad stack">
     <label class="search"><span class="sr">Search tours</span><input id="q" type="search" placeholder="Search by place or tour" value="${esc(tourQuery)}" autocomplete="off"></label>
-    <div class="filters" role="group" aria-label="Tour type">${[['all', 'All'], ['safari', 'Desert safaris'], ['health', 'Health trips']].map(([k, l]) => `<button type="button" class="filter" aria-pressed="${tourFilter === k}" data-f="${k}">${l}</button>`).join('')}</div>
+    <div class="filters" role="group" aria-label="Tour type">${[['all', 'All'], ['safari', 'Desert safaris'], ['health', 'Health trips']].map(([k, l]) => `<button type="button" class="filter" aria-pressed="${tourFilter === k}" data-f="${k}">${l}</button>`).join('')}
+      <button type="button" class="filter" id="dbtn" aria-expanded="false" aria-controls="calp" aria-pressed="${!!dateFrom}">${I.cal}<span>${esc(dateLabel())}</span></button></div>
+    <div class="card cal stack" id="calp" hidden></div>
     <p class="small muted" id="cnt"></p></div>
   <ul class="tlist pad" id="list"></ul>`, 'Tours');
   render();
   tips('tours-' + (localStorage.getItem('auc-tipset') || 'none'));
   $('#q').addEventListener('input', (e) => { tourQuery = e.target.value; render(); });
-  app.querySelectorAll('.filter').forEach((b) => b.addEventListener('click', () => { tourFilter = b.dataset.f; app.querySelectorAll('.filter').forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); }));
+  app.querySelectorAll('.filter[data-f]').forEach((b) => b.addEventListener('click', () => { tourFilter = b.dataset.f; app.querySelectorAll('.filter[data-f]').forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); }));
+  $('#dbtn').addEventListener('click', () => { const p = $('#calp'); if (!p.hidden) return close(); p.hidden = false; $('#dbtn').setAttribute('aria-expanded', 'true'); cal(); const f = p.querySelector('.cd.on, .cd.has:not([disabled]), .cd:not([disabled])'); if (f) f.focus(); });
 }
 
 // ---------- Tour details ----------

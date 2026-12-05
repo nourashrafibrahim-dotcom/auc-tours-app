@@ -33,6 +33,16 @@ await p.goto(base + '/#/'); await p.waitForSelector('.tcard'); ok('second visit 
 await p.fill('#q', 'siwa'); ok('search narrows the list', (await p.locator('.tcard').count()) === 1 && (await p.textContent('#cnt')).includes('1 tour'));
 await p.fill('#q', ''); await p.click('.filter[data-f="health"]'); ok('health filter shows the Safaga trip', (await p.locator('.tcard').count()) === 1 && (await p.textContent('.tcard')).includes('Safaga'));
 await p.click('.filter[data-f="all"]'); ok('all filter restores the list', (await p.locator('.tcard').count()) === 3);
+ok('cards show the pick-up', (await p.textContent('.tcard >> nth=0')).includes('pick-up') || (await p.textContent('.tcard >> nth=0')).includes('Pick-up'));
+await p.click('#dbtn'); await p.waitForSelector('#calp:not([hidden]) .cd');
+ok('date filter opens a calendar with tour days marked', (await p.getAttribute('#dbtn', 'aria-expanded')) === 'true' && (await p.locator('.cd.has').count()) >= 1);
+while (!(await p.locator('.cd[data-d="2026-12-10"]').count())) await p.click('#cnx');
+await p.click('.cd[data-d="2026-12-10"]'); await p.click('.cd[data-d="2026-12-12"]');
+ok('range picked', (await p.locator('.cd.on').count()) === 3 && (await p.textContent('#chint')).includes('10 Dec to 12 Dec'));
+await p.screenshot({ path: shots + '/1e-dates.png', fullPage: true });
+await p.click('#cshow');
+ok('only tours leaving in the range show', (await p.locator('.tcard').count()) === 1 && (await p.textContent('.tcard')).includes('White & Black') && (await p.textContent('#dbtn')).includes('10 Dec to 12 Dec'));
+await p.click('#dbtn'); await p.click('#cclr'); ok('Clear shows every tour again', (await p.locator('.tcard').count()) === 3 && (await p.textContent('#dbtn')).includes('Any date'));
 await p.screenshot({ path: shots + '/1b-tours.png', fullPage: true });
 
 // Tour page, book button disabled until a date is picked
@@ -407,7 +417,7 @@ await s.fill('#ln', 'Sora Tanaka'); await s.fill('#le', 'sora.tanaka@example.com
 await s.click('#logf button[type=submit]'); await s.waitForSelector('#ef');
 await s.fill('#ep', 'Full refund outside the terms'); await s.fill('#ea', '9500'); await s.fill('#er', 'Asked within the hour of booking.'); await s.click('#ef button[type=submit]'); await s.waitForSelector('text=Sent to Approvals');
 ok('escalated request waits for the manager', (await s.textContent('#pane')).includes('With the manager'));
-await s.click('.side >> text=Approvals'); await s.waitForSelector('#pane h2');
+await s.click('.side >> text=Approvals'); await s.waitForURL(/#\/approvals/); await s.waitForSelector('#pane :text("Full refund outside the terms")', { timeout: 10000 }).catch(() => {});
 ok('approvals list the escalation', (await s.textContent('#pane')).includes('Full refund outside the terms'));
 
 // Feedback and reviews: score a finished trip, publish a review, see it on the tour page, manager replies

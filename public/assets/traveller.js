@@ -339,6 +339,7 @@ async function health() {
     <fieldset><legend>How we reach you</legend>
       ${field({ id: 'hn', label: 'Your name', attrs: 'autocomplete="name"' })}
       ${field({ id: 'he', label: 'Email', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+      ${field({ id: 'hb', label: 'Booking reference (optional)', value: s.ref || '', hint: 'If you have booked, add the AT- reference so your guide knows to check with the office', attrs: 'autocapitalize="characters"' })}
       <div class="field"><label for="hr">How should we reply?</label><select id="hr"><option value="App and email">Here, with your reference and email</option><option value="Phone call">Phone call</option><option value="WhatsApp">WhatsApp</option></select></div>
       <div id="hpw" hidden>${field({ id: 'hp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="tel"' })}</div></fieldset>
     <fieldset><legend>Your health information</legend>
@@ -352,8 +353,8 @@ async function health() {
   $('#hr').addEventListener('change', (e) => { $('#hpw').hidden = e.target.value === 'App and email'; });
   $('#hf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#hm').innerHTML = '';
-    const v = { topic: $('#ht').value, question: $('#hq').value.trim(), name: $('#hn').value.trim(), email: $('#he').value.trim(), reply_by: $('#hr').value, phone: $('#hp').value.trim(), consent: $('#hc').checked };
-    const errs = { ht: v.topic ? '' : 'Choose what your question is about', hq: v.question.length >= 10 ? '' : 'Write your question in a sentence or two', hn: v.name ? '' : 'Enter your name',
+    const v = { topic: $('#ht').value, question: $('#hq').value.trim(), name: $('#hn').value.trim(), email: $('#he').value.trim(), reply_by: $('#hr').value, phone: $('#hp').value.trim(), consent: $('#hc').checked, reference: $('#hb').value.trim().toUpperCase() };
+    const errs = { hb: !v.reference || /^AT-\d+$/.test(v.reference) ? '' : 'A booking reference looks like AT-4201', ht: v.topic ? '' : 'Choose what your question is about', hq: v.question.length >= 10 ? '' : 'Write your question in a sentence or two', hn: v.name ? '' : 'Enter your name',
       he: validEmail(v.email) ? '' : 'Enter an email address like name@example.com', hp: v.reply_by === 'App and email' || /^\+?[\d\s()-]{7,}$/.test(v.phone) ? '' : 'Enter a phone number so we can reach you',
       hc: v.consent ? '' : 'Tick the box so we can store your question' };
     Object.entries(errs).forEach(([k, m]) => setErr(k, m));
@@ -427,8 +428,8 @@ async function help(ref) {
 async function follow() {
   const ref = $('#fr').value.trim().toUpperCase(), em = $('#fe').value.trim(); $('#fm').innerHTML = '';
   setErr('fr', ref ? '' : 'Enter your request reference'); setErr('fe', validEmail(em) ? '' : 'Enter the email you used');
-  if (!ref || !validEmail(em)) return;
-  const btn = $('#ff button[type=submit]'); btn.disabled = true; btn.textContent = 'Loading';
+  if (!ref || !validEmail(em)) { $(ref ? '#fe' : '#fr').focus(); return; }
+  const btn = $('#ff button[type=submit]'); btn.disabled = true; btn.textContent = 'Finding';
   try { const { request: r } = await api('GET', `/requests/${encodeURIComponent(ref)}?email=${encodeURIComponent(em)}`); showRequest(r, em); }
   catch (err) { $('#fres').innerHTML = ''; $('#fm').innerHTML = notice(err.status === 404 ? 'We could not find a request with that reference and email. Check both and try again.' : err.message); }
   btn.disabled = false; btn.textContent = 'Show request';
@@ -442,12 +443,12 @@ function showRequest(r, em) {
     ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/help">Send a new message</a> if you need anything else.</p>`
       : `${r.waiting_on === 'Guest' && r.first_response_at ? `<div class="note" id="fq"><b>Is this solved?</b><div class="row"><button class="btn" type="button" id="fsolved">Yes, thanks</button><button class="btn ghost" type="button" id="fnot">Not yet</button></div></div>` : ''}
          <div class="field"><label for="fa">Your answer</label><textarea id="fa" rows="3"></textarea><span class="err" id="fa-e" hidden></span></div><div id="fam"></div>
-         <div class="row"><button class="btn ghost" type="button" id="fsend">Send answer</button>${r.first_response_at && !(r.waiting_on === 'Guest') ? '<button class="btn ghost" type="button" id="fsolved">This is solved</button>' : ''}</div>`}</section>`;
+         <div class="row"><button class="btn ghost" type="button" id="fsend">Send answer</button>${r.first_response_at && !(r.waiting_on === 'Guest') && !r.with_manager ? '<button class="btn ghost" type="button" id="fsolved">This is solved</button>' : ''}</div>`}</section>`;
   const send = $('#fsend');
   if (send) send.addEventListener('click', async () => {
     const m = $('#fa').value.trim(); setErr('fa', m.length >= 2 ? '' : 'Write your answer'); if (m.length < 2) { $('#fa').focus(); return; }
     send.disabled = true; send.textContent = 'Sending';
-    try { const x = await api('POST', `/requests/${r.reference}/reply`, { email: em, message: m }); showRequest(x.request, em); $('#rqh').focus?.(); }
+    try { const x = await api('POST', `/requests/${r.reference}/reply`, { email: em, message: m }); showRequest(x.request, em); $('#fam').innerHTML = notice('Answer sent.', 'ok'); $('#fam').scrollIntoView({ block: 'nearest' }); }
     catch (err) { $('#fam').innerHTML = notice(err.message); send.disabled = false; send.textContent = 'Send answer'; }
   });
   const solved = $('#fsolved');

@@ -94,7 +94,7 @@ async function today() {
     ${T.guests.length ? `<ul class="msgs">${T.guests.map((g) => `<li><div class="row spread"><b>${esc(g.lead)}${g.num_travellers > 1 ? ` +${g.num_travellers - 1}` : ''}</b>${g.phone ? `<a class="small" href="tel:${esc(g.phone.replace(/\\s/g, ''))}">${esc(g.phone)}</a>` : ''}</div>
       <p class="small">${esc(g.pickup_location || 'Pick-up not given yet')}${g.travellers.length > 1 ? `<br><span class="muted">${g.travellers.map(esc).join(', ')}</span>` : ''}</p>
       ${g.health_note ? '<span class="chip">Health note, ask the office</span>' : ''}</li>`).join('')}</ul>
-      <p class="small muted">Health details stay with trained office staff. You only see that a guest has a note.</p>` : '<p class="muted">No confirmed guests.</p>'}</section>`, 'Today');
+      <p class="small muted">Health details stay with trained office staff. You only see that a guest has a note.</p>` : '<p class="muted">No confirmed guests yet.</p>'}</section>`, 'Today');
   app.querySelectorAll('#ml input').forEach((cb) => cb.addEventListener('change', async () => {
     cb.disabled = true;
     try {

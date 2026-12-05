@@ -50,10 +50,11 @@ test('bad input gives clear errors', async () => {
   assert.equal((await call('GET', '/api/nothing')).status, 404);
 });
 
-test('settings and minimum check', async () => {
-  assert.equal((await call('GET', '/api/settings')).body.settings.length, 16);
-  const m = (await call('GET', '/api/minimum-check')).body.departures;
-  assert.ok(m.length > 0);
+test('guests see only the public rules; the minimum check is for staff', async () => {
+  const s = (await call('GET', '/api/settings')).body.settings;
+  assert.deepEqual(s.map((x) => x.name).sort(), ['full_refund_days', 'health_reply_hours', 'hold_minutes', 'low_score', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes']);
+  assert.equal(s[0].description, undefined, 'no internal wording for guests');
+  assert.equal((await call('GET', '/api/minimum-check')).status, 401);
 });
 
 test.after(() => sql.end());

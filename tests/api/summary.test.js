@@ -24,6 +24,8 @@ test('only the managing director sees the summary, and it adds up', async () => 
   assert.equal(wb.revenue, wb.booked * 9500); assert.equal(wb.cost, 17400, 'preparation costs from the checklist'); assert.equal(wb.profit, wb.revenue - 17400);
   assert.ok(r.body.per_tour.find((t) => t.tour === 'White & Black Desert').reviews >= 2);
   // The current week carries the sample requests and reviews.
+  r = await call('GET', '/api/staff/summary', null, hassan, { week: '2026-13-45' });
+  assert.equal(r.status, 200, 'an impossible week falls back to this week'); assert.equal(r.body.week.is_current, true);
   r = await call('GET', '/api/staff/summary', null, hassan);
   assert.equal(r.body.week.is_current, true);
   const online = r.body.measures.find((m) => m.key === 'online');

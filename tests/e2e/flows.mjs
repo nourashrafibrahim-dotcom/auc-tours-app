@@ -95,6 +95,9 @@ ok('pick-up shown for editing', (await p.inputValue('#pu')) === 'Hotel Nile');
 await p.fill('#pu', ''); await p.click('text=Save pick-up'); ok('empty pick-up refused', await p.isVisible('#pu-e'));
 await p.fill('#pu', 'Cairo Marriott, Zamalek'); await p.click('text=Save pick-up'); await p.waitForSelector('text=Pick-up saved');
 ok('pick-up saved', (await p.inputValue('#pu')) === 'Cairo Marriott, Zamalek');
+await p.click('#wtb'); ok('What to bring opens the tour list', await p.isVisible('#wtbl') && (await p.textContent('#wtbl')).includes('Warm layers') && (await p.getAttribute('#wtb', 'aria-expanded')) === 'true');
+const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#cal')]);
+ok('Add to calendar gives a calendar file', dl.suggestedFilename() === `AUC-Tours-${ref}.ics`);
 await p.click('#c1'); await p.waitForSelector('#c2');
 ok('cancel asks to confirm', (await p.textContent('#cx')).includes('cannot be undone'));
 await p.screenshot({ path: shots + '/6-cancel-confirm.png', fullPage: true });
@@ -102,6 +105,7 @@ await p.click('#c3'); ok('keep booking returns', await p.isVisible('#c1'));
 await p.click('#c1'); await p.click('#c2'); await p.waitForSelector('text=cancelled, refund');
 ok('cancel shows refund', (await p.textContent('#res')).includes('19,000'));
 ok('cancellation message', (await p.textContent('.msgs')).includes('Cancellation confirmed'));
+ok('full refund: no larger-refund request offered', (await p.locator('#lr').count()) === 0 && (await p.locator('#cal').count()) === 0);
 ok('cancelled booking has no pick-up card', (await p.locator('#ph').count()) === 0 && (await p.locator('#c1').count()) === 0);
 await p.screenshot({ path: shots + '/6b-cancelled-messages.png', fullPage: true });
 
@@ -372,7 +376,7 @@ await s.fill('#rm', 'Called the guest, no answer.'); await s.check('#ri'); await
 await s.selectOption('#hp', 'High'); await s.click('#hf button[type=submit]'); await s.waitForSelector('text=Saved.');
 ok('priority saved', (await s.inputValue('#hp')) === 'High');
 await s.screenshot({ path: shots + '/17-request.png', fullPage: true });
-await p.goto(base + '/#/ask'); await p.waitForSelector('#ff'); await p.click('#ff button[type=submit]'); await p.waitForSelector('#fsolved');
+await p.goto(base + '/#/ask'); await p.waitForSelector('#fsolved'); // the page shows the saved request by itself
 const thread = await p.textContent('#fres');
 ok('guest sees the reply, not the note', thread.includes('17th') && !thread.includes('no answer'));
 await p.fill('#fa', 'The 17th works, thanks.'); await p.click('#fsend'); await p.waitForSelector('text=The 17th works');

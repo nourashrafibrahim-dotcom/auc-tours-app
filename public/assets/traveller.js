@@ -572,6 +572,25 @@ function itineraryCard(b) {
   return `<section class="card" aria-labelledby="ith"><h2 id="ith">Your itinerary</h2>
     <ol class="steps">${b.itinerary.map((s) => `<li><span class="muted">${esc(s.day_label)}</span><div><b>${esc(s.title)}</b><span class="muted">${esc(s.detail || '')}</span></div></li>`).join('')}</ol></section>`;
 }
+// What to bring, per tour (texts from the prototype); a new tour falls back to its type.
+const BRING = {
+  wb: ['Warm layers: desert nights get cold', 'Hat, sunglasses and sunscreen', 'Closed shoes', 'Your passport', 'Water, camping gear and meals are provided'],
+  si: ['Warm layers for the nights', 'Swimsuit for the springs', 'Hat, sunglasses and sunscreen', 'Your passport', 'Meals except lunch and all transport are provided'],
+  he: ['Swimwear and a sun hat', 'Your health form and any medicines', 'Light clothes and sandals', 'Your passport', 'Hotel, meals and transfers are provided'],
+  Safari: ['Warm layers for the nights', 'Hat, sunglasses and sunscreen', 'Closed shoes', 'Your passport'],
+  Health: ['Swimwear and a sun hat', 'Your health form and any medicines', 'Light clothes and sandals', 'Your passport'],
+};
+// A calendar file for the trip, made on the device (all-day event from the first to the last day).
+function calendarFile(b) {
+  const d = (iso, add = 0) => { const x = new Date(iso + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + add); return x.toISOString().slice(0, 10).replace(/-/g, ''); };
+  const t = (v) => String(v || '').replace(/[\\,;]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AUC Tours//My trip//EN', 'BEGIN:VEVENT', `UID:${b.reference}@auctours`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+    `DTSTART;VALUE=DATE:${d(b.start_date)}`, `DTEND;VALUE=DATE:${d(b.end_date || b.start_date, 1)}`, `SUMMARY:${t('AUC Tours: ' + b.tour_name)}`,
+    `LOCATION:${t(b.pickup_location || b.pickup_note || '')}`, `DESCRIPTION:${t(`Booking ${b.reference}. Pick-up ${b.pickup_time || ''} ${b.pickup_location || b.pickup_note || ''}`.replace(/\s+/g, ' ').trim())}`,
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = `AUC-Tours-${b.reference}.ics`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 function show(b, email, flags = {}) {
   const [label, cls] = chipFor({ ...b, trip_status: b.trip_cancelled ? 'Cancelled' : b.progress ? (b.progress.finished ? 'Completed' : 'Running') : b.status === 'Confirmed' && started(b) ? 'Running' : null });
   const m = me();
@@ -588,6 +607,8 @@ function show(b, email, flags = {}) {
     <p class="row nowrap"><span class="tick">${I.pin}</span><span>${b.pickup_location ? esc(b.pickup_location) : b.pickup_note ? esc(b.pickup_note) + ' (add your hotel below)' : 'Pick-up place not given yet'}</span></p>
     <p class="small muted">Booking ${esc(b.reference)} · ${b.status === 'Cancelled' ? `cancelled, refund ${egp(b.refund_amount)}` : `paid ${egp(b.total_amount)}`}</p>
     ${b.status === 'Held' ? `<a class="btn" href="#/pay/${esc(b.reference)}">Finish payment</a>` : ''}
+    ${b.status === 'Confirmed' && !b.trip_cancelled && !(b.progress && b.progress.finished) ? `<div class="row"><button class="btn ghost small" type="button" id="cal">${I.cal} Add to calendar</button><button class="btn ghost small" type="button" id="wtb" aria-expanded="false" aria-controls="wtbl">What to bring</button></div>
+    <ul class="bring" id="wtbl" hidden>${(BRING[b.tour_code] || BRING[b.tour_type] || BRING.Safari).map((x) => `<li><span class="tick">${I.check}</span>${esc(x)}</li>`).join('')}</ul>` : ''}
   </section>
   ${pickupCard(b)}
   ${itineraryCard(b)}
@@ -601,10 +622,25 @@ function show(b, email, flags = {}) {
     ${b.tour_type === 'Health' ? `<li><a href="#/health">Ask a health question${I.chev}</a></li>` : ''}</ul></section>
   <div id="score"></div>
   ${feedbackCard(b)}
+  ${b.status === 'Cancelled' && !b.trip_cancelled && b.payment_status !== 'Unpaid' && (b.refund_amount || 0) < b.total_amount ? `<section class="card stack" aria-labelledby="lr"><h2 id="lr">Ask for a larger refund</h2>
+    ${localStorage.getItem('auc-lr-' + b.reference) ? notice('Request sent. Our team replies in Messages.', 'ok') : `<p class="small muted">Think you should get more back, for example because of illness? Tell us why. Our managing director decides.</p>
+    <form id="lrf" class="stack" novalidate><div class="field"><label for="lrt">Why you are asking</label><textarea id="lrt" rows="3" maxlength="4000"></textarea><span class="err" id="lrt-e" hidden></span></div><div id="lrm"></div>
+    <button class="btn ghost" type="submit">Send my request</button></form>`}</section>` : ''}
   ${b.status === 'Confirmed' && !started(b) && !b.trip_cancelled ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
     <p class="small muted">${RULES ? `Full refund ${RULES.full_refund_days} days or more before pick-up, ${RULES.partial_refund_percent}% until ${RULES.partial_refund_hours} hours before, then no refund.` : 'The refund depends on how close to the trip you cancel.'}</p>
     <div class="facts"><div class="fact"><span>You paid</span><b>${egp(b.total_amount)}</b></div><div class="fact"><span>Back if you cancel now</span><b>${egp(b.refund_if_cancelled_now)}</b></div></div>
     <div id="cx"><button class="btn ghost" type="button" id="c1">Cancel booking</button></div></section>` : ''}`;
+  const cal = $('#cal'); if (cal) cal.addEventListener('click', () => calendarFile(b));
+  const wtb = $('#wtb'); if (wtb) wtb.addEventListener('click', () => { const l = $('#wtbl'); l.hidden = !l.hidden; wtb.setAttribute('aria-expanded', String(!l.hidden)); });
+  const lrf = $('#lrf');
+  if (lrf) lrf.addEventListener('submit', async (e) => {
+    e.preventDefault(); const why = $('#lrt').value.trim(); setErr('lrt', why.length >= 5 ? '' : 'Tell us why you are asking'); if (why.length < 5) { $('#lrt').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try {
+      await api('POST', '/requests', { name: (me() || {}).full_name || b.travellers[0].full_name, email, topic: 'Ask for a larger refund', booking_reference: b.reference, message: `I cancelled ${b.reference} and got ${egp(b.refund_amount)} back. I am asking for a larger refund because: ${why}` });
+      localStorage.setItem('auc-lr-' + b.reference, '1'); show(b, email); $('#lr').focus?.();
+    } catch (err) { $('#lrm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send my request'; }
+  });
   const mv = $('#mv');
   if (mv) {
     app.querySelectorAll('#res .date').forEach((x) => x.addEventListener('click', () => { app.querySelectorAll('#res .date').forEach((y) => y.setAttribute('aria-checked', 'false')); x.setAttribute('aria-checked', 'true'); mv.disabled = false; mv.dataset.trip = x.dataset.trip; $('#mv-h').textContent = x.getAttribute('aria-label'); }));

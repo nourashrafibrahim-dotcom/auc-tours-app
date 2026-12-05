@@ -62,6 +62,34 @@ test('a guest who booked before can create an account and sees that booking', as
   assert.ok(b.some((x) => x.reference === 'AT-4131'));
 });
 
+test('one conversation: write, follow up, staff reply, solved; larger refund is an exception', async () => {
+  const token = (await call('POST', '/api/account/login', { email: EMAIL, password: PW })).body.token;
+  assert.equal((await call('GET', '/api/account/conversation')).status, 401);
+  assert.equal((await call('POST', '/api/account/conversation', { message: 'x' }, token)).status, 400);
+  let r = await call('POST', '/api/account/conversation', { message: 'Is there parking at the pick-up point?' }, token);
+  assert.equal(r.status, 201); assert.equal(r.body.new_request, true); const ref = r.body.reference;
+  r = await call('POST', '/api/account/conversation', { message: 'Also, can I bring a sleeping bag?' }, token);
+  assert.equal(r.body.reference, ref); assert.equal(r.body.new_request, false);
+  r = await call('GET', '/api/account/conversation', null, token);
+  const mine = r.body.items.filter((x) => x.ref === ref);
+  assert.deepEqual(mine.map((x) => x.mine ? 'me' : x.auto ? 'receipt' : 'them'), ['me', 'receipt', 'me']);
+  assert.equal(r.body.ask, null, 'no "Is this solved?" before a reply');
+  const [{ id: sid }] = await sql`select id from staff where email = 'lina.emad@auctours.example'`;
+  await sql`insert into request_update(request_id, staff_id, from_guest, body) select id, ${sid}, false, 'Yes, free parking.' from request where reference = ${ref}`;
+  await sql`update request set first_response_at = now(), waiting_on = 'Guest' where reference = ${ref}`;
+  r = await call('GET', '/api/account/conversation', null, token);
+  assert.equal(r.body.ask.reference, ref); assert.ok(r.body.items.some((x) => x.who === 'Lina · AUC Tours'));
+  r = await call('POST', '/api/account/conversation', { message: 'My pick-up is late.', topic: 'Problem during my trip' }, token);
+  assert.equal(r.body.new_request, true, 'a quick button about something else opens its own request');
+  await call('POST', `/api/requests/${ref}/solved`, { email: EMAIL });
+  r = await call('GET', '/api/account/conversation', null, token);
+  assert.ok(r.body.items.some((x) => x.kind === 'note' && x.text === `Request ${ref} closed`));
+  r = await call('POST', '/api/requests', { name: 'Account Tester', email: EMAIL, topic: 'Ask for a larger refund', message: 'I was ill and could not travel.' });
+  assert.equal(r.status, 201);
+  const [q] = await sql`select type, subject from request where reference = ${r.body.reference}`;
+  assert.deepEqual({ ...q }, { type: 'Exception', subject: 'Ask for a larger refund' });
+});
+
 test('sign-out ends the session', async () => {
   const token = (await call('POST', '/api/account/login', { email: EMAIL, password: PW })).body.token;
   assert.equal((await call('POST', '/api/account/logout', null, token)).body.signed_out, true);

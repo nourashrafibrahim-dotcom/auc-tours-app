@@ -95,6 +95,29 @@
 </section>
 
 <section>
+  <h2>Traveller accounts</h2>
+  <p class="lead">Travellers can create an account with their email and a password (8 characters or more) and get a token, sent as <code>Authorization: Bearer {token}</code>. Sessions last 12 hours. A guest who booked before without an account keeps those bookings when they sign up with the same email.</p>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/account</code></div>
+    <p>Creates the account and signs in. Returns <code>token</code>, <code>expires_in_hours</code> and <code>tourist</code> (full_name, email, phone). An email that already has an account is refused with 409.</p>
+    <pre>{ "name": "Hannah Clarke", "email": "guest@example.com", "password": "…", "phone": "+44 7700 900123" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/account/login</code></div>
+    <pre>{ "email": "guest@example.com", "password": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/account/logout</code></div><p>Ends the session.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/account/me</code></div><p>The signed-in traveller: full_name, email, phone.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/account/me</code></div>
+    <p>Changes name, email and phone. An email used by another account is refused with 409.</p>
+    <pre>{ "name": "Hannah Clarke", "email": "guest@example.com", "phone": "+44 7700 900123" }</pre></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/account/password</code></div>
+    <p>Changes the password after checking the current one.</p>
+    <pre>{ "current_password": "…", "new_password": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/account/bookings</code></div>
+    <p>Every booking of the signed-in traveller with its tour and dates: upcoming trips first (soonest first), then past trips (latest first). Open a booking with <code>GET /api/bookings/{reference}?email=…</code>.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/account/messages</code></div>
+    <p>Every message sent to the traveller's bookings (confirmation, pre-trip details, cancellation), newest first, each with the booking reference, tour name and start date.</p></div>
+  <p>A booking (<code>GET /api/bookings/{reference}</code>) carries <code>guide</code>, the guide's name, from the day before the trip starts; before that it is null.</p>
+</section>
+
+<section>
   <h2>Staff</h2>
   <p class="lead">Staff sign in with their work email and password and get a token, sent as <code>Authorization: Bearer {token}</code>. Sessions last 12 hours.</p>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/login</code></div>

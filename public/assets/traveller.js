@@ -1,147 +1,270 @@
 import { $, esc, egp, day, longDay, api as apiRaw, LOGO, notice, field, setErr, validEmail } from './common.js';
+// AUC Tours traveller app: a phone app (the prototype's screens) that also opens on a laptop as a centred phone-width app.
 // Requests belong to the page that started them: leaving the page cancels them, so a slow page never paints over the next one.
 let pageCtrl = new AbortController();
-const api = (m, p, b) => apiRaw(m, p, b, undefined, pageCtrl.signal);
-
-$('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>TOURS</span></span>';
-const app = $('#app');
+const auth = {
+  get: () => JSON.parse(localStorage.getItem('auc-account') || 'null'),
+  set: (v) => { if (v) localStorage.setItem('auc-account', JSON.stringify(v)); else localStorage.removeItem('auc-account'); },
+};
+const api = (m, p, b, token = (auth.get() || {}).token) => apiRaw(m, p, b, token, pageCtrl.signal);
+const app = $('#app'), top = $('#top'), tabs = $('#tabs');
 let timer = null;
 
 let routeHash = '';
 const stale = () => (location.hash || '#/') !== routeHash;
-const view = (html, title) => { if (stale()) return; app.innerHTML = html; document.title = title ? title + ' · AUC Tours' : 'AUC Tours'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
-const fail = (e) => view(`<div class="card">${notice(e.message)}<a class="btn ghost" href="#/">Back to all tours</a></div>`, 'Problem');
-const stars = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(Math.round(n))}${'☆'.repeat(5 - Math.round(n))}</span>`;
-const saved = { get: () => JSON.parse(sessionStorage.getItem('auc-booking') || 'null'), set: (v) => sessionStorage.setItem('auc-booking', JSON.stringify(v)) };
+const I = { // small line icons
+  back: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  explore: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-2 6-4 2 2-6z"/></svg>',
+  trips: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M10 6v12"/></svg>',
+  msgs: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v10H9l-5 4z"/></svg>',
+  help: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><path d="M12 17h.01"/></svg>',
+  user: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>',
+  check: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>',
+  people: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 15.5a5 5 0 0 1 5.5 4.5"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+};
+// Scene illustrations in the brand colours (no photos are shipped with the app).
+const scene = (type, h = 150) => type === 'Health'
+  ? `<svg class="scene" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid slice" style="height:${h}px" role="img" aria-label="Red Sea coast at Safaga"><rect width="390" height="150" fill="#FBEFE5"/><circle cx="300" cy="46" r="26" fill="#E3B245"/><path d="M0 80c40-14 80-14 120 0s80 14 120 0 80-14 120 0 30 8 30 8v62H0z" fill="#1B2F56"/><path d="M0 108c40-10 80-10 120 0s80 10 120 0 80-10 120 0l30 4v38H0z" fill="#27467F"/><path d="M0 130c60-8 120-8 180 0s120 8 180 0l30 2v18H0z" fill="#E6D3B8"/></svg>`
+  : `<svg class="scene" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid slice" style="height:${h}px" role="img" aria-label="Desert dunes at sunset"><rect width="390" height="150" fill="#FBEFE5"/><circle cx="110" cy="54" r="30" fill="#E3B245"/><path d="M0 96c60-30 120-30 180-6s120 20 210-8v68H0z" fill="#D2773D"/><path d="M0 120c70-24 140-20 210 0s120 14 180-6v36H0z" fill="#8A4318"/><path d="M0 134c80-16 160-14 240 0s100 10 150 0v16H0z" fill="#1B2F56"/></svg>`;
 
-// ---------- Explore ----------
-async function explore() {
-  view('<h1>Explore tours</h1><p class="loading">Loading tours</p>', 'Explore tours');
-  const { tours } = await api('GET', '/tours');
-  view(`<section aria-labelledby="h"><div class="row spread"><h1 id="h">Explore tours</h1><p class="muted">Prices are per person, in Egyptian pounds.</p></div></section>
-  ${tours.length ? '' : '<p class="card muted">No tours are open for booking right now. Please check back soon.</p>'}
-  <div class="grid">${tours.map((t) => `
-    <article class="card">
-      <span class="chip ${t.tour_type === 'Health' ? 'green' : ''}">${t.tour_type === 'Health' ? 'Health trip' : 'Desert safari'}</span>
-      <h2>${esc(t.name)}</h2>
-      <p class="muted">${esc(t.summary)}</p>
-      <div class="facts"><div class="fact"><span>Length</span><b>${t.duration_days} days</b></div><div class="fact"><span>Group</span><b>Up to ${t.max_capacity}</b></div></div>
-      ${t.review_count ? `<p class="small">${stars(t.rating)} ${t.rating} from ${t.review_count} review${t.review_count === 1 ? '' : 's'}</p>` : ''}
-      <p class="small">${t.next_departure ? `Next date with seats: <b>${day(t.next_departure.start_date)}</b>, ${t.next_departure.seats_left} left` : 'No dates with seats right now'}</p>
-      <div class="row spread"><span class="price">${egp(t.price_per_person)}</span><a class="btn" href="#/tour/${esc(t.code)}">View tour</a></div>
-    </article>`).join('')}</div>`, 'Explore tours');
+// The screen shell: header (brand or back + title), the screen, and the bottom tabs.
+function view(html, title, o = {}) {
+  if (stale()) return;
+  const back = o.back ? `<a class="iconbtn" href="${o.back}" aria-label="Back" data-back>${I.back}</a>` : '';
+  top.innerHTML = o.title
+    ? `<div class="top-in">${back}<h1 class="top-title">${esc(o.title)}</h1>${o.right || ''}</div>`
+    : `<div class="top-in"><a class="brand" href="#/" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></a>
+       <span class="top-acts"><a class="iconbtn" href="#/help" aria-label="Help">${I.help}</a><a class="iconbtn" href="#/settings" aria-label="Settings and profile">${I.user}</a></span></div>`;
+  top.hidden = o.bare === true;
+  tabs.hidden = o.tabs === false;
+  app.innerHTML = html;
+  document.title = title ? title + ' · AUC Tours' : 'AUC Tours';
+  app.focus({ preventScroll: true }); window.scrollTo(0, 0);
+}
+const fail = (e) => view(`<div class="pad">${notice(e.message)}<a class="btn ghost" href="#/">Back to tours</a></div>`, 'Problem', { title: 'Problem', back: '#/' });
+const stars = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(Math.round(n))}${'☆'.repeat(5 - Math.round(n))}</span>`;
+// A guest's last booking stays on the device so My trips and Messages open without typing.
+const saved = { get: () => JSON.parse(localStorage.getItem('auc-booking') || 'null'), set: (v) => localStorage.setItem('auc-booking', JSON.stringify(v)) };
+const me = () => (auth.get() || {}).me || null;
+const myEmail = () => (me() || {}).email || (saved.get() || {}).email || '';
+let RULES = null;
+const rules = async () => RULES || (RULES = Object.fromEntries((await api('GET', '/settings', undefined, undefined)).settings.map((x) => [x.name, x.value])));
+const policyLine = (r) => r && r.full_refund_days != null ? `Free cancellation until ${r.full_refund_days} days before. After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that.` : 'The refund depends on how close to the trip you cancel.';
+const kind = (t) => t.tour_type === 'Health' ? 'Health trip' : 'Desert safari';
+const nights = (t) => t.duration_days > 1 ? `${t.duration_days - 1} night${t.duration_days === 2 ? '' : 's'}` : '1 day';
+
+// ---------- Welcome ----------
+function welcome() {
+  view(`<div class="welcome">
+    <div class="brand big">${LOGO}<span><b>AUC</b><span>TOURS</span></span></div>
+    ${scene('Desert', 170)}
+    <h1>Desert safaris and health trips, without the busy phone line</h1>
+    <ul class="benefits">
+      <li><span class="tick">${I.check}</span><span><b>See real seats and prices</b><br><span class="muted">Every date shows what is left. Prices are per person, fees included.</span></span></li>
+      <li><span class="tick">${I.check}</span><span><b>Book and pay in minutes</b><br><span class="muted">No phone call, no waiting for an email back.</span></span></li>
+      <li><span class="tick">${I.check}</span><span><b>Reach us any time</b><br><span class="muted">Before, during and after your trip, in one conversation.</span></span></li>
+    </ul>
+    <div class="stack">
+      <a class="btn" href="#/" id="w-explore">Explore tours</a>
+      <a class="btn ghost" href="#/signin">Sign in or create an account</a>
+      <p class="small muted center">You can browse and book without an account.</p>
+    </div></div>`, 'Welcome', { bare: true, tabs: false });
+  localStorage.setItem('auc-seen', '1');
 }
 
-// ---------- Tour page ----------
+// ---------- Sign in or create account ----------
+async function signin(mode = 'in') {
+  const q = new URLSearchParams(location.hash.split('?')[1] || ''); const to = q.get('to') || '#/trip';
+  if (me()) { location.hash = to; return; }
+  const create = mode === 'up';
+  view(`<h1 class="h-page">${create ? 'Create your account' : 'Welcome back'}</h1>
+  <div class="seg" role="tablist" aria-label="Sign in or create account">
+    <a role="tab" aria-selected="${!create}" href="#/signin${to !== '#/trip' ? '?to=' + encodeURIComponent(to) : ''}">Sign in</a>
+    <a role="tab" aria-selected="${create}" href="#/create${to !== '#/trip' ? '?to=' + encodeURIComponent(to) : ''}">Create account</a></div>
+  <form class="card" id="af" novalidate>
+    ${create ? field({ id: 'an', label: 'Full name', attrs: 'autocomplete="name"' }) : ''}
+    ${field({ id: 'ae', label: 'Email', type: 'email', attrs: 'autocomplete="email"' })}
+    ${field({ id: 'ap', label: 'Password', type: 'password', hint: create ? 'At least 8 characters' : '', attrs: `autocomplete="${create ? 'new-password' : 'current-password'}"` })}
+    ${create ? field({ id: 'aph', label: 'WhatsApp number (optional)', type: 'tel', hint: 'For trip updates and to reach your guide', attrs: 'autocomplete="tel"' }) : ''}
+    <div id="am"></div>
+    <button class="btn" type="submit">${create ? 'Create account' : 'Sign in'}</button>
+    ${create ? '<p class="small muted">Booked as a guest before? Use the same email and your trips appear.</p>' : ''}
+  </form>
+  <section class="card soft"><b>Why sign in?</b><p class="small muted">See your bookings, message us and your guide, and check in faster next time. Booked as a guest? Use the same email and your trips appear.</p></section>
+  <p class="center"><a href="#/" class="linkbtn">Continue without an account</a></p>`, create ? 'Create account' : 'Sign in', { title: 'Your account', back: '#/', tabs: false });
+  $('#af').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#am').innerHTML = '';
+    const email = $('#ae').value.trim(), pw = $('#ap').value, name = create ? $('#an').value.trim() : '';
+    const errs = { an: !create || name.length >= 2 ? '' : 'Enter your full name', ae: validEmail(email) ? '' : 'Enter an email address like name@example.com', ap: pw.length >= (create ? 8 : 1) ? '' : (create ? 'Use at least 8 characters' : 'Enter your password') };
+    Object.entries(errs).forEach(([k, m]) => { if ($('#' + k)) setErr(k, m); });
+    const bad = Object.keys(errs).find((k) => errs[k] && $('#' + k)); if (bad) { $('#' + bad).focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = create ? 'Creating your account' : 'Signing in';
+    try {
+      const r = create ? await api('POST', '/account', { name, email, password: pw, phone: $('#aph').value.trim() || null }, null) : await api('POST', '/account/login', { email, password: pw }, null);
+      auth.set({ token: r.token, me: r.tourist }); localStorage.setItem('auc-seen', '1'); location.hash = to;
+    } catch (err) { $('#am').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = create ? 'Create account' : 'Sign in'; }
+  });
+}
+
+// ---------- Tours ----------
+let tourFilter = 'all', tourQuery = '';
+async function explore() {
+  view('<h1 class="h-page">Tours from Cairo</h1><p class="loading pad">Loading tours</p>', 'Tours');
+  const [{ tours }, r] = await Promise.all([api('GET', '/tours'), rules().catch(() => ({}))]);
+  const render = () => {
+    const q = tourQuery.trim().toLowerCase();
+    const list = tours.filter((t) => (tourFilter === 'all' || (tourFilter === 'health') === (t.tour_type === 'Health')) && (!q || [t.name, t.destination, t.summary].join(' ').toLowerCase().includes(q)));
+    $('#cnt').textContent = `${list.length} tour${list.length === 1 ? '' : 's'} · prices per person, all fees included`;
+    $('#list').innerHTML = list.length ? list.map((t) => `<li><a class="tcard" href="#/tour/${esc(t.code)}">
+        ${scene(t.tour_type)}
+        <span class="kind">${kind(t)}</span>
+        <span class="tname">${esc(t.name)}</span>
+        <span class="small muted">${nights(t)} · ${esc(t.pickup_note)}</span>
+        <span class="chips">${t.next_departure ? `<span class="chip">${t.next_departure.seats_left} seats left</span>` : '<span class="chip grey">No dates yet</span>'}${r.full_refund_days ? `<span class="chip green">${I.check}Free cancellation</span>` : ''}${t.review_count ? `<span class="chip gold">${stars(t.rating)} ${t.rating}</span>` : ''}</span>
+        <span class="row spread"><span class="small muted">${t.next_departure ? `Next: ${day(t.next_departure.start_date)}` : 'Dates coming soon'}</span><span><b class="pr">${egp(t.price_per_person)}</b> <span class="small muted">per person</span></span></span>
+      </a></li>`).join('')
+      : `<li class="card soft"><b>No tours match "${esc(tourQuery)}".</b><span class="small muted">Try a place like Siwa or Safaga, or <a href="#/help?topic=Question about a trip">ask us</a>.</span></li>`;
+  };
+  view(`<h1 class="h-page">Tours from Cairo</h1>
+  <div class="pad stack">
+    <label class="search"><span class="sr">Search tours</span><input id="q" type="search" placeholder="Search by place or tour" value="${esc(tourQuery)}" autocomplete="off"></label>
+    <div class="filters" role="group" aria-label="Tour type">${[['all', 'All'], ['safari', 'Desert safaris'], ['health', 'Health trips']].map(([k, l]) => `<button type="button" class="filter" aria-pressed="${tourFilter === k}" data-f="${k}">${l}</button>`).join('')}</div>
+    <p class="small muted" id="cnt"></p></div>
+  <ul class="tlist pad" id="list"></ul>`, 'Tours');
+  render();
+  $('#q').addEventListener('input', (e) => { tourQuery = e.target.value; render(); });
+  app.querySelectorAll('.filter').forEach((b) => b.addEventListener('click', () => { tourFilter = b.dataset.f; app.querySelectorAll('.filter').forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); }));
+}
+
+// ---------- Tour details ----------
 async function tour(code) {
-  view('<p class="loading">Loading tour</p>', 'Tour');
-  const { tour: t } = await api('GET', '/tours/' + encodeURIComponent(code));
-  view(`<a class="back" href="#/">‹ All tours</a>
-  <section class="card" aria-labelledby="h">
-    <span class="chip ${t.tour_type === 'Health' ? 'green' : ''}">${esc(t.destination)}</span>
-    <h1 id="h">${esc(t.name)}</h1>
-    <p class="muted">${esc(t.summary)}</p>
+  view('<p class="loading pad">Loading tour</p>', 'Tour', { title: 'Tour details', back: '#/' });
+  const [{ tour: t }, r] = await Promise.all([api('GET', '/tours/' + encodeURIComponent(code)), rules().catch(() => ({}))]);
+  const q = new URLSearchParams(location.hash.split('?')[1] || ''); const moveRef = q.get('move');
+  view(`${scene(t.tour_type, 180)}
+  <section class="pad stack">
+    <span class="kind">${kind(t)} · ${esc(t.destination)}</span>
+    <h1>${esc(t.name)}</h1>
+    ${t.review_count ? `<a class="inline-link" href="#rv">${stars(t.rating)} ${t.rating} · read ${t.review_count} review${t.review_count === 1 ? '' : 's'}</a>` : ''}
     <div class="facts"><div class="fact"><span>Length</span><b>${t.duration_days} days</b></div><div class="fact"><span>Group</span><b>Up to ${t.max_capacity}</b></div><div class="fact"><span>Starts</span><b>${esc(t.pickup_note)}</b></div></div>
-    <div class="row spread"><span class="price">${egp(t.price_per_person)} <span class="small muted">per person</span></span></div>
   </section>
-  <section class="card" aria-labelledby="d"><h2 id="d">Pick a date</h2>
+  <section class="pad stack" aria-labelledby="d"><h2 id="d">Pick a date</h2>
     ${t.departures.length ? `<div class="dates" role="radiogroup" aria-labelledby="d">${t.departures.map((d) => `
       <button type="button" class="date" role="radio" aria-checked="false" data-trip="${d.trip_id}" ${d.seats_left ? '' : 'disabled'}
         aria-label="${day(d.start_date)}, ${d.seats_left ? d.seats_left + ' seats left' : 'full'}"><span>${day(d.start_date).split(' ')[0]}</span><b>${day(d.start_date).split(' ').slice(1).join(' ')}</b><span>${d.seats_left ? d.seats_left + ' seats left' : 'Full'}</span></button>`).join('')}</div>`
-      : '<p class="muted">No dates are open yet. Check back soon.</p>'}
-    <div class="row"><button class="btn" type="button" id="book" disabled aria-describedby="bk-h">Book this date</button><span class="small muted" id="bk-h">Pick a date first</span></div>
+      : '<p class="card soft">New tour: dates are coming soon. <a href="#/help?topic=Question about a trip">Ask us to hear first when they open.</a></p>'}
   </section>
-  <section class="card" aria-labelledby="i"><h2 id="i">Itinerary</h2>
+  <section class="pad"><div class="card soft row nowrap"><span class="tick">${I.check}</span><span><b>${r.full_refund_days ? `Free cancellation until ${r.full_refund_days} days before` : 'Cancellation terms'}</b><br><span class="small muted">${r.full_refund_days ? `After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that. You see this again before you pay.` : policyLine(r)}</span></span></div></section>
+  <section class="pad stack" aria-labelledby="i"><h2 id="i">Itinerary</h2>
     <ol class="steps">${t.itinerary.map((s) => `<li><span class="muted">${esc(s.day_label)}</span><div><b>${esc(s.title)}</b><span class="muted">${esc(s.detail || '')}</span></div></li>`).join('')}</ol></section>
-  ${t.included.length || t.not_included.length ? `<div class="two">
-    <section class="card" aria-labelledby="inc"><h2 id="inc">Included</h2><ul class="ticks">${t.included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>
-    <section class="card" aria-labelledby="exc"><h2 id="exc">Not included</h2><ul class="ticks">${t.not_included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section></div>` : ''}
-  ${t.good_to_know ? `<section class="card" aria-labelledby="k"><h2 id="k">Good to know</h2><p>${esc(t.good_to_know)}</p></section>` : ''}
-  <section class="card" aria-labelledby="rv"><div class="row spread"><h2 id="rv">Reviews</h2>${t.review_count ? `<span class="small">${stars(t.rating)} ${t.rating} from ${t.review_count}</span>` : ''}</div>
+  ${t.included.length ? `<section class="pad stack" aria-labelledby="inc"><h2 id="inc">What's included</h2><ul class="ticks">${t.included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
+  ${t.not_included.length ? `<section class="pad stack" aria-labelledby="exc"><h2 id="exc">Not included</h2><ul class="ticks">${t.not_included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
+  <section class="pad stack" aria-labelledby="st"><h2 id="st">Where it starts</h2><p class="row nowrap"><span class="tick">${I.pin}</span><span>${esc(t.pickup_note)}</span></p></section>
+  ${t.good_to_know ? `<section class="pad stack" aria-labelledby="k"><h2 id="k">Good to know</h2><p>${esc(t.good_to_know)}</p></section>` : ''}
+  <section class="pad stack" aria-labelledby="rv"><h2 id="rv">Reviews</h2>
     ${t.reviews.length ? `<ul class="msgs">${t.reviews.map((v) => `<li><div class="row spread"><b>${esc(v.author_name)} ${stars(v.rating)}</b><span class="small muted">${day(v.posted_at.slice(0, 10))}</span></div><p>${esc(v.review_text)}</p>
       ${v.reply_text ? `<div class="note ok"><b>Reply from AUC Tours</b><br>${esc(v.reply_text)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No reviews yet. Guests can write one after their trip.</p>'}</section>
-  ${t.tour_type === 'Health' ? `<section class="card" aria-labelledby="hq"><h2 id="hq">Questions about your health?</h2><p class="muted">Ask our health team before you book. Only trained health staff read it.</p><div class="row"><a class="btn ghost" href="#/health">Ask a health question</a></div></section>` : ''}`, t.short_name);
+  <section class="pad stack">
+    <a class="inline-link" href="#/help?topic=Question about a trip">${I.help} Ask a question about this tour</a>
+    ${t.tour_type === 'Health' ? `<a class="inline-link" href="#/health">${I.lock} Ask our health team first, privately</a>` : ''}
+  </section>
+  <div class="actbar"><div><b class="pr">${egp(t.price_per_person)}</b><br><span class="small muted">per person · <span id="bk-h">pick a date</span></span></div>
+    <button class="btn" type="button" id="book" disabled>${moveRef ? 'Move my booking here' : 'Book now'}</button></div>`, t.short_name, { title: t.short_name, back: moveRef ? '#/trip/' + moveRef : '#/' });
   app.querySelectorAll('.date').forEach((b) => b.addEventListener('click', () => {
     app.querySelectorAll('.date').forEach((x) => x.setAttribute('aria-checked', 'false'));
     b.setAttribute('aria-checked', 'true');
-    const a = $('#book'); a.disabled = false; a.dataset.go = `#/book/${code}/${b.dataset.trip}`;
-    $('#bk-h').textContent = b.getAttribute('aria-label');
+    const a = $('#book'); a.disabled = false; a.dataset.go = moveRef ? `#/trip/${moveRef}?move=${b.dataset.trip}` : `#/book/${code}/${b.dataset.trip}`;
+    $('#bk-h').textContent = b.getAttribute('aria-label').split(',')[0];
   }));
   $('#book').addEventListener('click', (e) => { if (e.currentTarget.dataset.go) location.hash = e.currentTarget.dataset.go; });
 }
 
-// ---------- Checkout ----------
+// ---------- Booking details (checkout) ----------
+const stepsBar = (n) => `<ol class="bsteps" aria-label="Booking steps">${['Date', 'Your details', 'Payment'].map((s, i) => `<li class="${i < n ? 'done' : i === n ? 'now' : ''}" ${i === n ? 'aria-current="step"' : ''}><span>${i < n ? I.check : i + 1}</span>${s}</li>`).join('')}</ol>`;
+const tripLine = (name, date, n, pick) => `<div class="card soft row nowrap"><span class="tick">${I.cal}</span><span><b>${esc(name)}</b><br><span class="small muted">${day(date)} · ${n} traveller${n === 1 ? '' : 's'} · ${esc(pick)}</span></span></div>`;
 async function checkout(code, tripId) {
-  view('<p class="loading">Loading</p>', 'Your details');
-  const { tour: t } = await api('GET', '/tours/' + encodeURIComponent(code));
+  view('<p class="loading pad">Loading</p>', 'Book your tour', { title: 'Book your tour', back: '#/tour/' + code, tabs: false });
+  const [{ tour: t }, r] = await Promise.all([api('GET', '/tours/' + encodeURIComponent(code)), rules().catch(() => ({}))]);
   const dep = t.departures.find((d) => d.trip_id === tripId);
-  if (!dep) return view(`<div class="card">${notice('That date is no longer open. Pick another date.')}<a class="btn ghost" href="#/tour/${esc(code)}">Back to the tour</a></div>`);
-  const max = Math.min(dep.seats_left, 8);
-  const names = (n) => Array.from({ length: n }, (_, i) => field({ id: 'tn' + i, label: i ? `Traveller ${i + 1}, full name` : 'Your full name (lead traveller)', attrs: 'autocomplete="' + (i ? 'off' : 'name') + '"' })).join('');
-  view(`<a class="back" href="#/tour/${esc(code)}">‹ Back to the tour</a>
-  <h1>Your details</h1>
-  <div class="two start">
-  <form class="card" id="f" novalidate>
-    <fieldset><legend>Who is travelling</legend>
-      <div class="field"><label for="n">Number of travellers</label><select id="n">${Array.from({ length: max }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select><span class="hint">${dep.seats_left} seats left on this date</span></div>
-      <div id="names" class="stack">${names(1)}</div></fieldset>
-    <fieldset><legend>How we reach you</legend>
-      ${field({ id: 'em', label: 'Email', type: 'email', hint: 'You need it to find your booking. We also use it to contact you about your trip.', attrs: 'autocomplete="email" required' })}
-      <p class="small muted">How we use your details: <a href="#/privacy">privacy notice</a>.</p>
-      ${field({ id: 'ph', label: 'Phone (optional)', type: 'tel', attrs: 'autocomplete="tel"' })}</fieldset>
-    <fieldset><legend>Pick-up</legend>
-      ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add or change it later in My trip' })}</fieldset>
+  if (!dep) return view(`<div class="pad">${notice('That date is no longer open. Pick another date.')}<a class="btn ghost" href="#/tour/${esc(code)}">Back to the tour</a></div>`, 'Book your tour', { title: 'Book your tour', back: '#/tour/' + code, tabs: false });
+  const max = Math.min(dep.seats_left, 8); let n = 1; const m = me();
+  const others = () => Array.from({ length: n - 1 }, (_, i) => field({ id: 'tn' + (i + 1), label: `Traveller ${i + 2}, full name`, attrs: 'autocomplete="off"' })).join('');
+  view(`${stepsBar(1)}
+  <div class="pad stack">
+  ${tripLine(t.short_name, dep.start_date, n, t.pickup_note)}
+  <p class="row nowrap small"><span class="tick">${I.clock}</span><span>Your seats are held for ${r.hold_minutes || 15} minutes once you continue to payment.</span></p>
+  <form id="f" novalidate class="stack">
+    <div class="card"><div class="row spread nowrap"><span><b>Travellers</b><br><span class="small muted">Adults, 12 and over · ${dep.seats_left} seats left</span></span>
+      <span class="stepper"><button type="button" id="minus" aria-label="One traveller fewer">−</button><b id="ncount" aria-live="polite">1</b><button type="button" id="plus" aria-label="One traveller more">+</button></span></div></div>
+    <fieldset><legend>Lead traveller</legend>
+      ${m ? `<p class="small muted">Signed in as ${esc(m.email)}.</p>` : '<p class="small muted">No account needed. Already booked with us? <a href="#/signin?to=' + encodeURIComponent(location.hash) + '">Sign in to fill this in</a>.</p>'}
+      ${field({ id: 'tn0', label: 'Full name', value: m ? m.full_name : '', attrs: 'autocomplete="name"' })}
+      ${field({ id: 'em', label: 'Email', type: 'email', value: m ? m.email : '', hint: m ? '' : 'Your confirmation and booking reference appear in My trips under this email.', attrs: 'autocomplete="email"' + (m ? ' readonly' : '') })}
+      ${field({ id: 'ph', label: 'WhatsApp number', type: 'tel', value: m ? m.phone || '' : '', hint: 'For trip updates and to reach your guide', attrs: 'autocomplete="tel"' })}
+      ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add or change it later in My trips' })}
+      <p class="small muted">How we use your details: <a href="#/privacy">privacy notice</a>.</p></fieldset>
+    <fieldset id="others" ${n > 1 ? '' : 'hidden'}><legend>Other travellers</legend><div id="names" class="stack">${others()}</div></fieldset>
+    <section class="card" aria-labelledby="s"><h2 id="s">Price</h2><div class="summary">
+      <div><span><span id="nx">1</span> × ${egp(t.price_per_person)} per person</span><span id="sub">${egp(t.price_per_person)}</span></div>
+      <div><span class="muted">Taxes and fees</span><span>Included</span></div>
+      <div class="total"><span>Total</span><span id="tot">${egp(t.price_per_person)}</span></div></div></section>
+    <div class="card soft row nowrap"><span class="tick">${I.check}</span><span class="small"><b>${policyLine(r)}</b> If we cancel or move your trip, you choose a new date or a full refund. <a href="#/terms">Full policy</a></span></div>
     <div id="msg"></div>
-    <button class="btn" type="submit">Hold my seats and pay</button>
-    <p class="small muted">Seats are held for you while you pay.</p>
-  </form>
-  <aside class="card" aria-labelledby="s"><h2 id="s">Your trip</h2><div class="summary">
-    <div><span>${esc(t.short_name)}</span></div><div><span class="muted">Date</span><b>${day(dep.start_date)}</b></div>
-    <div><span class="muted">Price per person</span><span>${egp(t.price_per_person)}</span></div>
-    <div class="total"><span>Total</span><span id="tot">${egp(t.price_per_person)}</span></div></div></aside></div>`, 'Your details');
-  $('#n').addEventListener('change', (e) => { const n = +e.target.value; const keep = [...app.querySelectorAll('#names input')].map((i) => i.value); $('#names').innerHTML = names(n); keep.slice(0, n).forEach((v, i) => { $('#tn' + i).value = v; }); $('#tot').textContent = egp(n * t.price_per_person); });
+    <div class="actbar"><button class="btn wide" type="submit">Continue to payment</button></div>
+  </form></div>`, 'Book your tour', { title: 'Book your tour', back: '#/tour/' + code, tabs: false });
+  const setN = (v) => { n = Math.min(max, Math.max(1, v)); $('#ncount').textContent = n; $('#nx').textContent = n; $('#sub').textContent = egp(n * t.price_per_person); $('#tot').textContent = egp(n * t.price_per_person);
+    const keep = [...app.querySelectorAll('#names input')].map((i) => i.value); $('#names').innerHTML = others(); keep.forEach((v, i) => { const el = $('#tn' + (i + 1)); if (el) el.value = v; }); $('#others').hidden = n === 1; $('#minus').disabled = n === 1; $('#plus').disabled = n === max; };
+  $('#minus').addEventListener('click', () => setN(n - 1)); $('#plus').addEventListener('click', () => setN(n + 1)); setN(1);
   $('#f').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const n = +$('#n').value; let ok = true;
-    const travellers = Array.from({ length: n }, (_, i) => { const v = $('#tn' + i).value.trim(); setErr('tn' + i, v ? '' : 'Enter this traveller\'s full name'); if (!v) ok = false; return v; });
+    e.preventDefault(); let ok = true;
+    const travellers = Array.from({ length: n }, (_, i) => { const v = $('#tn' + i).value.trim(); setErr('tn' + i, v ? '' : (i ? 'Enter this traveller\'s full name' : 'Enter your full name')); if (!v) ok = false; return v; });
     const email = $('#em').value.trim(); setErr('em', validEmail(email) ? '' : 'Enter an email address like name@example.com'); if (!validEmail(email)) ok = false;
+    const phone = $('#ph').value.trim(); setErr('ph', /^\+?[\d\s()-]{7,}$/.test(phone) ? '' : 'Enter a phone number with the country code, like +44 7700 900123'); if (!/^\+?[\d\s()-]{7,}$/.test(phone)) ok = false;
     if (!ok) { app.querySelector('[aria-invalid="true"]').focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Holding your seats';
     try {
-      const b = await api('POST', '/bookings', { email, trip_id: tripId, travellers, phone: $('#ph').value.trim() || null, pickup: $('#pk').value.trim() || null });
+      const b = await api('POST', '/bookings', { email, trip_id: tripId, travellers, phone, pickup: $('#pk').value.trim() || null });
       saved.set({ ref: b.reference, email }); location.hash = '#/pay/' + b.reference;
-    } catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Hold my seats and pay'; }
+    } catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Continue to payment'; }
   });
 }
 
-// ---------- Pay ----------
+// ---------- Payment ----------
 const luhn = (n) => [...n].reverse().reduce((t, c, i) => { let d = +c; if (i % 2) { d *= 2; if (d > 9) d -= 9; } return t + d; }, 0) % 10 === 0;
 const expOk = (v) => { const m = /^(\d{2})\s*\/\s*(\d{2})$/.exec(v); if (!m || +m[1] < 1 || +m[1] > 12) return false; const now = new Date(); return 2000 + +m[2] > now.getFullYear() || (2000 + +m[2] === now.getFullYear() && +m[1] >= now.getMonth() + 1); };
 async function pay(ref) {
-  const s = saved.get();
-  if (!s || s.ref !== ref) return view(`<div class="card">${notice('This payment page has expired. Find your booking in My trip.')}<a class="btn ghost" href="#/trip">Go to My trip</a></div>`);
-  view('<p class="loading">Loading payment</p>', 'Payment');
-  const { booking: b } = await api('GET', `/bookings/${ref}?email=${encodeURIComponent(s.email)}`);
-  if (b.status === 'Confirmed') { location.hash = '#/done/' + ref; return; }
-  if (b.status !== 'Held') return view(`<div class="card">${notice('Your seat hold ran out, so the seats were released. Please book again.')}<a class="btn ghost" href="#/tour/${esc(b.tour_code)}">Back to the tour</a></div>`);
-  view(`<h1>Payment</h1>
-  <div class="two start">
-  <form class="card" id="f" novalidate>
-    <p class="note" role="timer" aria-live="off">Seats held for <b id="left">..:..</b>. After that they go back on sale.</p>
-    <fieldset>
-      <legend>Card details</legend>
-      ${field({ id: 'nm', label: 'Name on card', attrs: 'autocomplete="cc-name"' })}
+  const s = saved.get(); const email = (s && s.ref === ref) ? s.email : myEmail();
+  if (!email) return view(`<div class="pad">${notice('This payment page has expired. Find your booking in My trips.')}<a class="btn ghost" href="#/trip">Go to My trips</a></div>`, 'Payment', { title: 'Book your tour', back: '#/trip', tabs: false });
+  view('<p class="loading pad">Loading payment</p>', 'Payment', { title: 'Book your tour', back: '#/trip', tabs: false });
+  const [{ booking: b }, r] = await Promise.all([api('GET', `/bookings/${ref}?email=${encodeURIComponent(email)}`), rules().catch(() => ({}))]);
+  if (b.status === 'Confirmed') { location.hash = '#/trip/' + ref + '?paid=1'; return; }
+  if (b.status !== 'Held') return view(`<div class="pad">${notice('Your seat hold ran out, so the seats were released. Please book again.')}<a class="btn ghost" href="#/tour/${esc(b.tour_code)}">Back to the tour</a></div>`, 'Payment', { title: 'Book your tour', back: '#/tour/' + b.tour_code, tabs: false });
+  const declined = b.payment_status === 'Declined';
+  view(`${stepsBar(2)}
+  <div class="pad stack">
+  ${tripLine(b.tour_name, b.start_date, b.num_travellers, b.pickup_location || 'pick-up to confirm')}
+  ${declined ? `<div class="note bad" role="alert"><b>Your bank declined this card.</b> Nothing was charged and your seats are still held for <span id="left">..:..</span>. Try another card, or call your bank.</div>`
+    : `<p class="row nowrap small" role="timer"><span class="tick">${I.clock}</span><span>Your seats are held for <b id="left">..:..</b> while you pay.</span></p>`}
+  <form id="f" novalidate class="stack">
+    <fieldset><legend>Pay by card</legend>
       ${field({ id: 'cn', label: 'Card number', attrs: 'inputmode="numeric" autocomplete="cc-number" maxlength="19"' })}
       <div class="pair">
-      ${field({ id: 'ex', label: 'Expiry date', hint: 'MM/YY', attrs: 'inputmode="numeric" autocomplete="cc-exp" maxlength="5"' })}
-      ${field({ id: 'cv', label: 'Security code', hint: '3 or 4 digits on the back', attrs: 'inputmode="numeric" autocomplete="cc-csc" maxlength="4"' })}</div></fieldset>
-    <div id="msg">${b.payment_status === 'Declined' ? notice('Your last card was declined. Your seats are still held. Try another card.') : ''}</div>
-    <button class="btn" type="submit">Pay ${egp(b.total_amount)}</button>
-    <p class="small muted">By paying you accept our <a href="#/terms">booking terms</a>, including the cancellation terms shown on this page's date.</p>
-  </form>
-  <aside class="card"><h2>Booking ${esc(b.reference)}</h2><div class="summary"><div><span>${esc(b.tour_name)}</span></div><div><span class="muted">Date</span><b>${day(b.start_date)}</b></div><div><span class="muted">Travellers</span><span>${b.num_travellers}</span></div><div class="total"><span>Total</span><span>${egp(b.total_amount)}</span></div></div></aside></div>`, 'Payment');
+      ${field({ id: 'ex', label: 'Expiry', hint: 'MM/YY', attrs: 'inputmode="numeric" autocomplete="cc-exp" maxlength="5"' })}
+      ${field({ id: 'cv', label: 'Security code', hint: '3 or 4 digits', attrs: 'inputmode="numeric" autocomplete="cc-csc" maxlength="4"' })}</div>
+      ${field({ id: 'nm', label: 'Name on card', attrs: 'autocomplete="cc-name"' })}
+      <p class="small muted row nowrap"><span class="tick">${I.lock}</span><span>Paid securely. AUC Tours never sees your full card number.</span></p></fieldset>
+    <fieldset><label class="check"><input type="checkbox" id="agree"> <span>I have read the <a href="#/terms">cancellation and refund terms</a>: ${policyLine(r)} If we cancel or move your trip, you choose a new date or a full refund.</span></label><span class="err" id="agree-e" hidden></span></fieldset>
+    <div id="msg"></div>
+    <div class="actbar"><div><span class="small muted">Total for ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span><br><b class="pr">${egp(b.total_amount)}</b></div><button class="btn" type="submit">${I.lock} Pay ${egp(b.total_amount)}</button></div>
+  </form></div>`, 'Payment', { title: 'Book your tour', back: '#/tour/' + b.tour_code, tabs: false });
+  if (declined) setErr('cn', 'Declined by your bank. Check the number or use another card.');
   const end = new Date(b.hold_expires_at).getTime();
-  const tick = () => { const ms = end - Date.now(); if (ms <= 0) { clearInterval(timer); route(); return; } const m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60; const el = $('#left'); if (el) el.textContent = m + ':' + String(sec).padStart(2, '0'); };
+  const tick = () => { const ms = end - Date.now(); if (ms <= 0) { clearInterval(timer); route(); return; } const mm = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60; const el = $('#left'); if (el) el.textContent = mm + ':' + String(sec).padStart(2, '0'); };
   tick(); timer = setInterval(tick, 1000);
   $('#cn').addEventListener('input', (e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 16); e.target.value = d.replace(/(\d{4})(?=\d)/g, '$1 '); });
   $('#ex').addEventListener('input', (e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; });
@@ -150,55 +273,76 @@ async function pay(ref) {
     e.preventDefault();
     const card = $('#cn').value.replace(/\s/g, ''), name = $('#nm').value.trim(), exp = $('#ex').value.trim(), cvc = $('#cv').value.trim();
     const errs = {
-      nm: name ? '' : 'Enter the name shown on the card',
       cn: /^\d{16}$/.test(card) && luhn(card) ? '' : 'Enter the 16-digit card number shown on your card',
       ex: expOk(exp) ? '' : 'Enter a future expiry date as MM/YY',
       cv: /^\d{3,4}$/.test(cvc) ? '' : 'Enter the 3 or 4-digit security code',
+      nm: name ? '' : 'Enter the name shown on the card',
+      agree: $('#agree').checked ? '' : 'Tick the box to accept the cancellation and refund terms',
     };
     Object.entries(errs).forEach(([k, m]) => setErr(k, m));
     const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Paying';
-    try { await api('POST', `/bookings/${ref}/pay`, { email: s.email, card_number: card }); clearInterval(timer); location.hash = '#/done/' + ref; }
-    catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Pay ' + egp(b.total_amount); }
+    try { await api('POST', `/bookings/${ref}/pay`, { email, card_number: card }); clearInterval(timer); location.hash = '#/trip/' + ref + '?paid=1'; }
+    catch (err) { if (err.status === 402) { $('#msg').innerHTML = `<div class="note bad" role="alert"><b>Your bank declined this card.</b> Nothing was charged and your seats are still held. Try another card, or call your bank.</div>`; setErr('cn', 'Declined by your bank. Check the number or use another card.'); $('#cn').value = ''; $('#cn').focus(); } else $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.innerHTML = I.lock + ' Pay ' + egp(b.total_amount); }
   });
 }
 
-// ---------- Confirmation ----------
-async function done(ref) {
-  const s = saved.get(); if (!s || s.ref !== ref) { location.hash = '#/trip'; return; }
-  view('<p class="loading">Loading your booking</p>', 'Booked');
-  const { booking: b } = await api('GET', `/bookings/${ref}?email=${encodeURIComponent(s.email)}`);
-  view(`<section class="card" aria-labelledby="h">${notice('Payment accepted. Your booking is confirmed.', 'ok')}
-    <h1 id="h">You're going to ${esc(b.tour_name.split(',')[0])}</h1>
-    <div class="facts"><div class="fact"><span>Reference</span><b>${esc(b.reference)}</b></div><div class="fact"><span>Date</span><b>${longDay(b.start_date)}</b></div><div class="fact"><span>Paid</span><b>${egp(b.total_amount)}</b></div></div>
-    <h2>What happens next</h2><ul class="ticks"><li>Keep your reference ${esc(b.reference)}. You need it with your email to find this booking.</li><li>Your guide's name and pick-up details arrive in My trip the day before.</li><li>You can cancel in My trip. The refund depends on how close to the trip you cancel.</li></ul>
-    <div class="row"><a class="btn" href="#/trip">Open My trip</a><a class="btn ghost" href="#/">Explore more tours</a></div></section>`, 'Booked');
-}
-
-// ---------- My trip ----------
-let RULES = null;
-const rules = async () => RULES || (RULES = Object.fromEntries((await api('GET', '/settings')).settings.map((x) => [x.name, x.value])));
-async function trip() {
-  try { await rules(); } catch { /* the hint falls back to a general line */ }
+// ---------- My trips ----------
+const chipFor = (b) => b.status === 'Held' ? ['Waiting for payment', ''] : b.status === 'Confirmed' && b.trip_status === 'Cancelled' ? ['Trip cancelled', 'red'] : b.status === 'Confirmed' && b.trip_status === 'Running' ? ['On the trip', 'green'] : b.status === 'Confirmed' && b.trip_status === 'Completed' ? ['Finished', 'grey'] : b.status === 'Confirmed' ? ['Booked', 'green'] : [b.status, 'grey'];
+const signInCard = (what) => `<section class="card soft stack"><h2>Sign in to see your ${what}</h2><p class="small muted">Booked as a guest? Sign in or create an account with the same email and your trips appear.</p><div class="row"><a class="btn" href="#/signin?to=${encodeURIComponent(location.hash || '#/trip')}">Sign in</a><a class="btn ghost" href="#/create?to=${encodeURIComponent(location.hash || '#/trip')}">Create account</a></div></section>`;
+async function trips() {
+  const m = me();
+  if (m) {
+    view('<h1 class="h-page">My trips</h1><p class="loading pad">Loading your trips</p>', 'My trips');
+    let bookings;
+    try { ({ bookings } = await api('GET', '/account/bookings')); }
+    catch (err) { if (err.status === 401) { auth.set(null); return trips(); } throw err; }
+    const card = (b) => { const [label, cls] = chipFor(b); return `<li><a class="trip-card" href="#/trip/${esc(b.reference)}">
+      <span class="row spread nowrap"><b>${esc(b.tour_name)}</b><span class="chip ${cls}">${label}</span></span>
+      <span class="small muted">${day(b.start_date)}${b.end_date !== b.start_date ? ' to ' + day(b.end_date) : ''} · ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span>
+      <span class="small muted">Booking ${esc(b.reference)}</span>${I.chev}</a></li>`; };
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const up = bookings.filter((b) => b.end_date >= today && !['Cancelled', 'Moved'].includes(b.status)), past = bookings.filter((b) => !up.includes(b));
+    view(`<h1 class="h-page">My trips</h1><div class="pad stack">
+      ${bookings.length ? '' : `<section class="card soft stack"><h2>No trips yet</h2><p class="small muted">When you book a tour it appears here, with your itinerary, pick-up and messages.</p><a class="btn" href="#/">Explore tours</a></section>`}
+      ${up.length ? `<h2>Coming up</h2><ul class="tlist">${up.map(card).join('')}</ul>` : ''}
+      ${past.length ? `<h2>Past and cancelled</h2><ul class="tlist">${past.map(card).join('')}</ul>` : ''}</div>`, 'My trips');
+    return;
+  }
   const s = saved.get() || {};
-  view(`<h1>My trip</h1>
-  <form class="card" id="f" novalidate><fieldset><legend>Find your booking</legend><div class="two">
-    ${field({ id: 'rf', label: 'Booking reference', value: s.ref || '', hint: 'It starts with AT- and is on your confirmation page', attrs: 'autocapitalize="characters"' })}
-    ${field({ id: 'em', label: 'Email used to book', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}</div></fieldset>
-    <div id="msg"></div><div class="row"><button class="btn" type="submit">Find booking</button></div></form>
-  <div id="res" class="stack"></div>`, 'My trip');
-  const find = async () => {
+  view(`<h1 class="h-page">My trips</h1><div class="pad stack">
+    ${signInCard('trips')}
+    <form class="card" id="f" novalidate><h2>Find a booking</h2><p class="small muted">Booked without an account? Use the reference from your confirmation and the email you booked with.</p>
+      ${field({ id: 'rf', label: 'Booking reference', value: s.ref || '', hint: 'It starts with AT-', attrs: 'autocapitalize="characters"' })}
+      ${field({ id: 'em', label: 'Email used to book', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+      <div id="msg"></div><button class="btn ghost" type="submit">Find booking</button></form></div>`, 'My trips');
+  $('#f').addEventListener('submit', async (e) => {
+    e.preventDefault();
     const ref = $('#rf').value.trim().toUpperCase(), email = $('#em').value.trim();
     setErr('rf', ref ? '' : 'Enter your booking reference'); setErr('em', validEmail(email) ? '' : 'Enter the email you booked with');
     if (!ref || !validEmail(email)) { app.querySelector('[aria-invalid="true"]').focus(); return; }
-    $('#msg').innerHTML = ''; $('#res').innerHTML = '<p class="loading">Finding your booking</p>';
-    const btn = $('#f button[type=submit]'); btn.disabled = true; btn.textContent = 'Finding';
-    try { const { booking: b } = await api('GET', `/bookings/${encodeURIComponent(ref)}?email=${encodeURIComponent(email)}`); saved.set({ ref, email }); show(b, email); }
-    catch (err) { $('#res').innerHTML = ''; $('#msg').innerHTML = notice(err.status === 404 ? 'We could not find a booking with that reference and email. Check both and try again.' : err.message); }
-    btn.disabled = false; btn.textContent = 'Find booking';
-  };
-  $('#f').addEventListener('submit', (e) => { e.preventDefault(); find(); });
-  if (s.ref && s.email) find();
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Finding';
+    try { await api('GET', `/bookings/${encodeURIComponent(ref)}?email=${encodeURIComponent(email)}`); saved.set({ ref, email }); location.hash = '#/trip/' + ref; }
+    catch (err) { $('#msg').innerHTML = notice(err.status === 404 ? 'We could not find a booking with that reference and email. Check both and try again.' : err.message); btn.disabled = false; btn.textContent = 'Find booking'; }
+  });
+}
+
+// ---------- One trip ----------
+async function tripPage(ref) {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const s = saved.get() || {}; const email = me() ? me().email : (s.ref === ref ? s.email : '');
+  if (!email) { location.hash = '#/trip'; return; }
+  try { await rules(); } catch { /* the hint falls back to a general line */ }
+  view('<p class="loading pad">Loading your trip</p>', 'My trip', { title: 'My trip', back: '#/trip' });
+  let b;
+  try { ({ booking: b } = await api('GET', `/bookings/${encodeURIComponent(ref)}?email=${encodeURIComponent(email)}`)); }
+  catch (err) { if (err.status === 404) { return view(`<div class="pad">${notice('We could not find this booking under your email.')}<a class="btn ghost" href="#/trip">Back to My trips</a></div>`, 'My trip', { title: 'My trip', back: '#/trip' }); } throw err; }
+  if (q.get('move') && b.trip_cancelled && b.trip_cancelled.choice_open) {
+    try { const r = await api('POST', `/bookings/${b.reference}/move`, { email, trip_id: q.get('move') }); if (!me()) saved.set({ ref: r.booking.reference, email }); location.hash = '#/trip/' + r.booking.reference + '?moved=1'; return; }
+    catch (err) { view(`<div class="pad">${notice(err.message)}<a class="btn ghost" href="#/trip/${esc(ref)}">Back to the trip</a></div>`, 'My trip', { title: 'My trip', back: '#/trip/' + ref }); return; }
+  }
+  view(`<div class="pad stack" id="res"></div>`, b.tour_name, { title: 'My trip', back: '#/trip' });
+  show(b, email, { paid: q.get('paid') === '1', moved: q.get('moved') === '1' });
 }
 const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
 const started = (b) => b.start_date <= new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
@@ -252,38 +396,49 @@ function pickScore(form) {
   form.querySelectorAll('.score').forEach((b) => b.addEventListener('click', () => { form.querySelectorAll('.score').forEach((x) => x.setAttribute('aria-checked', 'false')); b.setAttribute('aria-checked', 'true'); v = +b.dataset.n; }));
   return () => v;
 }
-function show(b, email) {
-  const chip = { Confirmed: b.trip_cancelled ? 'red' : 'green', Held: '', Cancelled: 'grey', Moved: 'grey' }[b.status];
-  $('#res').innerHTML = `<section class="card" aria-labelledby="bh">
-    <div class="row spread"><h2 id="bh">${esc(b.tour_name)}</h2><span class="chip ${chip}">${esc(b.status === 'Held' ? 'Waiting for payment' : b.status === 'Confirmed' && b.trip_cancelled ? 'Trip cancelled' : b.status)}</span></div>
-    <div class="facts"><div class="fact"><span>Reference</span><b>${esc(b.reference)}</b></div><div class="fact"><span>Dates</span><b>${day(b.start_date)} to ${day(b.end_date)}</b></div><div class="fact"><span>Paid</span><b>${egp(b.total_amount)}</b></div></div>
-    <h3>Travellers</h3><ul class="ticks">${b.travellers.map((t) => `<li>${esc(t.full_name)}${t.is_lead ? ' <span class="muted">(lead)</span>' : ''}</li>`).join('')}</ul>
-    ${b.status === 'Cancelled' ? notice(`Cancelled. Refund: ${egp(b.refund_amount)}.`, b.refund_amount > 0 ? 'ok' : '') : ''}
+function show(b, email, flags = {}) {
+  const [label, cls] = chipFor({ ...b, trip_status: b.trip_cancelled ? 'Cancelled' : b.progress ? (b.progress.finished ? 'Completed' : 'Running') : b.status === 'Confirmed' && started(b) ? 'Running' : null });
+  const m = me();
+  $('#res').innerHTML = `
+  ${flags.paid ? `<div class="note ok row nowrap" role="status"><span class="tick">${I.check}</span><span><b>Payment received. You're booked.</b><br><span class="small">Your reference is ${esc(b.reference)}. Your confirmation is in Messages${m ? '' : ' and under this email in My trips'}.</span></span></div>` : ''}
+  ${flags.moved ? notice(`Your booking moved to ${longDay(b.start_date)}. Your new reference is ${b.reference}.`, 'ok') : ''}
+  ${b.status === 'Confirmed' && b.progress && !b.progress.finished ? `<div class="note" role="status"><b>Your trip is on.</b> ${b.guide ? `${esc(b.guide)} messages you here if anything changes.` : 'Your guide messages you here if anything changes.'}</div>` : ''}
+  ${b.can_score ? `<a class="note row nowrap spread" href="#score"><span><b>Your trip has finished. How was it?</b><br><span class="small">Score it in 30 seconds. It goes straight to our manager.</span></span>${I.chev}</a>` : ''}
+  <section class="stack" aria-labelledby="bh">
+    <span class="chip ${cls}">${label}</span>
+    <h2 id="bh" class="big">${esc(b.tour_name)}</h2>
+    <p class="row nowrap"><span class="tick">${I.cal}</span><span>${longDay(b.start_date)}${b.end_date !== b.start_date ? ' to ' + longDay(b.end_date) : ''}</span></p>
+    <p class="row nowrap"><span class="tick">${I.people}</span><span>${b.travellers.map((t) => esc(t.full_name)).join(', ')} · ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span></p>
+    <p class="row nowrap"><span class="tick">${I.pin}</span><span>${b.pickup_location ? esc(b.pickup_location) : 'Pick-up place not given yet'}</span></p>
+    <p class="small muted">Booking ${esc(b.reference)} · ${b.status === 'Cancelled' ? `cancelled, refund ${egp(b.refund_amount)}` : `paid ${egp(b.total_amount)}`}</p>
     ${b.status === 'Held' ? `<a class="btn" href="#/pay/${esc(b.reference)}">Finish payment</a>` : ''}
   </section>
   ${pickupCard(b)}
+  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span></section>` : ''}
   ${progressCard(b)}
-  ${b.messages.length ? `<section class="card" aria-labelledby="mh"><h2 id="mh">Messages</h2>
-    <ul class="msgs">${b.messages.map((m) => `<li><div class="row spread"><b>${esc(m.subject)}</b><span class="small muted">${when(m.created_at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul></section>` : ''}
+  ${b.messages.length ? `<section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Messages</h2><a class="inline-link" href="#/messages">All messages ${I.chev}</a></div>
+    <ul class="msgs">${b.messages.slice(0, 2).map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>` : ''}
   ${cancelledTripCard(b)}
+  <section class="card" aria-labelledby="hh"><h2 id="hh">Need help?</h2><p class="small muted">${b.progress && !b.progress.finished && b.guide ? `During your trip, ${esc(b.guide.split(' ')[0])} answers first. If it cannot be fixed, our office takes over.` : 'We reply in the app within minutes during the day, and you can follow every request.'}</p>
+    <ul class="menu">${[['My pick-up is late', 'Problem during my trip'], ['Change my booking', 'Change my booking'], ['Something else', 'Something else']].map(([l, t]) => `<li><a href="#/help?topic=${encodeURIComponent(t)}&ref=${esc(b.reference)}">${esc(l)}${I.chev}</a></li>`).join('')}
+    ${b.tour_type === 'Health' ? `<li><a href="#/health">Ask a health question${I.chev}</a></li>` : ''}</ul></section>
+  <div id="score"></div>
   ${feedbackCard(b)}
-  <section class="card" aria-labelledby="hh"><h2 id="hh">Need help with this booking?</h2><p>Message us about dates, pick-up or anything on the trip. We reply within minutes during the day and you can follow the answer here.</p>
-    <div class="row"><a class="btn ghost" href="#/help?ref=${esc(b.reference)}">Message us</a>${b.tour_type === 'Health' ? '<a class="btn ghost" href="#/health">Ask a health question</a>' : ''}</div></section>
   ${b.status === 'Confirmed' && !started(b) && !b.trip_cancelled ? `<section class="card" aria-labelledby="ch"><h2 id="ch">Cancel your booking</h2>
-    <p>If you cancel now you get back <b>${egp(b.refund_if_cancelled_now)}</b>${b.refund_if_cancelled_now < b.total_amount ? ` of ${egp(b.total_amount)}` : ', the full amount'}.</p>
     <p class="small muted">${RULES ? `Full refund ${RULES.full_refund_days} days or more before pick-up, ${RULES.partial_refund_percent}% until ${RULES.partial_refund_hours} hours before, then no refund.` : 'The refund depends on how close to the trip you cancel.'}</p>
-    <div id="cx"><button class="btn ghost" type="button" id="c1">Cancel this booking</button></div></section>` : ''}`;
-  const mvgo = $('#mvgo');
-  if (mvgo) mvgo.addEventListener('click', () => { saved.set({ ref: b.moved_to.reference, email }); $('#rf').value = b.moved_to.reference; $('#f').requestSubmit(); });
+    <div class="facts"><div class="fact"><span>You paid</span><b>${egp(b.total_amount)}</b></div><div class="fact"><span>Back if you cancel now</span><b>${egp(b.refund_if_cancelled_now)}</b></div></div>
+    <div id="cx"><button class="btn ghost" type="button" id="c1">Cancel booking</button></div></section>` : ''}`;
   const mv = $('#mv');
   if (mv) {
     app.querySelectorAll('#res .date').forEach((x) => x.addEventListener('click', () => { app.querySelectorAll('#res .date').forEach((y) => y.setAttribute('aria-checked', 'false')); x.setAttribute('aria-checked', 'true'); mv.disabled = false; mv.dataset.trip = x.dataset.trip; $('#mv-h').textContent = x.getAttribute('aria-label'); }));
     mv.addEventListener('click', async () => {
       mv.disabled = true; mv.textContent = 'Moving';
-      try { const r = await api('POST', `/bookings/${b.reference}/move`, { email, trip_id: mv.dataset.trip }); saved.set({ ref: r.booking.reference, email }); $('#rf').value = r.booking.reference; show(r.booking, email); $('#bh').focus?.(); }
+      try { const r = await api('POST', `/bookings/${b.reference}/move`, { email, trip_id: mv.dataset.trip }); if (!me()) saved.set({ ref: r.booking.reference, email }); location.hash = '#/trip/' + r.booking.reference + '?moved=1'; }
       catch (err) { $('#cxm').innerHTML = notice(err.message); mv.disabled = false; mv.textContent = 'Move my booking'; }
     });
   }
+  const mvgo = $('#mvgo');
+  if (mvgo) mvgo.addEventListener('click', () => { if (!me()) saved.set({ ref: b.moved_to.reference, email }); location.hash = '#/trip/' + b.moved_to.reference; });
   const rf1 = $('#rf1');
   if (rf1) rf1.addEventListener('click', () => {
     $('#rfx').innerHTML = `${notice(`Refund ${egp(b.total_amount)} and cancel ${b.reference}? This cannot be undone.`, '')}<div class="row"><button class="btn danger" type="button" id="rf2">Yes, refund me</button><button class="btn ghost" type="button" id="rf3">Go back</button></div>`;
@@ -321,14 +476,76 @@ function show(b, email) {
   const c1 = $('#c1');
   if (c1) c1.addEventListener('click', () => {
     $('#cx').innerHTML = `${notice(`Cancel ${b.reference} and get ${egp(b.refund_if_cancelled_now)} back? This cannot be undone.`, '')}<div id="cxm"></div>
-      <div class="row"><button class="btn danger" type="button" id="c2">Yes, cancel</button><button class="btn ghost" type="button" id="c3">Keep my booking</button></div>`;
+      <div class="row"><button class="btn danger" type="button" id="c2">Yes, cancel my booking</button><button class="btn ghost" type="button" id="c3">Keep my booking</button></div>`;
     $('#c3').addEventListener('click', () => show(b, email)); $('#c2').focus();
     $('#c2').addEventListener('click', async (e) => {
       e.target.disabled = true; e.target.textContent = 'Cancelling';
       try { const r = await api('POST', `/bookings/${b.reference}/cancel`, { email }); show(r.booking, email); }
-      catch (err) { $('#cxm').innerHTML = notice(err.message); e.target.disabled = false; e.target.textContent = 'Yes, cancel'; }
+      catch (err) { $('#cxm').innerHTML = notice(err.message); e.target.disabled = false; e.target.textContent = 'Yes, cancel my booking'; }
     });
   });
+}
+
+// ---------- Messages ----------
+async function messages() {
+  const m = me();
+  view('<h1 class="h-page">Messages</h1><p class="loading pad">Loading messages</p>', 'Messages');
+  let list = [];
+  if (m) {
+    try { ({ messages: list } = await api('GET', '/account/messages')); }
+    catch (err) { if (err.status === 401) { auth.set(null); return messages(); } throw err; }
+  } else {
+    const s = saved.get();
+    if (s && s.ref) { try { const { booking: b } = await api('GET', `/bookings/${s.ref}?email=${encodeURIComponent(s.email)}`); list = b.messages.map((x) => ({ ...x, reference: b.reference, tour_name: b.tour_name, start_date: b.start_date })); } catch { list = []; } }
+  }
+  const groups = []; list.forEach((x) => { let g = groups.find((y) => y.reference === x.reference); if (!g) { g = { reference: x.reference, tour_name: x.tour_name, start_date: x.start_date, items: [] }; groups.push(g); } g.items.push(x); });
+  view(`<h1 class="h-page">Messages</h1><div class="pad stack">
+    <p class="small muted">Messages about your bookings from AUC Tours and your guide. Replies to your requests are under Help.</p>
+    ${!m && !list.length ? signInCard('messages') : ''}
+    ${m && !list.length ? '<section class="card soft stack"><h2>No messages yet</h2><p class="small muted">Your booking confirmation, pre-trip details and any changes appear here.</p><a class="btn ghost" href="#/">Explore tours</a></section>' : ''}
+    ${groups.map((g) => `<section class="card" aria-labelledby="g${esc(g.reference)}"><div class="row spread nowrap"><h2 id="g${esc(g.reference)}">${esc(g.tour_name)}</h2><a class="inline-link small" href="#/trip/${esc(g.reference)}">Open trip ${I.chev}</a></div><p class="small muted">${longDay(g.start_date)} · ${esc(g.reference)}</p>
+      <ul class="msgs">${g.items.map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>`).join('')}
+    <section class="card soft stack"><b>Need something?</b><p class="small muted">Message us about a booking or a trip. You get a reference and can follow the answer.</p><a class="btn" href="#/help">Message us</a></section></div>`, 'Messages');
+}
+
+// ---------- Settings ----------
+let settingsNotice = '';
+async function settings() {
+  const a = auth.get(); const flash = settingsNotice ? notice(settingsNotice, 'ok') : ''; settingsNotice = '';
+  if (!a) return view(`<h1 class="h-page">Settings</h1><div class="pad stack">${signInCard('profile')}
+    <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section></div>`, 'Settings', { title: 'Settings', back: '#/' });
+  view(`<h1 class="h-page">Settings</h1><div class="pad stack">
+    <form class="card" id="pf2" novalidate><div class="row nowrap"><span class="avatar" aria-hidden="true">${esc(a.me.full_name.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><b>${esc(a.me.full_name)}</b><br><span class="small muted">Traveller</span></span></div>
+      <h2>Profile</h2>
+      ${field({ id: 'pn', label: 'Full name', value: a.me.full_name, attrs: 'autocomplete="name"' })}
+      ${field({ id: 'pe', label: 'Email', type: 'email', value: a.me.email, attrs: 'autocomplete="email"' })}
+      ${field({ id: 'pp', label: 'WhatsApp number', type: 'tel', value: a.me.phone || '', attrs: 'autocomplete="tel"' })}
+      <div id="pm">${flash}</div><div class="row"><button class="btn" type="submit">Save changes</button></div></form>
+    <form class="card" id="pw" novalidate><h2>Password</h2>
+      ${field({ id: 'cp', label: 'Current password', type: 'password', attrs: 'autocomplete="current-password"' })}
+      ${field({ id: 'np', label: 'New password', type: 'password', hint: 'At least 8 characters', attrs: 'autocomplete="new-password"' })}
+      <div id="pwm"></div><div class="row"><button class="btn ghost" type="submit">Change password</button></div></form>
+    <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section>
+    <button class="btn ghost" type="button" id="out">Sign out</button></div>`, 'Settings', { title: 'Settings', back: '#/' });
+  $('#pf2').addEventListener('submit', async (e) => {
+    e.preventDefault(); const name = $('#pn').value.trim(), email = $('#pe').value.trim(), phone = $('#pp').value.trim();
+    setErr('pn', name.length >= 2 ? '' : 'Enter your full name'); setErr('pe', validEmail(email) ? '' : 'Enter an email address like name@example.com');
+    if (name.length < 2 || !validEmail(email)) { app.querySelector('[aria-invalid="true"]').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+    try { const r = await api('PUT', '/account/me', { name, email, phone: phone || null }); auth.set({ token: a.token, me: r.tourist }); settingsNotice = 'Saved.'; return settings(); }
+    catch (err) { $('#pm').innerHTML = notice(err.message); }
+    btn.disabled = false; btn.textContent = 'Save changes';
+  });
+  $('#pw').addEventListener('submit', async (e) => {
+    e.preventDefault(); const cp = $('#cp').value, np = $('#np').value;
+    setErr('cp', cp ? '' : 'Enter your current password'); setErr('np', np.length >= 8 ? '' : 'Use at least 8 characters');
+    if (!cp || np.length < 8) { app.querySelector('[aria-invalid="true"]').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Changing';
+    try { await api('PUT', '/account/password', { current_password: cp, new_password: np }); $('#pwm').innerHTML = notice('Password changed.', 'ok'); $('#cp').value = ''; $('#np').value = ''; }
+    catch (err) { $('#pwm').innerHTML = notice(err.message); }
+    btn.disabled = false; btn.textContent = 'Change password';
+  });
+  $('#out').addEventListener('click', async () => { try { await api('POST', '/account/logout'); } catch { /* the session is dropped on this device anyway */ } auth.set(null); location.hash = '#/'; });
 }
 
 // ---------- Health questions ----------
@@ -336,7 +553,7 @@ const TOPICS = ['Is this program right for my condition?', 'Changing a treatment
 async function health() {
   let hours = 24; try { const r = await rules(); hours = r.health_reply_hours || 24; } catch { /* keep 24 */ }
   const s = saved.get() || {};
-  view(`<h1>Ask our health team</h1>
+  view(`<div class="pad stack"><h1>Ask our health team</h1>
   <p class="muted">Only our trained health staff read your question. Most questions are answered within ${hours} hours.</p>
   <div class="two start">
   <form class="card" id="hf" novalidate aria-labelledby="hfh"><h2 id="hfh">Ask a health question</h2>
@@ -356,7 +573,7 @@ async function health() {
   <form class="card" id="lf" novalidate aria-labelledby="lfh"><h2 id="lfh">Check your answer</h2>
     ${field({ id: 'lr', label: 'Question reference', hint: 'It starts with HQ- and is shown when you send your question', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'le', label: 'Email you used', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
-    <div id="lm"></div><div class="row"><button class="btn ghost" type="submit">Check answer</button></div></form></div>`, 'Health question');
+    <div id="lm"></div><div class="row"><button class="btn ghost" type="submit">Check answer</button></div></form></div></div>`, 'Health question', { title: 'Health question', back: '#/' });
   $('#hr').addEventListener('change', (e) => { $('#hpw').hidden = e.target.value === 'App and email'; });
   $('#hf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#hm').innerHTML = '';
@@ -395,7 +612,7 @@ const REQ_TOPICS = ['Change my booking', 'Question about a trip', 'Problem durin
 async function help(ref) {
   let minutes = 15; try { const r = await rules(); minutes = r.reply_minutes || 15; } catch { /* keep 15 */ }
   const s = saved.get() || {}; const q = new URLSearchParams((location.hash.split('?')[1] || ''));
-  view(`<h1>Help</h1>
+  view(`<div class="pad stack"><h1>Help</h1>
   <p class="muted">Message us about a booking, a trip or anything else. We reply here within ${minutes} minutes during the day, and you get a reference so you can follow it.</p>
   <div class="two start">
   <form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">Message us</h2>
@@ -411,7 +628,7 @@ async function help(ref) {
   <form class="card" id="ff" novalidate aria-labelledby="ffh"><h2 id="ffh">Follow a request</h2>
     ${field({ id: 'fr', label: 'Request reference', value: ref || s.rq || '', hint: 'It starts with RQ- and is shown when you send a message', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'fe', label: 'Email you used', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
-    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div><div id="fres" class="stack"></div></form></div>`, 'Help');
+    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div><div id="fres" class="stack"></div></form></div></div>`, 'Help', { title: 'Help', back: '#/' });
   $('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#rmsg').innerHTML = '';
     const v = { topic: $('#rt').value, message: $('#rm').value.trim(), name: $('#rn').value.trim(), email: $('#re').value.trim(), booking_reference: $('#rb').value.trim().toUpperCase() };
@@ -472,12 +689,11 @@ function showRequest(r, em) {
   });
 }
 
-// ---------- Router ----------
 // ---------- About pages: contact, booking terms, privacy. Figures come from the live settings. ----------
 const CONTACT = { phone: '+20 2 2795 1234', email: 'hello@auctours.example', hours: 'Sunday to Thursday, 9:00 to 18:00 Cairo time' };
 async function contact() {
   let r = {}; try { r = await rules(); } catch { /* the page still reads without the figures */ }
-  view(`<h1>Contact us</h1><p class="muted">AUC Tours, Cairo, Egypt. Desert safaris and health trips.</p>
+  view(`<div class="pad stack"><h1>Contact us</h1><p class="muted">AUC Tours, Cairo, Egypt. Desert safaris and health trips.</p>
   <div class="two start">
   <section class="card" aria-labelledby="c1"><h2 id="c1">Fastest: message us in the app</h2>
     <p>We reply within ${r.reply_minutes || 15} minutes during office hours, and you can follow every request with its reference.</p>
@@ -488,12 +704,12 @@ async function contact() {
     <p><b>Email:</b> <a href="mailto:${CONTACT.email}">${CONTACT.email}</a></p>
     <p><b>Office hours:</b> ${CONTACT.hours}</p>
     <p class="small muted">On the trip your guide answers first. If the guide cannot reply within ${r.escalate_minutes || 15} minutes, the office takes over.</p></section></div>
-  <section class="card" aria-labelledby="c3"><h2 id="c3">Your data</h2><p>To get a copy of your data, or to have it deleted, email us from the address you booked with. We do it within 30 days. See the <a href="#/privacy">privacy notice</a>.</p></section>`, 'Contact');
+  <section class="card" aria-labelledby="c3"><h2 id="c3">Your data</h2><p>To get a copy of your data, or to have it deleted, email us from the address you booked with. We do it within 30 days. See the <a href="#/privacy">privacy notice</a>.</p></section></div>`, 'Contact', { title: 'Contact', back: '#/settings' });
 }
 async function terms() {
   let r = {}; try { r = await rules(); } catch { /* fall back to general wording */ }
   const n = (k, d) => r[k] ?? d;
-  view(`<h1>Booking terms</h1><p class="muted">The rules that apply to every booking, in plain words. The figures are the ones in force today; the cancellation terms shown when you pay are the ones that apply to your booking.</p>
+  view(`<div class="pad stack"><h1>Booking terms</h1><p class="muted">The rules that apply to every booking, in plain words. The figures are the ones in force today; the cancellation terms shown when you pay are the ones that apply to your booking.</p>
   <section class="card" aria-labelledby="t1"><h2 id="t1">1. Booking and payment</h2>
     <p>Choosing a date holds your seats for ${n('hold_minutes', 15)} minutes while you pay. Your booking is confirmed only when the card payment goes through; you then get a reference (AT-) and a confirmation message under My trip.</p>
     <p>Prices are per person in Egyptian pounds and include what the tour page lists under "Included".</p></section>
@@ -510,10 +726,10 @@ async function terms() {
     <p>Pick-up times and places are confirmed in the pre-trip message the day before departure. If weather or road conditions force a change of route, the guide decides, with your safety first.</p></section>
   <section class="card" aria-labelledby="t6"><h2 id="t6">6. Feedback and reviews</h2>
     <p>After the trip we ask you to score it. If you post a public review on our tour page we show it with the name you give and the date, and we may reply.</p></section>
-  <section class="card" aria-labelledby="t7"><h2 id="t7">7. Law</h2><p>These terms are governed by the laws of Egypt. Questions: <a href="#/contact">contact us</a>.</p></section>`, 'Booking terms');
+  <section class="card" aria-labelledby="t7"><h2 id="t7">7. Law</h2><p>These terms are governed by the laws of Egypt. Questions: <a href="#/contact">contact us</a>.</p></section></div>`, 'Booking terms', { title: 'Booking terms', back: '#/settings' });
 }
 async function privacy() {
-  view(`<h1>Privacy notice</h1><p class="muted">What we keep about you, why, who sees it and for how long.</p>
+  view(`<div class="pad stack"><h1>Privacy notice</h1><p class="muted">What we keep about you, why, who sees it and for how long.</p>
   <section class="card" aria-labelledby="p1"><h2 id="p1">What we collect</h2>
     <p>Your name, email, phone number if you give it, the names of the people travelling with you, your hotel or pick-up place, and the messages you send us.</p>
     <p>Card details are handled by the payment provider. We keep only the payment reference, never the card number.</p></section>
@@ -530,29 +746,39 @@ async function privacy() {
     <p>Ask for a copy of your data or for it to be deleted, and we do it within 30 days. Email <a href="mailto:${CONTACT.email}">${CONTACT.email}</a> from the address you booked with.</p>
     <p>We follow Egypt's Personal Data Protection Law No. 151 of 2020.</p></section>
   <section class="card" aria-labelledby="p7"><h2 id="p7">This app</h2>
-    <p>It keeps your email and booking reference on your own device so My trip opens faster. There are no tracking cookies.</p></section>`, 'Privacy notice');
+    <p>It keeps your email and booking reference on your own device so My trip opens faster. There are no tracking cookies.</p></section></div>`, 'Privacy notice', { title: 'Privacy', back: '#/settings' });
 }
 
+
+// ---------- Router ----------
 async function route() {
   clearInterval(timer);
-  const [, page, a, b] = (location.hash || '#/').split('?')[0].split('/');
+  const [, page, a] = (location.hash || '#/').split('?')[0].split('/');
+  const b = (location.hash || '#/').split('?')[0].split('/')[3];
   routeHash = location.hash || '#/';
   pageCtrl.abort(); pageCtrl = new AbortController();
-  document.querySelectorAll('[data-nav]').forEach((n) => n.removeAttribute('aria-current'));
-  const cur = page === 'trip' ? 'trip' : page === 'help' ? 'help' : (!page ? 'explore' : null); if (cur) document.querySelector(`[data-nav="${cur}"]`).setAttribute('aria-current', 'page');
+  tabs.querySelectorAll('a').forEach((n) => n.removeAttribute('aria-current'));
+  const cur = page === 'trip' ? 'trip' : page === 'messages' ? 'messages' : (!page ? 'explore' : null); if (cur) tabs.querySelector(`[data-nav="${cur}"]`).setAttribute('aria-current', 'page');
   try {
-    if (!page) await explore();
+    if (!page && !localStorage.getItem('auc-seen') && !me()) welcome();
+    else if (!page) await explore();
+    else if (page === 'welcome') welcome();
+    else if (page === 'signin') await signin('in');
+    else if (page === 'create') await signin('up');
     else if (page === 'tour') await tour(a);
     else if (page === 'book') await checkout(a, b);
     else if (page === 'pay') await pay(a);
-    else if (page === 'done') await done(a);
-    else if (page === 'trip') await trip();
+    else if (page === 'done') { location.hash = '#/trip/' + a + '?paid=1'; }
+    else if (page === 'trip' && a) await tripPage(a);
+    else if (page === 'trip') await trips();
+    else if (page === 'messages') await messages();
+    else if (page === 'settings') await settings();
     else if (page === 'health') await health();
     else if (page === 'help') await help(a || '');
     else if (page === 'contact') await contact();
     else if (page === 'terms') await terms();
     else if (page === 'privacy') await privacy();
-    else view(`<div class="card"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to all tours</a></div>`, 'Not found');
+    else view(`<div class="pad stack"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to tours</a></div>`, 'Not found', { title: 'Not found', back: '#/' });
   } catch (e) { if (!e.cancelled) fail(e); }
 }
 addEventListener('hashchange', route);

@@ -21,6 +21,7 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 | Requests | request, request_update | Request, Request Update. request also carries the managing director's approval, a guest-facing reference (RQ-), the guest's contact details, and who it is waiting on; request_update rows can be internal notes |
 | Admin | setting, message_template | Setting. message_template is new (gap E4) |
 | Messages | guest_message | New. One row per message a guest receives (confirmation, pre-trip details, cancellation), written from message_template |
+| Accounts | staff_session, tourist_session | New. Server-side sessions for staff sign-in and traveller accounts; each row holds the sha256 of the token the app sends as a Bearer header |
 
 `trip_seats` is a view: seats left are always counted from live bookings, never stored.
 
@@ -56,3 +57,10 @@ Matches the published prototype: 3 tours, 12 departures with the same seats left
 - The database's default time zone is Africa/Cairo, so `current_date` and `now()::date` in every rule mean Cairo's day.
 - `cancel_booking` on a departure the operator has cancelled hands over to `refund_cancelled_booking` (full refund); a booking on a trip that has started can no longer be cancelled by the guest.
 - Tour design keeps each itinerary day's row when a tour is edited (guides' milestones point at it); a day a guide has ticked cannot be removed, only reworded.
+
+## Traveller accounts (migration 20261206060000, step 20)
+
+- `tourist.password_hash` (bcrypt via pgcrypto) and `tourist_session` mirror staff sign-in (`staff.password_hash`, `staff_session`). Row level security is on; only the API reads and writes.
+- `register_tourist(name, email, password, phone)` creates the account and returns the tourist id. Rules: at least 8 characters, a non-empty name, email stored in lower case. An email that already has a password is refused ("An account with this email already exists. Sign in instead."). A guest who booked before without an account keeps the same tourist row, so their earlier bookings appear in the account.
+- `check_tourist_password(email, password)` returns the tourist id or null; `set_tourist_password(id, password)` changes it with the same length rule.
+- Deleting a tourist removes their sessions (foreign key on delete cascade).

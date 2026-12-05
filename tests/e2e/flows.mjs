@@ -7,58 +7,71 @@ const results = []; const ok = (name, cond, extra = '') => { results.push([cond 
 const browser = await chromium.launch();
 const errors = [];
 const newPage = async (w = 1280, h = 900) => { const p = await browser.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', (e) => errors.push(e.message)); await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort()); return p; };
-const p = await newPage();
+const seen = (pg) => pg.addInitScript(() => localStorage.setItem('auc-seen', '1')); // skip the Welcome screen on pages that do not test it
+const p = await newPage(390, 844); // the traveller app is a phone app
 
-// Explore
-await p.goto(base + '/'); await p.waitForSelector('article');
-ok('explore shows 3 tours', (await p.locator('article').count()) === 3);
-ok('explore shows next seats for W&B', (await p.textContent('main')).includes('4 left'));
-await p.screenshot({ path: shots + '/1-explore.png', fullPage: true });
+// Welcome, then Explore
+await p.goto(base + '/'); await p.waitForSelector('#w-explore');
+ok('welcome screen on first visit', (await p.textContent('#app')).includes('Sign in or create an account') && await p.isHidden('#tabs'));
+await p.screenshot({ path: shots + '/1-welcome.png', fullPage: true });
+await p.click('#w-explore'); await p.waitForSelector('.tcard');
+ok('explore shows 3 tours', (await p.locator('.tcard').count()) === 3 && (await p.textContent('#cnt')).includes('3 tours'));
+ok('explore shows next seats for W&B', (await p.textContent('main')).includes('4 seats left') && (await p.textContent('main')).includes('Next: Thu 10 Dec'));
+ok('welcome not shown again', await p.evaluate(() => localStorage.getItem('auc-seen') === '1') && await p.isVisible('#tabs'));
+await p.fill('#q', 'siwa'); ok('search narrows the list', (await p.locator('.tcard').count()) === 1 && (await p.textContent('#cnt')).includes('1 tour'));
+await p.fill('#q', ''); await p.click('.filter[data-f="health"]'); ok('health filter shows the Safaga trip', (await p.locator('.tcard').count()) === 1 && (await p.textContent('.tcard')).includes('Safaga'));
+await p.click('.filter[data-f="all"]'); ok('all filter restores the list', (await p.locator('.tcard').count()) === 3);
+await p.screenshot({ path: shots + '/1b-tours.png', fullPage: true });
 
 // Tour page, book button disabled until a date is picked
-await p.click('text=View tour >> nth=0'); await p.waitForSelector('#book');
-ok('tour page title', (await p.textContent('h1')).includes('White & Black'));
-ok('book disabled before date', await p.isDisabled('#book'));
+await p.click('.tcard >> nth=0'); await p.waitForSelector('#book');
+ok('tour page title', (await p.textContent('#app h1')).includes('White & Black') && (await p.textContent('.top-title')).includes('White & Black'));
+ok('book disabled before date', await p.isDisabled('#book') && (await p.textContent('#bk-h')).includes('pick a date'));
 ok('full date disabled', await p.locator('.date[disabled]').count() >= 1);
 await p.click('.date:not([disabled]) >> nth=-1');
-ok('book enabled after date', await p.isEnabled('#book'));
+ok('book enabled after date', await p.isEnabled('#book') && /\d/.test(await p.textContent('#bk-h')));
 ok('itinerary has Day 2 stops', (await p.textContent('.steps')).includes('Crystal Mountain'));
+ok('tour page offers a question link', (await p.locator('a[href^="#/help?topic="]').count()) === 1);
+ok('back arrow goes to tours', (await p.getAttribute('[data-back]', 'href')) === '#/');
 await p.screenshot({ path: shots + '/2-tour.png', fullPage: true });
-// About pages from the footer
-for (const [link, h1, text] of [['Contact', 'Contact us', '+20 2 2795 1234'], ['Booking terms', 'Booking terms', 'full refund 7 days'], ['Privacy', 'Privacy notice', 'Law No. 151']]) {
-  await p.click(`.foot >> text=${link}`); await p.waitForSelector(`h1:has-text("${h1}")`);
-  ok(`${link} page opens`, (await p.textContent('h1')) === h1 && (await p.textContent('#app')).includes(text));
-}
-await p.screenshot({ path: shots + '/2b-privacy.png', fullPage: true });
-await p.goto(base + '/#/tour/wb'); await p.waitForSelector('.date'); await p.click('.date:not([disabled]) >> nth=-1');
 await p.click('#book'); await p.waitForSelector('#f');
 
 // Checkout validation then success
 await p.click('button[type=submit]');
 ok('checkout shows name error', await p.isVisible('#tn0-e'));
 ok('checkout shows email error', await p.isVisible('#em-e'));
-await p.selectOption('#n', '2');
-ok('total updates for 2', (await p.textContent('#tot')).includes('19,000'));
-await p.fill('#tn0', 'Test Lead'); await p.fill('#tn1', 'Test Second'); await p.fill('#em', 'e2e.guest@example.com'); await p.fill('#pk', 'Hotel Nile');
+ok('checkout shows phone error', await p.isVisible('#ph-e'));
+await p.click('#plus');
+ok('total updates for 2', (await p.textContent('#tot')).includes('19,000') && (await p.textContent('#ncount')) === '2' && await p.isVisible('#tn1'));
+await p.click('#plus'); await p.click('#minus'); ok('stepper goes back to 2', (await p.textContent('#ncount')) === '2' && (await p.locator('#others input').count()) === 1);
+await p.fill('#tn0', 'Test Lead'); await p.fill('#tn1', 'Test Second'); await p.fill('#em', 'e2e.guest@example.com'); await p.fill('#ph', '12345'); await p.fill('#pk', 'Hotel Nile');
+await p.click('button[type=submit]'); ok('short phone refused', await p.isVisible('#ph-e') && (await p.locator('#cn').count()) === 0);
+await p.fill('#ph', '+44 7700 900123');
 await p.screenshot({ path: shots + '/3-checkout.png', fullPage: true });
 await p.click('button[type=submit]'); await p.waitForSelector('#cn');
 ok('pay page shows timer', /\d+:\d\d/.test(await p.textContent('#left')));
-await p.click('button[type=submit]'); ok('empty card form shows 4 errors', (await p.locator('.err:not([hidden])').count()) === 4);
-await p.fill('#nm', 'Test Guest'); await p.fill('#ex', '1230'); ok('expiry formats as MM/YY', (await p.inputValue('#ex')) === '12/30'); await p.fill('#cv', '123');
+await p.click('button[type=submit]'); ok('empty card form shows 5 errors', (await p.locator('.err:not([hidden])').count()) === 5 && await p.isVisible('#agree-e'));
+await p.fill('#nm', 'Test Guest'); await p.fill('#ex', '1230'); ok('expiry formats as MM/YY', (await p.inputValue('#ex')) === '12/30'); await p.fill('#cv', '123'); await p.check('#agree');
 await p.fill('#cn', '4242 4242 4242 4241'); await p.click('button[type=submit]'); ok('bad card number refused in browser', await p.isVisible('#cn-e'));
 await p.fill('#cn', '4000 0000 0000 0002'); await p.click('button[type=submit]'); await p.waitForSelector('.note.bad');
 ok('no test-card hint on checkout', !(await p.textContent('main')).includes('4000'));
-ok('declined card message', (await p.textContent('#msg')).includes('declined'));
+ok('declined card message', (await p.textContent('.note.bad')).includes('declined') && await p.isVisible('#cn-e'));
 await p.screenshot({ path: shots + '/4-pay-declined.png', fullPage: true });
-await p.fill('#cn', '4242 4242 4242 4242'); await p.click('button[type=submit]'); await p.waitForSelector('text=Payment accepted');
-const ref = (await p.textContent('.fact b')).trim();
-ok('confirmation shows reference', /^AT-\d+$/.test(ref), ref);
-await p.screenshot({ path: shots + '/5-done.png', fullPage: true });
+await p.fill('#nm', 'Test Guest'); await p.fill('#ex', '1230'); await p.fill('#cv', '123'); await p.check('#agree');
+await p.fill('#cn', '4242 4242 4242 4242'); await p.click('button[type=submit]'); await p.waitForSelector('text=Payment received');
+const ref = ((await p.textContent('#res')).match(/AT-\d+/) || [''])[0];
+ok('confirmation shows reference', /^AT-\d+$/.test(ref) && p.url().includes('#/trip/' + ref), ref);
+await p.screenshot({ path: shots + '/5-paid.png', fullPage: true });
 
-// My trip: shows booking, cancel with confirm
-await p.click('text=Open My trip'); await p.waitForSelector('#bh');
-ok('my trip finds booking', (await p.textContent('#res')).includes(ref));
+// My trip: shows booking, messages, pick-up, cancel with confirm
+ok('my trip finds booking', (await p.textContent('#res')).includes(ref) && (await p.textContent('#bh')).includes('White & Black'));
 ok('my trip shows confirmation message', (await p.textContent('.msgs')).includes('Booking confirmation') && (await p.textContent('.msgs')).includes(ref));
+await p.click('text=All messages'); await p.waitForSelector('.msgs');
+ok('messages tab shows the confirmation', (await p.textContent('.msgs')).includes('Booking confirmation') && (await p.textContent('main')).includes(ref));
+await p.screenshot({ path: shots + '/5b-messages.png', fullPage: true });
+await p.click('#tabs [data-nav="trip"]'); await p.waitForSelector('#rf');
+ok('guest my trips remembers the booking', (await p.inputValue('#rf')) === ref && (await p.inputValue('#em')) === 'e2e.guest@example.com');
+await p.click('#f button[type=submit]'); await p.waitForSelector('#bh');
 ok('pick-up shown for editing', (await p.inputValue('#pu')) === 'Hotel Nile');
 await p.fill('#pu', ''); await p.click('text=Save pick-up'); ok('empty pick-up refused', await p.isVisible('#pu-e'));
 await p.fill('#pu', 'Cairo Marriott, Zamalek'); await p.click('text=Save pick-up'); await p.waitForSelector('text=Pick-up saved');
@@ -67,19 +80,21 @@ await p.click('#c1'); await p.waitForSelector('#c2');
 ok('cancel asks to confirm', (await p.textContent('#cx')).includes('cannot be undone'));
 await p.screenshot({ path: shots + '/6-cancel-confirm.png', fullPage: true });
 await p.click('#c3'); ok('keep booking returns', await p.isVisible('#c1'));
-await p.click('#c1'); await p.click('#c2'); await p.waitForSelector('text=Cancelled. Refund');
+await p.click('#c1'); await p.click('#c2'); await p.waitForSelector('text=cancelled, refund');
 ok('cancel shows refund', (await p.textContent('#res')).includes('19,000'));
 ok('cancellation message', (await p.textContent('.msgs')).includes('Cancellation confirmed'));
-ok('cancelled booking has no pick-up card', (await p.locator('#ph').count()) === 0);
+ok('cancelled booking has no pick-up card', (await p.locator('#ph').count()) === 0 && (await p.locator('#c1').count()) === 0);
 await p.screenshot({ path: shots + '/6b-cancelled-messages.png', fullPage: true });
 
-// My trip wrong email
+// My trips wrong email
+await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
 await p.fill('#em', 'someone@example.com'); await p.click('text=Find booking'); await p.waitForSelector('.note.bad');
 ok('wrong email refused politely', (await p.textContent('#msg')).includes('could not find'));
 
 // Health question: consent and phone rules, send, then the health team answers
-await p.goto(base + '/#/tour/he'); await p.waitForSelector('text=Ask a health question');
-await p.click('text=Ask a health question'); await p.waitForSelector('#hf');
+await p.goto(base + '/#/tour/he'); await p.waitForSelector('a[href="#/health"]');
+ok('health tour offers the health team link', (await p.textContent('a[href="#/health"]')).includes('health team'));
+await p.click('a[href="#/health"]'); await p.waitForSelector('#hf');
 await p.click('text=Send to the health team'); ok('health form validation', await p.isVisible('#ht-e') && await p.isVisible('#hc-e'));
 await p.selectOption('#ht', 'Medication and travel'); await p.fill('#hq', 'I take blood pressure tablets. Can I join the sand sessions?');
 await p.fill('#hn', 'E2E Guest'); await p.fill('#he', 'e2e.guest@example.com');
@@ -91,13 +106,62 @@ await p.click('text=Check answer'); await p.waitForSelector('#lm .note'); ok('no
 await p.screenshot({ path: shots + '/13-health-question.png', fullPage: true });
 
 // Unknown page and bad tour
-await p.goto(base + '/#/nowhere'); await p.waitForSelector('h1'); ok('unknown page', (await p.textContent('h1')).includes('not found'));
+await p.goto(base + '/#/nowhere'); await p.waitForSelector('#app h1'); ok('unknown page', (await p.textContent('#app h1')).includes('not found') && (await p.textContent('.top-title')) === 'Not found');
 await p.goto(base + '/#/tour/zz'); await p.waitForSelector('.note'); ok('bad tour code', (await p.textContent('main')).includes('No such tour'));
 
-// Phone size
+// Phone size: layout, then an account (create, sign in, book while signed in, My trips, Messages, Settings, about pages, sign out)
 const m = await newPage(390, 844); await m.goto(base + '/#/tour/si'); await m.waitForSelector('.date');
 ok('phone no horizontal scroll', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 await m.screenshot({ path: shots + '/7-phone-tour.png', fullPage: true });
+await m.goto(base + '/'); await m.waitForSelector('#w-explore');
+ok('welcome shows before sign in', await m.isVisible('#w-explore'));
+await m.click('text=Sign in or create an account'); await m.waitForSelector('#af');
+ok('sign in page has no name field', (await m.locator('#an').count()) === 0 && await m.isHidden('#tabs'));
+await m.click('[role=tab]:has-text("Create account")'); await m.waitForSelector('#an');
+await m.click('#af button[type=submit]'); ok('create account validates', await m.isVisible('#an-e') && await m.isVisible('#ae-e') && await m.isVisible('#ap-e'));
+await m.fill('#an', 'E2E Account'); await m.fill('#ae', 'e2e.account@example.com'); await m.fill('#ap', 'short'); await m.click('#af button[type=submit]');
+ok('short password refused', (await m.textContent('#ap-e')).includes('8 characters'));
+await m.fill('#ap', 'e2e-pass-123'); await m.fill('#aph', '+20 100 555 0100'); await m.click('#af button[type=submit]'); await m.waitForSelector('text=No trips yet');
+ok('new account lands on empty My trips', (await m.locator('.trip-card').count()) === 0 && (await m.getAttribute('#tabs [data-nav="trip"]', 'aria-current')) === 'page');
+await m.screenshot({ path: shots + '/7b-account-empty.png', fullPage: true });
+await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#out'); await m.click('#out'); await m.waitForSelector('.tcard');
+ok('sign out returns to tours', await m.evaluate(() => !localStorage.getItem('auc-account')) && (await m.locator('.tcard').count()) === 3);
+await m.goto(base + '/#/signin'); await m.waitForSelector('#af');
+await m.fill('#ae', 'e2e.account@example.com'); await m.fill('#ap', 'wrong-pass-123'); await m.click('#af button[type=submit]'); await m.waitForSelector('#am .note.bad');
+ok('wrong account password', (await m.textContent('#am')).includes('Wrong email or password'));
+await m.fill('#ap', 'e2e-pass-123'); await m.click('#af button[type=submit]'); await m.waitForSelector('text=No trips yet');
+ok('sign in opens My trips', await m.evaluate(() => !!localStorage.getItem('auc-account')));
+// book while signed in
+await m.goto(base + '/#/tour/wb'); await m.waitForSelector('.date'); await m.click('.date:not([disabled]) >> nth=-1'); await m.click('#book'); await m.waitForSelector('#f');
+ok('checkout prefilled from the account', (await m.inputValue('#tn0')) === 'E2E Account' && (await m.inputValue('#em')) === 'e2e.account@example.com' && (await m.getAttribute('#em', 'readonly')) !== null && (await m.inputValue('#ph')) === '+20 100 555 0100');
+await m.click('button[type=submit]'); await m.waitForSelector('#cn');
+await m.fill('#cn', '4242 4242 4242 4242'); await m.fill('#ex', '1230'); await m.fill('#cv', '123'); await m.fill('#nm', 'E2E Account'); await m.check('#agree');
+await m.click('button[type=submit]'); await m.waitForSelector('text=Payment received');
+const accRef = ((await m.textContent('#res')).match(/AT-\d+/) || [''])[0];
+ok('signed-in booking confirmed', /^AT-\d+$/.test(accRef) && (await m.textContent('#res')).includes('1 traveller'), accRef);
+await m.click('[data-back]'); await m.waitForSelector('.trip-card');
+ok('booking appears in My trips list', (await m.locator('.trip-card').count()) === 1 && (await m.textContent('.trip-card')).includes(accRef) && (await m.textContent('.trip-card')).includes('Booked'));
+await m.screenshot({ path: shots + '/7c-my-trips.png', fullPage: true });
+await m.click('.trip-card'); await m.waitForSelector('#bh');
+ok('trip card opens the trip', (await m.textContent('#res')).includes(accRef) && (await m.locator('#pf').count()) === 1);
+await m.click('#tabs [data-nav="messages"]'); await m.waitForSelector('.msgs');
+ok('messages tab shows the account confirmation', (await m.textContent('.msgs')).includes('Booking confirmation') && (await m.textContent('main')).includes(accRef));
+// settings: profile, about pages, sign out
+await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#pf2');
+await m.fill('#pn', 'E'); await m.click('#pf2 button[type=submit]'); ok('profile name validates', await m.isVisible('#pn-e'));
+await m.fill('#pn', 'E2E Account Two'); await m.fill('#pp', '+20 100 555 0101'); await m.click('#pf2 button[type=submit]'); await m.waitForSelector('#pm .note.ok');
+ok('profile saved', await m.evaluate(() => JSON.parse(localStorage.getItem('auc-account')).me.full_name === 'E2E Account Two'));
+await m.click('#pw button[type=submit]'); ok('password form validates', await m.isVisible('#cp-e') && await m.isVisible('#np-e'));
+await m.screenshot({ path: shots + '/7d-settings.png', fullPage: true });
+for (const [link, h1, text] of [['Contact us', 'Contact us', '+20 2 2795 1234'], ['Booking terms', 'Booking terms', 'full refund 7 days'], ['Privacy notice', 'Privacy notice', 'Law No. 151']]) {
+  await m.click(`.menu >> text=${link}`); await m.waitForSelector(`#app h1:has-text("${h1}")`);
+  ok(`${link} page opens`, (await m.textContent('#app h1')) === h1 && (await m.textContent('#app')).includes(text) && (await m.getAttribute('[data-back]', 'href')) === '#/settings');
+  if (link === 'Privacy notice') await m.screenshot({ path: shots + '/2b-privacy.png', fullPage: true });
+  await m.click('[data-back]'); await m.waitForSelector('#pf2');
+}
+await m.click('#out'); await m.waitForSelector('.tcard');
+await m.goto(base + '/#/settings'); await m.waitForSelector('h2:has-text("Sign in to see your profile")');
+ok('settings asks to sign in when signed out', (await m.locator('#pf2').count()) === 0 && (await m.locator('.menu a').count()) === 3);
 
 // Staff console
 const s = await newPage();
@@ -208,10 +272,10 @@ if (process.env.E2E_MD_PW) {
   ok('tour saved', (await s.inputValue('#dt1')) === 'Back to Cairo');
   await s.click('#pub'); await s.waitForSelector('text=Published. Travellers');
   await s.screenshot({ path: shots + '/12-tour-design.png', fullPage: true });
-  const v = await newPage(); await v.goto(base + '/'); await v.waitForSelector('article');
+  const v = await newPage(); await seen(v); await v.goto(base + '/'); await v.waitForSelector('.tcard');
   ok('travellers see the new tour', (await v.textContent('main')).includes('Fayoum Lakes'));
   await s.click('#pub'); await s.waitForSelector('text=Unpublished.');
-  await v.reload(); await v.waitForSelector('article');
+  await v.reload(); await v.waitForSelector('.tcard');
   ok('unpublished tour hidden', !(await v.textContent('main')).includes('Fayoum Lakes'));
 }
 if (process.env.E2E_HT_PW) {
@@ -231,11 +295,12 @@ if (process.env.E2E_HT_PW) {
 }
 
 // Guest requests and the service queue: My trip link, Message us, staff reply with a template, guest answers and closes
-await p.goto(base + '/#/trip'); await p.waitForSelector('#bh');
-ok('my trip offers help', (await p.locator('a[href^="#/help?ref="]').count()) === 1);
-await p.click('a[href^="#/help?ref="]'); await p.waitForSelector('#rf');
-ok('help page prefills the booking', (await p.inputValue('#rb')) === ref);
-await p.click('#rf button[type=submit]'); ok('message us validates', await p.isVisible('#rt-e') && await p.isVisible('#rm-e'));
+await p.goto(base + '/#/trip/' + ref); await p.waitForSelector('#bh');
+ok('my trip offers help', (await p.locator(`.menu a[href$="&ref=${ref}"]`).count()) === 3);
+await p.click('.menu >> text=Change my booking'); await p.waitForSelector('#rf');
+ok('help page prefills the booking', (await p.inputValue('#rb')) === ref && (await p.inputValue('#rt')) === 'Change my booking');
+await p.click('#rf button[type=submit]'); ok('message us validates', await p.isVisible('#rm-e') && await p.isVisible('#rn-e'));
+await p.selectOption('#rt', ''); await p.click('#rf button[type=submit]'); ok('message us needs a topic', await p.isVisible('#rt-e'));
 await p.selectOption('#rt', 'Change my booking'); await p.fill('#rm', 'Can we move to a later date?'); await p.fill('#rn', 'Test Lead');
 await p.click('#rf button[type=submit]'); await p.waitForSelector('#rfo');
 const rqRef = ((await p.textContent('#rf .note')).match(/RQ-\d+/) || [''])[0];
@@ -343,10 +408,10 @@ ok('guest sees the cancellation', (await p.textContent('#res')).includes('sandst
 ok('guest cannot cancel or set pick-up now', (await p.locator('#c1').count()) === 0 && (await p.locator('#pf').count()) === 0);
 await p.screenshot({ path: shots + '/24-guest-cancelled.png', fullPage: true });
 ok('move disabled before a date', await p.isDisabled('#mv'));
-await p.click('#res .date >> nth=0'); await p.click('#mv'); await p.waitForFunction((g) => { const b = document.querySelector('#res .fact b'); return b && b.textContent.trim() !== g; }, guestRef);
-const newRef = (await p.textContent('#res .fact b')).trim();
+await p.click('#res .date >> nth=0'); await p.click('#mv'); await p.waitForFunction(() => location.hash.includes('?moved=1') && document.querySelector('#bh'));
+const newRef = (p.url().match(/AT-\d+/) || [''])[0];
 ok('moved booking has a new reference', /^AT-\d+$/.test(newRef) && newRef !== guestRef, newRef);
-ok('new booking confirmed with messages', (await p.textContent('#res')).includes('Confirmed') && (await p.textContent('.msgs')).includes('Booking confirmation'));
+ok('new booking confirmed with messages', (await p.textContent('#res')).includes('Booked') && (await p.textContent('#res')).includes('Your booking moved to') && (await p.textContent('.msgs')).includes('Booking confirmation'));
 await s.reload(); await s.waitForSelector('text=Cancelled, guests told');
 ok('staff see the move', (await s.textContent('#pane')).includes('Moved to'));
 

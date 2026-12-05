@@ -43,8 +43,11 @@ begin
   if r <> 9500 then raise exception 'half refund %', r; end if;
   r := refund_for(b.id, ((current_date + 30 + time '07:00') at time zone 'Africa/Cairo') - interval '47 hours');
   if r <> 0 then raise exception 'no refund %', r; end if;
-  -- Admin changes the rule, the answer follows
+  -- Admin changes the rule: a paid booking keeps the terms shown when it paid; a booking paid after the change gets the new ones
   update setting set value = 25 where name = 'partial_refund_percent';
+  r := refund_for(b.id, ((current_date + 30 + time '07:00') at time zone 'Africa/Cairo') - interval '3 days');
+  if r <> 9500 then raise exception 'paid booking should keep its terms %', r; end if;
+  update booking set terms_partial_refund_percent = null where id = b.id;
   r := refund_for(b.id, ((current_date + 30 + time '07:00') at time zone 'Africa/Cairo') - interval '3 days');
   if r <> 4750 then raise exception 'setting not used %', r; end if;
   -- cancel frees seats and records the refund

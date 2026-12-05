@@ -5,8 +5,8 @@ const root = $('#root');
 const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null'), set: (v) => v ? sessionStorage.setItem('auc-staff', JSON.stringify(v)) : sessionStorage.removeItem('auc-staff') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
-const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
-const menu = () => { const me = (S.get() || {}).staff || {}; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
+const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
+const menu = () => { const me = (S.get() || {}).staff || {}; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
 
 function shell(cur, html, title) {
   const me = S.get().staff;
@@ -247,31 +247,193 @@ async function approvals() {
 }
 
 // ---------- Settings ----------
-async function settings() {
-  shell('settings', '<h1>Settings</h1><p class="loading">Loading</p>', 'Settings');
-  // Only settings that a feature of this app already uses. Others are added with their feature.
+// ---------- Admin settings (process 8): rules, staff and roles, guides, suppliers, message templates ----------
+const ADMIN_VIEWS = [['rules', 'Rules and targets'], ['staff', 'Staff and roles'], ['guides', 'Guides'], ['suppliers', 'Suppliers'], ['templates', 'Message templates']];
+const GROUP_NOTE = { 'Booking Rules': 'How long seats are held while a guest pays, and when the minimum is checked. Each tour\'s own minimum and group size are set in Tour design.',
+  'Cancellation Rules': 'What a guest gets back when they cancel. Bookings already paid keep the terms shown when they paid.',
+  'Response Targets': 'How fast guests, health questions and public reviews must get an answer. The queue, Reviews and the weekly summary use these.',
+  'Service Rules': 'When a low score opens a recovery case, and when a request the guest stopped answering is closed.',
+  'Targets': 'The goals the weekly summary measures each number against.' };
+async function settings(view) {
+  const v = ADMIN_VIEWS.find(([k]) => k === view) ? view : 'rules';
+  shell('settings', '<h1>Admin settings</h1><p class="loading">Loading</p>', 'Admin settings');
+  if (!isMD()) { pane(`<h1>Admin settings</h1>${notice('Only the managing director can open Admin settings.')}`); return; }
+  const bar = `<h1>Admin settings</h1><p class="muted">The rules, people, suppliers and messages the system works by. A saved change applies from now on.</p>
+    <nav class="views" aria-label="Admin areas">${ADMIN_VIEWS.map(([k, l]) => `<a href="#/settings/${k}" ${k === v ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+  if (v === 'rules') return adminRules(bar);
+  if (v === 'staff') return adminStaff(bar);
+  if (v === 'guides') return adminGuides(bar);
+  if (v === 'suppliers') return adminSuppliers(bar);
+  return adminTemplates(bar);
+}
+const okMsg = (el, t) => { el.innerHTML = notice(t, 'ok'); };
+async function adminRules(bar) {
+  // Only settings that a feature of this app uses. Others are added with their feature.
   const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'low_score', 'review_reply_hours', 'health_reply_hours', 'target_reply_minutes', 'target_online_percent', 'target_fill_percent', 'target_score', 'target_reviews_percent'];
   const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
-  const md = isMD();
-  pane(`<h1>Settings</h1><p class="muted">${md ? 'Changes apply to new bookings and checks straight away.' : 'Only the managing director can change settings.'}</p>
-  ${groups.map((g, gi) => `<form class="card" data-g="${gi}" novalidate><h2>${esc(sentence(g))}</h2><div class="two">
-    ${all.filter((s) => s.category === g).map((s) => field({ id: 's-' + s.name, label: s.description + (s.unit ? ` (${s.unit})` : ''), value: s.value, attrs: `inputmode="decimal" class="narrow" data-name="${s.name}" ${md ? '' : 'disabled'}` })).join('')}</div>
-    ${md ? `<div data-msg></div><div class="row"><button class="btn" type="submit">Save ${esc(g.toLowerCase())}</button></div>` : ''}</form>`).join('')}`);
+  pane(`${bar}${groups.map((g, gi) => `<form class="card" data-g="${gi}" novalidate aria-labelledby="g${gi}"><h2 id="g${gi}">${esc(sentence(g))}</h2><p class="muted">${esc(GROUP_NOTE[g] || '')}</p><div class="two">
+    ${all.filter((s) => s.category === g).map((s) => field({ id: 's-' + s.name, label: s.description + (s.unit ? ` (${s.unit})` : ''), value: s.value, attrs: `inputmode="decimal" class="narrow" data-name="${s.name}"` })).join('')}</div>
+    <div data-msg></div><div class="row"><button class="btn" type="submit">Save ${esc(g.toLowerCase())}</button></div></form>`).join('')}`);
   root.querySelectorAll('form[data-g]').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = f.querySelector('[data-msg]'); msg.innerHTML = ''; const btn = e.submitter;
     let ok = true;
     for (const i of f.querySelectorAll('input')) {
-      const v = Number(i.value);
-      const bad = i.value.trim() === '' || !Number.isFinite(v) || v < 0 ? 'Enter a number of 0 or more' : (i.name.endsWith('percent') && v > 100 ? 'A percentage cannot be more than 100' : '');
+      const n = Number(i.value);
+      const bad = i.value.trim() === '' || !Number.isFinite(n) || n < 0 ? 'Enter a number of 0 or more' : (i.name.endsWith('percent') && n > 100 ? 'A percentage cannot be more than 100' : (i.name.endsWith('score') && n > 5 ? 'Scores go from 0 to 5' : ''));
       setErr(i.id, bad); if (bad) ok = false;
     }
     if (!ok) { f.querySelector('[aria-invalid="true"]').focus(); return; }
     const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
-    try { for (const i of f.querySelectorAll('input')) await call('PUT', '/staff/settings/' + i.dataset.name, { value: Number(i.value) }); msg.innerHTML = notice('Saved.', 'ok'); }
+    try { for (const i of f.querySelectorAll('input')) { try { await call('PUT', '/staff/settings/' + i.dataset.name, { value: Number(i.value) }); } catch (err) { setErr(i.id, err.message); throw err; } } okMsg(msg, 'Saved. Applies from now on.'); }
     catch (err) { msg.innerHTML = notice(err.message); }
     btn.disabled = false; btn.textContent = label;
+  }));
+}
+const staffForm = (id, x, roles) => `<div class="two">
+    ${field({ id: id + 'n', label: 'Full name', value: x.full_name || '', attrs: 'autocomplete="off"' })}
+    ${x.id ? `<div class="field"><label for="${id}e">Work email</label><input id="${id}e" value="${esc(x.email)}" disabled></div>` : field({ id: id + 'e', label: 'Work email', type: 'email', attrs: 'autocomplete="off"' })}
+    ${choose({ id: id + 'r', label: 'Role', options: roles.map((r) => [r, r]), value: x.role || 'Customer Care' })}
+    ${field({ id: id + 'p', label: 'Phone (optional)', value: x.phone || '' })}
+    ${field({ id: id + 'l', label: 'Languages (optional)', value: x.languages || '', hint: 'For guides, the languages they lead in' })}
+  </div>
+  <label class="check"><input type="checkbox" id="${id}h" ${x.health_access ? 'checked' : ''}><span><b>May read health questions</b><br><span class="small muted">Sensitive data. Only people on the trained health team.</span></span></label>
+  <div id="${id}m"></div>`;
+const readStaff = (id) => ({ full_name: $('#' + id + 'n').value.trim(), email: ($('#' + id + 'e') || {}).value, role: $('#' + id + 'r').value, phone: $('#' + id + 'p').value.trim(), languages: $('#' + id + 'l').value.trim(), health_access: $('#' + id + 'h').checked });
+// Saves; on the health confirmation, shows the question once and resends with the answer.
+async function saveStaff(method, path, body, id, btn, onDone) {
+  const msg = $('#' + id + 'm'); const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
+  try { const r = await call(method, path, body); onDone(r); }
+  catch (err) {
+    if (err.data && err.data.confirm === 'health') {
+      msg.innerHTML = `${notice('Health questions are sensitive data. Only people on the trained health team may see them.', '')}<div class="row"><button type="button" class="btn" id="${id}yes">Yes, they are on the health team. Save</button><button type="button" class="btn ghost" id="${id}no">Go back</button></div>`;
+      $('#' + id + 'yes').addEventListener('click', () => saveStaff(method, path, { ...body, health_confirmed: true }, id, btn, onDone));
+      $('#' + id + 'no').addEventListener('click', () => { msg.innerHTML = ''; $('#' + id + 'h').checked = false; });
+    } else msg.innerHTML = notice(err.message);
+  }
+  btn.disabled = false; btn.textContent = label;
+}
+async function adminStaff(bar) {
+  const { staff, roles } = await call('GET', '/staff/admin/staff');
+  const me = S.get().staff;
+  pane(`${bar}<section class="card" aria-labelledby="sth"><h2 id="sth">Staff and roles</h2><p class="muted">Who works in the console, their role, and who may read guests' health questions. Guides use the guide app.</p>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Health questions</th><th scope="col">Status</th><th scope="col"><span class="sr">Edit</span></th></tr></thead><tbody>
+    ${staff.map((x) => `<tr data-id="${x.id}"><td><b>${esc(x.full_name)}</b><br><span class="small muted">${esc(x.email)}</span></td><td>${esc(x.role)}</td><td>${x.health_access ? '<span class="chip">Yes</span>' : '<span class="muted">No</span>'}</td>
+      <td>${x.is_active ? (x.has_password ? '<span class="chip green">Active</span>' : '<span class="chip">No password yet</span>') : '<span class="chip grey">Removed</span>'}</td><td><button type="button" class="linkbtn" data-edit="${x.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>
+    <div id="edit"></div></section>
+  <form class="card" id="addf" novalidate aria-labelledby="adh"><h2 id="adh">Add a staff member</h2>${staffForm('a', {}, roles)}
+    <div class="row"><button class="btn" type="submit">Add and make a first password</button></div></form>`);
+  $('#addf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const v = readStaff('a');
+    setErr('an', v.full_name.length >= 2 ? '' : 'Enter the full name'); setErr('ae', validEmail(v.email) ? '' : 'Enter their work email');
+    const badf = $('#addf [aria-invalid="true"]'); if (badf) { badf.focus(); return; }
+    await saveStaff('POST', '/staff/admin/staff', v, 'a', e.submitter, (r) => {
+      $('#addf').innerHTML = `<h2 id="adh">${esc(r.staff.full_name)} added</h2>${notice(`Their first password is ${r.password}. It is shown only now: pass it on privately and ask them to sign in with their work email.`, 'ok')}
+        <div class="row"><a class="btn ghost" href="#/settings/staff" id="again">Back to the list</a></div>`;
+      $('#again').addEventListener('click', (ev) => { ev.preventDefault(); settings('staff'); }); $('#adh').focus?.();
+    });
+  });
+  $('#pane').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+    const x = staff.find((y) => y.id === b.dataset.edit); const self = x.email === me.email;
+    $('#edit').innerHTML = `<form id="ef" novalidate aria-labelledby="efh" class="stack"><h3 id="efh">Edit ${esc(x.full_name)}</h3>${staffForm('e', x, roles)}
+      <div class="row"><button class="btn" type="submit">Save changes</button><button class="btn ghost" type="button" id="epw">New password</button>
+      ${self ? '<span class="small muted">You cannot remove your own access.</span>' : `<button class="btn ghost" type="button" id="erm">${x.is_active ? 'Remove from staff' : 'Restore'}</button>`}</div></form>`;
+    $('#en').focus();
+    $('#ef').addEventListener('submit', async (e) => {
+      e.preventDefault(); const v = readStaff('e'); setErr('en', v.full_name.length >= 2 ? '' : 'Enter the full name'); if (v.full_name.length < 2) { $('#en').focus(); return; }
+      await saveStaff('PUT', '/staff/admin/staff/' + x.id, v, 'e', e.submitter, () => settings('staff'));
+    });
+    $('#epw').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try { const r = await call('POST', `/staff/admin/staff/${x.id}/password`); $('#em').innerHTML = notice(`New password for ${x.full_name}: ${r.password}. Shown only now; their open sessions are ended.`, 'ok'); }
+      catch (err) { $('#em').innerHTML = notice(err.message); }
+      e.target.disabled = false;
+    });
+    const rm = $('#erm');
+    if (rm) rm.addEventListener('click', async (e) => {
+      if (x.is_active && !e.target.dataset.sure) { e.target.dataset.sure = '1'; e.target.textContent = 'Yes, remove'; $('#em').innerHTML = notice(`${x.full_name} will no longer be able to sign in. Their past work stays on record.`, ''); return; }
+      await saveStaff('PUT', '/staff/admin/staff/' + x.id, { is_active: !x.is_active }, 'e', e.target, () => settings('staff'));
+    });
+  }));
+}
+async function adminGuides(bar) {
+  const { guides, destinations } = await call('GET', '/staff/admin/guides');
+  pane(`${bar}<p class="muted">What each guide knows and the days they cannot work. Tour management only offers guides who cover the destination and are free on the dates. Add a guide under Staff and roles.</p>
+  ${guides.map((g, i) => `<form class="card" data-guide="${g.id}" novalidate aria-labelledby="gh${i}"><div class="row spread"><h2 id="gh${i}">${esc(g.full_name)}</h2>${g.is_active ? `<span class="chip ${g.upcoming_trips ? 'green' : ''}">${g.upcoming_trips} upcoming ${g.upcoming_trips === 1 ? 'trip' : 'trips'}</span>` : '<span class="chip grey">Removed</span>'}</div>
+    <fieldset><legend>Destinations they know</legend><div class="checks">${destinations.map((d) => `<label class="check"><input type="checkbox" value="${d.id}" ${g.destination_ids.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}</div><span class="err" id="gd${i}-e" hidden></span></fieldset>
+    ${field({ id: 'gl' + i, label: 'Languages', value: g.languages || '' })}
+    <div data-msg></div><div class="row"><button class="btn" type="submit">Save guide</button></div>
+    <h3>Cannot work on</h3>${g.days_off.length ? `<ul class="ticks">${g.days_off.map((d) => `<li>${day(d.from_date)}${d.to_date !== d.from_date ? ' to ' + day(d.to_date) : ''}${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ''} <button type="button" class="linkbtn" data-off="${d.id}">Remove</button></li>`).join('')}</ul>` : '<p class="muted">No days off recorded.</p>'}
+    <div class="two">${field({ id: 'gf' + i, label: 'First day off', type: 'date' })}${field({ id: 'gt' + i, label: 'Last day off', type: 'date', hint: 'Leave empty for one day' })}${field({ id: 'gn' + i, label: 'Note (optional)' })}</div>
+    <div data-offmsg></div><div class="row"><button class="btn ghost" type="button" data-addoff>Add days off</button></div></form>`).join('')}`);
+  $('#pane').querySelectorAll('form[data-guide]').forEach((f, i) => {
+    const id = f.dataset.guide; const msg = f.querySelector('[data-msg]'), offmsg = f.querySelector('[data-offmsg]');
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); const ids = [...f.querySelectorAll('fieldset input:checked')].map((x) => x.value);
+      const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+      try { await call('PUT', '/staff/admin/guides/' + id, { destination_ids: ids, languages: $('#gl' + i).value.trim() }); okMsg(msg, ids.length ? 'Saved.' : 'Saved. With no destinations, this guide cannot be assigned to any departure.'); }
+      catch (err) { msg.innerHTML = notice(err.message); }
+      btn.disabled = false; btn.textContent = 'Save guide';
+    });
+    f.querySelector('[data-addoff]').addEventListener('click', async (e) => {
+      const from = $('#gf' + i).value, to = $('#gt' + i).value || from; setErr('gf' + i, from ? '' : 'Pick the first day'); setErr('gt' + i, to >= from ? '' : 'The last day cannot be before the first');
+      if (!from || to < from) return;
+      e.target.disabled = true;
+      try { await call('POST', `/staff/admin/guides/${id}/days-off`, { from_date: from, to_date: to, note: $('#gn' + i).value.trim() }); await settings('guides'); }
+      catch (err) { offmsg.innerHTML = notice(err.message); e.target.disabled = false; }
+    });
+    f.querySelectorAll('[data-off]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true; try { await call('DELETE', `/staff/admin/guides/${id}/days-off/${b.dataset.off}`); await settings('guides'); } catch (err) { offmsg.innerHTML = notice(err.message); b.disabled = false; }
+    }));
+  });
+}
+const supplierForm = (id, x, types, destinations) => `<div class="two">
+    ${field({ id: id + 'n', label: 'Name', value: x.name || '' })}
+    ${choose({ id: id + 't', label: 'Supplies', options: types.map((t) => [t, t]), value: x.supplier_type || 'Transport' })}
+    ${choose({ id: id + 'd', label: 'Where', options: [['', 'Anywhere'], ...destinations.map((d) => [d.id, d.name])], value: x.destination_id || '' })}
+    ${field({ id: id + 'p', label: 'Phone (optional)', value: x.phone || '' })}
+    ${field({ id: id + 'e', label: 'Email (optional)', type: 'email', value: x.email || '' })}</div><div id="${id}m"></div>`;
+const readSupplier = (id) => ({ name: $('#' + id + 'n').value.trim(), supplier_type: $('#' + id + 't').value, destination_id: $('#' + id + 'd').value || null, phone: $('#' + id + 'p').value.trim(), email: $('#' + id + 'e').value.trim() });
+async function adminSuppliers(bar) {
+  const { suppliers, types, destinations } = await call('GET', '/staff/admin/suppliers');
+  pane(`${bar}<section class="card" aria-labelledby="suh"><h2 id="suh">Suppliers</h2><p class="muted">The companies you book trips with. Record them once; pick them in each trip's preparation checklist. What they supply must be one of: ${types.join(', ')}.</p>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Supplies</th><th scope="col">Where</th><th scope="col">Used in</th><th scope="col">Status</th><th scope="col"><span class="sr">Edit</span></th></tr></thead><tbody>
+    ${suppliers.map((x) => `<tr><td><b>${esc(x.name)}</b>${x.phone || x.email ? `<br><span class="small muted">${esc([x.phone, x.email].filter(Boolean).join(' · '))}</span>` : ''}</td><td>${esc(x.supplier_type)}</td><td>${esc(x.destination || 'Anywhere')}</td><td>${x.used_in} ${x.used_in === 1 ? 'trip' : 'trips'}</td><td>${x.is_active ? '<span class="chip green">Active</span>' : '<span class="chip grey">Not used</span>'}</td><td><button type="button" class="linkbtn" data-edit="${x.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>
+    <div id="edit"></div></section>
+  <form class="card" id="addf" novalidate aria-labelledby="ash"><h2 id="ash">Add a supplier</h2>${supplierForm('a', {}, types, destinations)}<div class="row"><button class="btn" type="submit">Add supplier</button></div></form>`);
+  const save = async (method, path, id, btn, extra = {}) => {
+    const v = { ...readSupplier(id), ...extra }; setErr(id + 'n', v.name.length >= 2 ? '' : 'Enter the supplier\'s name'); setErr(id + 'e', !v.email || validEmail(v.email) ? '' : 'Enter an email address like name@example.com');
+    const badf = $('#' + id + 'n').closest('form').querySelector('[aria-invalid="true"]'); if (badf) { badf.focus(); return; }
+    const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
+    try { await call(method, path, v); await settings('suppliers'); } catch (err) { $('#' + id + 'm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
+  };
+  $('#addf').addEventListener('submit', (e) => { e.preventDefault(); save('POST', '/staff/admin/suppliers', 'a', e.submitter); });
+  $('#pane').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+    const x = suppliers.find((y) => y.id === b.dataset.edit);
+    $('#edit').innerHTML = `<form id="ef" novalidate class="stack" aria-labelledby="efh"><h3 id="efh">Edit ${esc(x.name)}</h3>${supplierForm('e', x, types, destinations)}
+      <div class="row"><button class="btn" type="submit">Save changes</button><button class="btn ghost" type="button" id="erm">${x.is_active ? 'Stop using' : 'Use again'}</button></div></form>`;
+    $('#en').focus();
+    $('#ef').addEventListener('submit', (e) => { e.preventDefault(); save('PUT', '/staff/admin/suppliers/' + x.id, 'e', e.submitter); });
+    $('#erm').addEventListener('click', (e) => save('PUT', '/staff/admin/suppliers/' + x.id, 'e', e.target, { is_active: !x.is_active }));
+  }));
+}
+async function adminTemplates(bar) {
+  const { templates } = await call('GET', '/staff/admin/templates');
+  pane(`${bar}<p class="muted">What the system sends to guests, and the replies staff start from. Words in braces are filled in for each guest, so they must stay. Square brackets mark what staff fill in by hand.</p>
+  ${templates.map((t, i) => `<form class="card" data-code="${esc(t.code)}" novalidate aria-labelledby="th${i}"><div class="row spread"><h2 id="th${i}">${esc(t.name)}</h2><span class="chip ${t.audience === 'Guest' ? 'green' : ''}">${t.audience === 'Guest' ? 'Sent to guests' : 'Staff reply'}</span></div>
+    ${field({ id: 'tn' + i, label: 'Name', value: t.name })}
+    ${area({ id: 'tb' + i, label: 'Message', value: t.body, rows: 3, hint: t.required_fields.length ? 'Must keep: ' + t.required_fields.map((f) => '{' + f + '}').join(' ') : 'No fields to keep' })}
+    <div data-msg></div><div class="row"><button class="btn" type="submit">Save template</button>${t.updated_by ? `<span class="small muted">Last changed by ${esc(t.updated_by)}, ${when(t.updated_at)}</span>` : ''}</div></form>`).join('')}`);
+  $('#pane').querySelectorAll('form[data-code]').forEach((f, i) => f.addEventListener('submit', async (e) => {
+    e.preventDefault(); const t = templates[i]; const body = $('#tb' + i).value.trim(), name = $('#tn' + i).value.trim();
+    const missing = t.required_fields.filter((x) => !body.includes('{' + x + '}'));
+    setErr('tn' + i, name.length >= 2 ? '' : 'Enter a name'); setErr('tb' + i, body.length < 10 ? 'Write the message' : missing.length ? 'The message must keep ' + missing.map((x) => '{' + x + '}').join(', ') : '');
+    const badf = f.querySelector('[aria-invalid="true"]'); if (badf) { badf.focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving'; const msg = f.querySelector('[data-msg]');
+    try { await call('PUT', '/staff/admin/templates/' + t.code, { name, body }); okMsg(msg, 'Saved. New messages use it from now on.'); }
+    catch (err) { msg.innerHTML = notice(err.message); }
+    btn.disabled = false; btn.textContent = 'Save template';
   }));
 }
 
@@ -600,7 +762,7 @@ async function route() {
     else if (page === 'queue') await queue();
     else if (page === 'reviews') await reviews();
     else if (page === 'approvals') await approvals();
-    else if (page === 'settings') await settings();
+    else if (page === 'settings') await settings(id);
     else if (page === 'health') await healthQueue();
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();

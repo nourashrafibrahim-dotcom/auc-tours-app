@@ -125,8 +125,9 @@ if (process.env.E2E_CC_PW) {
   await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('#addf');
   await s.click('text=Approvals'); await s.waitForSelector('text=Waiting');
   ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);
-  await s.click('.side >> text=Settings'); await s.waitForSelector('form[data-g]');
-  ok('lina settings read-only', await s.isDisabled('#s-hold_minutes'));
+  ok('lina has no Admin settings', (await s.locator('.side >> text=Admin settings').count()) === 0);
+  await s.goto(base + '/staff.html#/settings'); await s.waitForSelector('.note');
+  ok('lina cannot open Admin settings by address', (await s.textContent('#pane')).includes('Only the managing director'));
   await s.click('.side >> text=Tour design'); await s.waitForSelector('#pane article');
   ok('lina sees tours but cannot create', (await s.locator('text=New tour').count()) === 0);
   await s.click('#pane article >> text=View >> nth=0'); await s.waitForSelector('#tf');
@@ -140,12 +141,44 @@ if (process.env.E2E_MD_PW) {
   await s.click('[data-d="Approved"] >> nth=0'); await s.waitForSelector('text=Approved.');
   ok('hassan approves one', (await s.locator('[data-d="Approved"]').count()) === before - 1);
   await s.screenshot({ path: shots + '/10-staff-approvals.png', fullPage: true });
-  await s.click('.side >> text=Settings'); await s.waitForSelector('form[data-g]');
+  await s.click('.side >> text=Admin settings'); await s.waitForSelector('form[data-g]');
   await s.fill('#s-partial_refund_percent', '150'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]');
   ok('settings validation', await s.isVisible('#s-partial_refund_percent-e'));
   await s.fill('#s-partial_refund_percent', '50'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]'); await s.waitForSelector('text=Saved');
   ok('settings save', true);
   await s.screenshot({ path: shots + '/11-staff-settings.png', fullPage: true });
+  // Staff and roles: health access needs the confirmation, first password shown once
+  await s.click('.views >> text=Staff and roles'); await s.waitForSelector('#addf');
+  await s.click('#addf button[type=submit]'); ok('add staff validation', await s.isVisible('#an-e') && await s.isVisible('#ae-e'));
+  await s.fill('#an', 'Nour Test'); await s.fill('#ae', 'nour.test@auctours.example'); await s.selectOption('#ar', 'Customer Care'); await s.check('#ah');
+  await s.click('#addf button[type=submit]'); await s.waitForSelector('#ayes');
+  ok('health access asks for confirmation', (await s.textContent('#am')).includes('trained health team'));
+  await s.screenshot({ path: shots + '/30-admin-health-confirm.png', fullPage: true });
+  await s.click('#ayes'); await s.waitForSelector('text=first password');
+  ok('first password shown once', /password is [A-Za-z0-9]{12}/.test(await s.textContent('#addf')));
+  await s.click('#again'); await s.waitForSelector('tr:has-text("Nour Test")');
+  ok('new staff listed with health access', (await s.textContent('tr:has-text("Nour Test")')).includes('Yes'));
+  await s.click('tr:has-text("Nour Test") >> text=Edit'); await s.waitForSelector('#ef');
+  await s.click('#erm'); await s.waitForSelector('text=Yes, remove'); await s.click('#erm'); await s.waitForSelector('tr:has-text("Nour Test"):has-text("Removed")');
+  ok('staff removed', true);
+  // Guides: a day off during an assigned trip is refused
+  await s.click('.views >> text=Guides'); await s.waitForSelector('form[data-guide]');
+  ok('guides listed with destinations', (await s.locator('form[data-guide]').count()) >= 3);
+  const karimForm = s.locator('form[data-guide]:has-text("Karim Mansour")');
+  await karimForm.locator('input[type=date] >> nth=0').fill('2026-12-11'); await karimForm.locator('[data-addoff]').click(); await s.waitForSelector('text=change the guide in Tour management first');
+  ok('day off during a trip refused', true);
+  await karimForm.locator('input[type=date] >> nth=0').fill('2027-03-10'); await karimForm.locator('[data-addoff]').click(); await s.waitForSelector('text=10 Mar');
+  ok('day off added', (await s.locator('form[data-guide]:has-text("Karim Mansour")').textContent()).includes('10 Mar'));
+  await s.screenshot({ path: shots + '/31-admin-guides.png', fullPage: true });
+  // Suppliers and templates
+  await s.click('.views >> text=Suppliers'); await s.waitForSelector('#addf');
+  await s.fill('#an', 'Siwa eco-lodge'); await s.selectOption('#at', 'Accommodation'); await s.selectOption('#ad', { label: 'Siwa Oasis' }); await s.click('#addf button[type=submit]');
+  await s.waitForSelector('tr:has-text("Siwa eco-lodge")'); ok('supplier added', true);
+  await s.click('.views >> text=Message templates'); await s.waitForSelector('form[data-code]');
+  await s.fill('#tb0', 'Hello there.'); await s.click('form[data-code] >> nth=0 >> button[type=submit]');
+  ok('template must keep fields', (await s.textContent('#tb0-e')).includes('must keep'));
+  await s.screenshot({ path: shots + '/32-admin-templates.png', fullPage: true });
+  await s.click('.side >> text=Tour management'); await s.waitForSelector('#addf');
   // Tour design: create a draft, publish needs content, then travellers see it
   await s.click('.side >> text=Tour design'); await s.waitForSelector('text=New tour');
   ok('design lists 3 tours', (await s.locator('#pane article').count()) === 3);

@@ -180,3 +180,4 @@ table.edit input, table.edit select { min-width: 110px; min-height: var(--tap); 
 .progress .done .dot { background: var(--green); border-color: var(--green); }
 .progress .next .dot { border-color: var(--navy); }
 .progress b { display: block; }
+.checks { display: grid; gap: 4px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }

@@ -1,0 +1,43 @@
+# AUC Tours database
+
+Postgres on Supabase. Built from the team's ER model plus five gaps found when the model was checked against the process maps.
+
+## How changes work
+
+- Every change to the tables is a new file in `supabase/migrations/`, named `<timestamp>_<what>.sql`. Files run in name order. A file that has already run is never edited; a fix is a new file.
+- Sample data lives in `scripts/gen_seed.py`. Run `python3 scripts/gen_seed.py` to rebuild `supabase/seed.sql`.
+- `tests/db/run.sh` builds a throwaway database, runs every migration and the seed, then runs `tests/db/checks.sql`.
+
+## Tables
+
+| Area | Tables | ER model |
+|---|---|---|
+| People | tourist, staff, guide_destination, guide_day_off | Tourist, Staff. guide_destination and guide_day_off are new (gap E3, Admin Guides section) |
+| Tours | destination, tour, tour_itinerary_day, tour_inclusion | Tour. destination (gap) and tour_itinerary_day (gap E1) are new; tour_inclusion holds the included and not included lists |
+| Trips | trip, trip_milestone, trip_preparation, supplier | Trip, Trip Milestone, Trip Preparation, Supplier |
+| Bookings | booking, booking_traveller | Booking, Booking Traveller |
+| Health | health_question | Health Question (question and answer stored encrypted by the API) |
+| Feedback | feedback, public_review | Feedback, Public Review |
+| Requests | request, request_update | Request, Request Update. request also carries the managing director's approval |
+| Admin | setting, message_template | Setting. message_template is new (gap E4) |
+
+`trip_seats` is a view: seats left are always counted from live bookings, never stored.
+
+## Differences from the ER model
+
+1. Staff role adds Health Team, and staff has a health_access flag (gap E2).
+2. Tour has a destination (gap) and a published_at date (draft until published in Tour design).
+3. Trip Preparation item types add Transport, Accommodation and Meals, the three the prototype checklist uses.
+4. Request carries approval_status, approval_amount, decided_by and decided_at, so refund exceptions and remedies can wait for sign-off without a separate table.
+5. health_question accepts a guest who is not signed in (asker_name, asker_email), as the prototype does.
+6. Tourist and Staff have auth_user_id, the link to the sign-in system.
+
+## Rules the database enforces
+
+- A booking cannot take more seats than the trip has left (trigger `booking_seats`).
+- Minimum travellers cannot exceed group size; scores are 1 to 5; health questions need consent.
+- Row level security is on for every table with no policies, so the browser's public key reads nothing. Only the API, using the server key kept in Vercel, reads and writes.
+
+## Sample data
+
+Matches the published prototype: 3 tours, 12 departures with the same seats left, Hannah Clarke (AT-4182, 2 travellers, White & Black 10 Dec) and Klaus Becker (AT-4120, Safaga 14 Dec), 5 staff, 6 suppliers, preparation costs for 3 trips, 15 settings, 7 message templates, 2 approvals waiting. Names of the other sample travellers are invented. New booking references start at AT-4201.

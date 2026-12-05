@@ -1,0 +1,12 @@
+{
+  "name": "auc-tours-app",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test tests/api/*.test.js"
+  },
+  "dependencies": {
+    "postgres": "^4.2.0"
+  }
+}

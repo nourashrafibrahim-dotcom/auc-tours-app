@@ -6,3 +6,4 @@ dropdb --if-exists $DB && createdb $DB
 for f in $(ls supabase/migrations/*.sql | sort); do psql -q -v ON_ERROR_STOP=1 -d $DB -f "$f"; done
 psql -q -v ON_ERROR_STOP=1 -d $DB -f supabase/seed.sql
 psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/checks.sql
+psql -q -v ON_ERROR_STOP=1 -d $DB -f tests/db/rules.sql

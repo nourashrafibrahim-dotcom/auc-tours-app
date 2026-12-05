@@ -18,8 +18,8 @@ begin
   if n <> 10 then raise exception 'wb 10 Dec guest list: %', n; end if;
   -- Overbooking is refused.
   begin
-    insert into booking(tourist_id,trip_id,num_travellers,total_amount)
-    select (select id from tourist where email='klaus.becker@example.com'), t.id, 1, 9500 from trip t join tour o on o.id=t.tour_id where o.code='wb' and t.start_date='2026-12-17';
+    insert into booking(reference,tourist_id,trip_id,num_travellers,total_amount)
+    select 'AT-TEST', (select id from tourist where email='klaus.becker@example.com'), t.id, 1, 9500 from trip t join tour o on o.id=t.tour_id where o.code='wb' and t.start_date='2026-12-17';
     raise exception 'overbooking was allowed';
   exception when sqlstate 'P0001' then
     if sqlerrm = 'overbooking was allowed' then raise; end if;

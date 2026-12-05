@@ -5,7 +5,7 @@ const root = $('#root');
 const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null'), set: (v) => v ? sessionStorage.setItem('auc-staff', JSON.stringify(v)) : sessionStorage.removeItem('auc-staff') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
-const MENU = [['queue', 'Service queue'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
+const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
 const menu = () => (S.get() || {}).staff?.health_access ? [...MENU, ['health', 'Health questions']] : MENU;
 
 function shell(cur, html, title) {
@@ -145,7 +145,7 @@ async function approvals() {
 async function settings() {
   shell('settings', '<h1>Settings</h1><p class="loading">Loading</p>', 'Settings');
   // Only settings that a feature of this app already uses. Others are added with their feature.
-  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'health_reply_hours'];
+  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'low_score', 'review_reply_hours', 'health_reply_hours'];
   const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
   const md = isMD();
@@ -424,6 +424,33 @@ async function request(ref) {
 }
 const agoBetween = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
 
+// ---------- Reviews (process 6): the managing director answers public reviews ----------
+const starsOf = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+async function reviews() {
+  shell('reviews', '<h1>Reviews</h1><p class="loading">Loading</p>', 'Reviews');
+  const { reviews: all } = await call('GET', '/staff/reviews');
+  const open = all.filter((v) => !v.replied_at), done = all.filter((v) => v.replied_at);
+  const card = (v) => `<div class="card soft" id="v-${v.id}">
+    <div class="row spread"><h3>${esc(v.author_name)} ${starsOf(v.rating)}</h3>${v.replied_at ? `<span class="chip ${v.in_time ? 'green' : 'grey'}">${v.in_time ? 'Answered in time' : 'Answered late'}</span>` : v.overdue ? '<span class="chip red">Reply overdue</span>' : `<span class="chip">Reply by ${when(v.due_at)}</span>`}</div>
+    <p class="small muted">${esc(v.tour || 'Tour')}${v.start_date ? ', ' + day(v.start_date) : ''}${v.booking ? ', booking ' + esc(v.booking) : ''}. Posted ${when(v.posted_at)}.${v.score ? ` Private score ${v.score} of 5.` : ''}${v.request_reference ? ` <a href="#/queue/${esc(v.request_reference)}">Recovery case ${esc(v.request_reference)}</a>.` : ''}</p>
+    <p>${esc(v.review_text)}</p>
+    ${v.replied_at ? `<div class="note ok"><b>Public reply</b> <span class="small">by ${esc(v.replied_by || '')}, ${when(v.replied_at)}</span><br>${esc(v.reply_text)}</div>`
+      : isMD() ? `<form data-id="${v.id}" novalidate><div class="field"><label for="r-${v.id}">Public reply</label><textarea id="r-${v.id}" rows="3"></textarea><span class="err" id="r-${v.id}-e" hidden></span></div>
+         <div data-msg></div><div class="row"><button class="btn" type="submit">Post reply</button></div><p class="small muted">Posting puts the reply on the tour page for every visitor.</p></form>`
+      : '<p class="small muted">Only the managing director posts public replies.</p>'}</div>`;
+  pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Settings.</p>
+    <section class="card"><h2>Needs an answer (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">All caught up. New reviews show here as they come in.</p>'}</section>
+    <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
+  root.querySelectorAll('form[data-id]').forEach((f) => f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ta = f.querySelector('textarea'), t = ta.value.trim();
+    setErr(ta.id, t.length >= 5 ? '' : 'Write the reply'); if (t.length < 5) { ta.focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Posting';
+    try { await call('POST', `/staff/reviews/${f.dataset.id}/reply`, { reply: t }); await reviews(); $('#v-' + f.dataset.id)?.scrollIntoView(); }
+    catch (err) { f.querySelector('[data-msg]').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Post reply'; }
+  }));
+}
+
 // ---------- Router ----------
 async function route() {
   const s = S.get();
@@ -432,6 +459,7 @@ async function route() {
   try {
     if (page === 'queue' && id) await request(id);
     else if (page === 'queue') await queue();
+    else if (page === 'reviews') await reviews();
     else if (page === 'approvals') await approvals();
     else if (page === 'settings') await settings();
     else if (page === 'health') await healthQueue();

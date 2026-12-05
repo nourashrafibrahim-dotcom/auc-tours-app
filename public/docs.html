@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AUC Tours API</title>
 <style>
@@ -54,7 +55,7 @@
     <p>Holds seats for the time set in Admin (15 minutes by default). Refused if the departure does not have enough seats left.</p>
     <pre>{ "email": "guest@example.com", "trip_id": "…", "travellers": ["First guest", "Second guest"], "pickup": "Hotel name" }</pre></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/pay</code></div>
-    <p>Pays for a held booking. Payments are simulated: no money moves. Card <code>4000 0000 0000 0002</code> is always declined and the seats stay held; any other 16-digit number is accepted.</p>
+    <p>Pays for a held booking. Payments are simulated: no money moves. Card <code>4000 0000 0000 0002</code> is always declined and the seats stay held; any other valid 16-digit card number (for example <code>4242 4242 4242 4242</code>) is accepted. The checkout page also asks for name, expiry and security code; these are checked in the browser and never sent.</p>
     <pre>{ "email": "guest@example.com", "card_number": "4242 4242 4242 4242" }</pre></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/bookings/{reference}?email=…</code></div>
     <p>The booking, its travellers and the refund the guest would get if they cancelled now.</p></div>

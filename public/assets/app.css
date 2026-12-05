@@ -107,6 +107,7 @@ main:focus, #pane:focus { outline: none; }
 .start { align-items: start; }
 .stack { display: grid; gap: 14px; }
 .narrow { max-width: 140px; }
+.pair { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nowrap { flex-wrap: nowrap; }
 .foot a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .linkbtn { background: none; border: 0; font: inherit; font-weight: 600; color: var(--ink); min-height: var(--tap); padding: 0 12px; border-radius: var(--r-control); cursor: pointer; }

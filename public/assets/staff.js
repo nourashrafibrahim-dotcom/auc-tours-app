@@ -46,7 +46,7 @@ async function departures() {
   const { departures: d } = await call('GET', '/staff/departures');
   const upcoming = d.filter((x) => x.status !== 'Cancelled' && x.status !== 'Completed');
   pane(`<div class="row spread"><h1>Tour management</h1><span class="muted">${upcoming.length} departures</span></div>
-  <section class="card"><h2>Departures</h2>${upcoming.length ? '' : '<p class="muted">No departures are planned. Add dates in Tour design.</p>'}<div class="table-wrap" ${upcoming.length ? '' : 'hidden'}><table>
+  <section class="card"><h2>Departures</h2>${upcoming.length ? '' : '<p class="muted">No departures are planned yet.</p>'}<div class="table-wrap" ${upcoming.length ? '' : 'hidden'}><table>
     <thead><tr><th scope="col">Date</th><th scope="col">Tour</th><th scope="col">Seats</th><th scope="col">Minimum</th><th scope="col">Guide</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
     <tbody>${upcoming.map((x) => `<tr><td>${day(x.start_date)}</td><td>${esc(x.tour)}</td><td>${x.booked} of ${x.capacity}</td><td>${minChip(x.minimum)}</td><td>${x.guide ? esc(x.guide) : '<span class="chip">Not assigned</span>'}</td>
       <td><a class="btn ghost" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`).join('')}</tbody></table></div></section>`);

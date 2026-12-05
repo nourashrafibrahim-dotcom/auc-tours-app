@@ -35,7 +35,11 @@ await p.fill('#tn0', 'Test Lead'); await p.fill('#tn1', 'Test Second'); await p.
 await p.screenshot({ path: shots + '/3-checkout.png', fullPage: true });
 await p.click('button[type=submit]'); await p.waitForSelector('#cn');
 ok('pay page shows timer', /\d+:\d\d/.test(await p.textContent('#left')));
+await p.click('button[type=submit]'); ok('empty card form shows 4 errors', (await p.locator('.err:not([hidden])').count()) === 4);
+await p.fill('#nm', 'Test Guest'); await p.fill('#ex', '1230'); ok('expiry formats as MM/YY', (await p.inputValue('#ex')) === '12/30'); await p.fill('#cv', '123');
+await p.fill('#cn', '4242 4242 4242 4241'); await p.click('button[type=submit]'); ok('bad card number refused in browser', await p.isVisible('#cn-e'));
 await p.fill('#cn', '4000 0000 0000 0002'); await p.click('button[type=submit]'); await p.waitForSelector('.note.bad');
+ok('no test-card hint on checkout', !(await p.textContent('main')).includes('4000'));
 ok('declined card message', (await p.textContent('#msg')).includes('declined'));
 await p.screenshot({ path: shots + '/4-pay-declined.png', fullPage: true });
 await p.fill('#cn', '4242 4242 4242 4242'); await p.click('button[type=submit]'); await p.waitForSelector('text=Payment accepted');

@@ -2,7 +2,6 @@ import { $, esc, egp, day, longDay, api, LOGO, notice, field, setErr, validEmail
 
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>TOURS</span></span>';
 const app = $('#app');
-const TEST_DECLINE = '4000 0000 0000 0002';
 let timer = null;
 
 const view = (html, title) => { app.innerHTML = html; document.title = title ? title + ' · AUC Tours' : 'AUC Tours'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
@@ -104,6 +103,8 @@ async function checkout(code, tripId) {
 }
 
 // ---------- Pay ----------
+const luhn = (n) => [...n].reverse().reduce((t, c, i) => { let d = +c; if (i % 2) { d *= 2; if (d > 9) d -= 9; } return t + d; }, 0) % 10 === 0;
+const expOk = (v) => { const m = /^(\d{2})\s*\/\s*(\d{2})$/.exec(v); if (!m || +m[1] < 1 || +m[1] > 12) return false; const now = new Date(); return 2000 + +m[2] > now.getFullYear() || (2000 + +m[2] === now.getFullYear() && +m[1] >= now.getMonth() + 1); };
 async function pay(ref) {
   const s = saved.get();
   if (!s || s.ref !== ref) return view(`<div class="card">${notice('This payment page has expired. Find your booking in My trip.')}<a class="btn ghost" href="#/trip">Go to My trip</a></div>`);
@@ -116,7 +117,12 @@ async function pay(ref) {
   <form class="card" id="f" novalidate>
     <p class="note" role="timer" aria-live="off">Seats held for <b id="left">..:..</b>. After that they go back on sale.</p>
     <fieldset>
-      ${field({ id: 'cn', label: 'Card number', attrs: 'inputmode="numeric" autocomplete="off" maxlength="19"', hint: 'This app does not charge real cards. Use any 16 digits. ' + TEST_DECLINE + ' is always declined.' })}</fieldset>
+      <legend>Card details</legend>
+      ${field({ id: 'nm', label: 'Name on card', attrs: 'autocomplete="cc-name"' })}
+      ${field({ id: 'cn', label: 'Card number', attrs: 'inputmode="numeric" autocomplete="cc-number" maxlength="19"' })}
+      <div class="pair">
+      ${field({ id: 'ex', label: 'Expiry date', hint: 'MM/YY', attrs: 'inputmode="numeric" autocomplete="cc-exp" maxlength="5"' })}
+      ${field({ id: 'cv', label: 'Security code', hint: '3 or 4 digits on the back', attrs: 'inputmode="numeric" autocomplete="cc-csc" maxlength="4"' })}</div></fieldset>
     <div id="msg">${b.payment_status === 'Declined' ? notice('Your last card was declined. Your seats are still held. Try another card.') : ''}</div>
     <button class="btn" type="submit">Pay ${egp(b.total_amount)}</button>
   </form>
@@ -124,11 +130,20 @@ async function pay(ref) {
   const end = new Date(b.hold_expires_at).getTime();
   const tick = () => { const ms = end - Date.now(); if (ms <= 0) { clearInterval(timer); route(); return; } const m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60; const el = $('#left'); if (el) el.textContent = m + ':' + String(sec).padStart(2, '0'); };
   tick(); timer = setInterval(tick, 1000);
+  $('#cn').addEventListener('input', (e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 16); e.target.value = d.replace(/(\d{4})(?=\d)/g, '$1 '); });
+  $('#ex').addEventListener('input', (e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; });
+  $('#cv').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); });
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const card = $('#cn').value.replace(/\s/g, '');
-    if (!/^\d{16}$/.test(card)) { setErr('cn', 'Enter the 16-digit card number'); $('#cn').focus(); return; }
-    setErr('cn', '');
+    const card = $('#cn').value.replace(/\s/g, ''), name = $('#nm').value.trim(), exp = $('#ex').value.trim(), cvc = $('#cv').value.trim();
+    const errs = {
+      nm: name ? '' : 'Enter the name shown on the card',
+      cn: /^\d{16}$/.test(card) && luhn(card) ? '' : 'Enter the 16-digit card number shown on your card',
+      ex: expOk(exp) ? '' : 'Enter a future expiry date as MM/YY',
+      cv: /^\d{3,4}$/.test(cvc) ? '' : 'Enter the 3 or 4-digit security code',
+    };
+    Object.entries(errs).forEach(([k, m]) => setErr(k, m));
+    const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Paying';
     try { await api('POST', `/bookings/${ref}/pay`, { email: s.email, card_number: card }); clearInterval(timer); location.hash = '#/done/' + ref; }
     catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Pay ' + egp(b.total_amount); }
@@ -155,7 +170,7 @@ async function trip() {
   const s = saved.get() || {};
   view(`<h1>My trip</h1>
   <form class="card" id="f" novalidate><fieldset><legend>Find your booking</legend><div class="two">
-    ${field({ id: 'rf', label: 'Booking reference', value: s.ref || '', hint: 'For example AT-4182', attrs: 'autocapitalize="characters"' })}
+    ${field({ id: 'rf', label: 'Booking reference', value: s.ref || '', hint: 'It starts with AT- and is on your confirmation page', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'em', label: 'Email used to book', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}</div></fieldset>
     <div id="msg"></div><div class="row"><button class="btn" type="submit">Find booking</button></div></form>
   <div id="res"></div>`, 'My trip');

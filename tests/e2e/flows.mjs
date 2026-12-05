@@ -203,7 +203,23 @@ for (const [link, h1, text] of [['Contact us', 'Contact us', '+20 2 2795 1234'],
   if (link === 'Privacy notice') await m.screenshot({ path: shots + '/2b-privacy.png', fullPage: true });
   await m.click('[data-back]'); await m.waitForSelector('#pf2');
 }
-await m.click('#out'); await m.waitForSelector('#w-explore');
+await m.waitForSelector('#hc .small:not(:text("Checking"))');
+ok('privacy: no health information shared', (await m.textContent('#hc')).includes('You have not shared any') && (await m.textContent('#nh')) === 'Notifications');
+const [mydata] = await Promise.all([m.waitForEvent('download'), m.click('#dl')]);
+const exported = JSON.parse(await (await import('node:fs/promises')).readFile(await mydata.path(), 'utf8'));
+ok('download my data has profile and bookings', exported.profile.email === 'e2e.account@example.com' && exported.bookings.some((x) => x.reference === accRef) && Array.isArray(exported.requests));
+await m.click('#d1'); await m.waitForSelector('#dp');
+ok('delete asks to confirm and keeps the booking', (await m.textContent('#dx')).includes('booking stays valid') && (await m.textContent('#dx')).includes('cannot be undone'));
+await m.click('#d3'); ok('keep my account returns', await m.isVisible('#d1'));
+await m.click('#d1'); await m.click('#d2'); ok('delete needs the password', await m.isVisible('#dp-e'));
+await m.fill('#dp', 'wrong-pass-999'); await m.click('#d2'); await m.waitForSelector('#dp-e:text("not right")'); ok('wrong password refused', true);
+await m.screenshot({ path: shots + '/7e-delete.png', fullPage: true });
+await m.fill('#dp', 'e2e-pass-123'); await m.click('#d2'); await m.waitForSelector('.intro');
+ok('deleted account starts over at the intro', await m.evaluate(() => !localStorage.getItem('auc-account')) && m.url().endsWith('#/start/1'));
+const relog = await (await fetch(base + '/api/account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'e2e.account@example.com', password: 'e2e-pass-123' }) })).json();
+ok('deleted account cannot sign in', !relog.token);
+const kept = await (await fetch(base + `/api/bookings/${accRef}?email=e2e.account%40example.com`)).json();
+ok('the booking stays valid after deleting the account', kept.booking && kept.booking.reference === accRef);
 await m.goto(base + '/#/settings'); await m.waitForSelector('h2:has-text("Sign in to see your profile")');
 ok('settings asks to sign in when signed out', (await m.locator('#pf2').count()) === 0 && (await m.locator('.menu a').count()) === 3);
 

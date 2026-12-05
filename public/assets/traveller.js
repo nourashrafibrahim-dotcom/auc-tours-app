@@ -785,6 +785,45 @@ async function guestMessages() {
 let settingsNotice = '';
 const tipsCard = () => `<section class="card stack"><h2>Tips</h2><p class="small muted">Turn the first-run tips back on any time from here.</p><button class="btn ghost" type="button" data-tipsagain>Show the tips again</button></section>`;
 app.addEventListener('click', (e) => { if (e.target.closest('[data-tipsagain]')) { const set = localStorage.getItem('auc-tipset'); tipSet(set && set !== 'none' ? set : 'looking'); location.hash = '#/'; } });
+// Settings > Privacy and my data: health consent, a copy of my data, delete my account.
+async function privacyCard(a) {
+  let p; try { p = await api('GET', '/account/privacy'); } catch { $('#hc').innerHTML = '<b>Health information</b><span class="small muted">Could not check right now. Open Settings again to retry.</span>'; return; }
+  const hc = $('#hc'); if (!hc) return;
+  hc.innerHTML = p.health_questions
+    ? `<b>Health information</b><span class="small muted">You agreed that we store your health question${p.health_questions === 1 ? '' : 's'}. Only trained health staff can see ${p.health_questions === 1 ? 'it' : 'them'}.</span><button class="btn ghost" type="button" id="hw">Withdraw consent and delete it</button>`
+    : '<b>Health information</b><span class="small muted">You have not shared any. If you ask our health team a question, it is stored only with your consent.</span>';
+  const hw = $('#hw');
+  if (hw) hw.addEventListener('click', async () => {
+    hw.disabled = true; hw.textContent = 'Deleting';
+    try { const r = await api('POST', '/account/health/withdraw'); hc.innerHTML = `<b>Health information</b>${notice(`Consent withdrawn. ${r.deleted === 1 ? 'Your health question was' : `Your ${r.deleted} health questions were`} deleted.`, 'ok')}`; }
+    catch (err) { $('#dm').innerHTML = notice(err.message); hw.disabled = false; hw.textContent = 'Withdraw consent and delete it'; }
+  });
+  $('#dl').addEventListener('click', async (e) => {
+    const b = e.target; b.disabled = true; b.textContent = 'Preparing your data';
+    try {
+      const data = await api('GET', '/account/export');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const l = document.createElement('a'); l.href = url; l.download = 'auc-tours-my-data.json'; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      $('#dm').innerHTML = notice('Your data was downloaded to this device.', 'ok');
+    } catch (err) { $('#dm').innerHTML = notice(err.message); }
+    b.disabled = false; b.textContent = 'Download my data';
+  });
+  const ask = () => {
+    $('#dx').innerHTML = `<div class="note stack" role="group" aria-labelledby="dq"><b id="dq">Delete your account?</b>
+      <span>${p.upcoming_trips ? `Your ${p.upcoming_trips === 1 ? 'booking stays' : p.upcoming_trips + ' bookings stay'} valid and you can still open ${p.upcoming_trips === 1 ? 'it' : 'them'} under My trips with the reference and email.` : 'Your profile and sign-in are deleted.'} Your health questions are deleted too. This cannot be undone.</span>
+      ${field({ id: 'dp', label: 'Enter your password to confirm', type: 'password', attrs: 'autocomplete="current-password"' })}
+      <div class="row"><button class="btn ghost" type="button" id="d3">Keep my account</button><button class="btn danger" type="button" id="d2">Delete account</button></div></div>`;
+    $('#dp').focus();
+    $('#d3').addEventListener('click', () => { $('#dx').innerHTML = '<button class="btn ghost danger-text" type="button" id="d1">Delete my account</button>'; $('#d1').addEventListener('click', ask); $('#d1').focus(); });
+    $('#d2').addEventListener('click', async (e) => {
+      const pw = $('#dp').value; setErr('dp', pw ? '' : 'Enter your password'); if (!pw) { $('#dp').focus(); return; }
+      e.target.disabled = true; e.target.textContent = 'Deleting';
+      try { await api('POST', '/account/delete', { password: pw }); auth.set(null); localStorage.removeItem('auc-seen'); location.hash = '#/start/1'; }
+      catch (err) { setErr('dp', err.status === 401 ? 'That password is not right' : err.message); $('#dp').focus(); e.target.disabled = false; e.target.textContent = 'Delete account'; }
+    });
+  };
+  $('#d1').addEventListener('click', ask);
+}
 async function settings() {
   const a = auth.get(); const flash = settingsNotice ? notice(settingsNotice, 'ok') : ''; settingsNotice = '';
   if (!a) return view(`<h1 class="h-page">Settings</h1><div class="pad stack">${signInCard('profile')}
@@ -800,6 +839,12 @@ async function settings() {
       ${field({ id: 'cp', label: 'Current password', type: 'password', attrs: 'autocomplete="current-password"' })}
       ${field({ id: 'np', label: 'New password', type: 'password', hint: 'At least 8 characters', attrs: 'autocomplete="new-password"' })}
       <div id="pwm"></div><div class="row"><button class="btn ghost" type="submit">Change password</button></div></form>
+    <section class="card stack" aria-labelledby="nh"><h2 id="nh">Notifications</h2>
+      <div class="row nowrap spread"><span><b>In the app</b><br><span class="small muted">Always on, so you never miss a trip change. Replies and trip updates arrive in Messages.</span></span><span class="chip green">On</span></div></section>
+    <section class="card stack" aria-labelledby="dh"><h2 id="dh">Privacy and my data</h2>
+      <div id="hc" class="stack"><b>Health information</b><span class="small muted">Checking</span></div>
+      <button class="btn ghost" type="button" id="dl">Download my data</button>
+      <div id="dx" class="stack"><button class="btn ghost danger-text" type="button" id="d1">Delete my account</button></div><div id="dm" aria-live="polite"></div></section>
     <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section>
     ${tipsCard()}
     <button class="btn ghost" type="button" id="out">Sign out</button></div>`, 'Settings', { title: 'Settings', back: '#/' });
@@ -821,6 +866,7 @@ async function settings() {
     catch (err) { $('#pwm').innerHTML = notice(err.message); }
     btn.disabled = false; btn.textContent = 'Change password';
   });
+  privacyCard(a);
   $('#out').addEventListener('click', async () => { try { await api('POST', '/account/logout'); } catch { /* the session is dropped on this device anyway */ } auth.set(null); location.hash = '#/welcome'; });
 }
 

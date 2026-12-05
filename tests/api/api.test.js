@@ -18,6 +18,7 @@ test('tour page has itinerary, lists and departures', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.tour.itinerary.length, 4);
   assert.ok(r.body.tour.included.length > 0);
+  assert.match(r.body.tour.departures[0].start_date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal((await call('GET', '/api/tours/nope')).status, 404);
 });
 

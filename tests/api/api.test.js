@@ -52,7 +52,7 @@ test('bad input gives clear errors', async () => {
 
 test('guests see only the public rules; the minimum check is for staff', async () => {
   const s = (await call('GET', '/api/settings')).body.settings;
-  assert.deepEqual(s.map((x) => x.name).sort(), ['full_refund_days', 'health_reply_hours', 'hold_minutes', 'low_score', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes']);
+  assert.deepEqual(s.map((x) => x.name).sort(), ['escalate_minutes', 'full_refund_days', 'health_reply_hours', 'hold_minutes', 'low_score', 'minimum_check_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes']);
   assert.equal(s[0].description, undefined, 'no internal wording for guests');
   assert.equal((await call('GET', '/api/minimum-check')).status, 401);
 });

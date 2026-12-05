@@ -82,6 +82,7 @@ async function checkout(code, tripId) {
       <div id="names" class="stack">${names(1)}</div></fieldset>
     <fieldset><legend>How we reach you</legend>
       ${field({ id: 'em', label: 'Email', type: 'email', hint: 'You need it to find your booking. We also use it to contact you about your trip.', attrs: 'autocomplete="email" required' })}
+      <p class="small muted">How we use your details: <a href="#/privacy">privacy notice</a>.</p>
       ${field({ id: 'ph', label: 'Phone (optional)', type: 'tel', attrs: 'autocomplete="tel"' })}</fieldset>
     <fieldset><legend>Pick-up</legend>
       ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add or change it later in My trip' })}</fieldset>
@@ -131,6 +132,7 @@ async function pay(ref) {
       ${field({ id: 'cv', label: 'Security code', hint: '3 or 4 digits on the back', attrs: 'inputmode="numeric" autocomplete="cc-csc" maxlength="4"' })}</div></fieldset>
     <div id="msg">${b.payment_status === 'Declined' ? notice('Your last card was declined. Your seats are still held. Try another card.') : ''}</div>
     <button class="btn" type="submit">Pay ${egp(b.total_amount)}</button>
+    <p class="small muted">By paying you accept our <a href="#/terms">booking terms</a>, including the cancellation terms shown on this page's date.</p>
   </form>
   <aside class="card"><h2>Booking ${esc(b.reference)}</h2><div class="summary"><div><span>${esc(b.tour_name)}</span></div><div><span class="muted">Date</span><b>${day(b.start_date)}</b></div><div><span class="muted">Travellers</span><span>${b.num_travellers}</span></div><div class="total"><span>Total</span><span>${egp(b.total_amount)}</span></div></div></aside></div>`, 'Payment');
   const end = new Date(b.hold_expires_at).getTime();
@@ -344,7 +346,7 @@ async function health() {
       <div id="hpw" hidden>${field({ id: 'hp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="tel"' })}</div></fieldset>
     <fieldset><legend>Your health information</legend>
       <p class="small">It is stored as sensitive data, seen only by trained health staff, and used only to answer you and plan your trip. You can ask us to delete it at any time.</p>
-      <label class="check"><input type="checkbox" id="hc"> I agree that AUC Tours stores my health information for this purpose.</label><span class="err" id="hc-e" hidden></span></fieldset>
+      <label class="check"><input type="checkbox" id="hc"> I agree that AUC Tours stores my health information for this purpose (<a href="#/privacy">privacy notice</a>).</label><span class="err" id="hc-e" hidden></span></fieldset>
     <div id="hm"></div><button class="btn" type="submit">Send to the health team</button></form>
   <form class="card" id="lf" novalidate aria-labelledby="lfh"><h2 id="lfh">Check your answer</h2>
     ${field({ id: 'lr', label: 'Question reference', hint: 'It starts with HQ- and is shown when you send your question', attrs: 'autocapitalize="characters"' })}
@@ -466,6 +468,66 @@ function showRequest(r, em) {
 }
 
 // ---------- Router ----------
+// ---------- About pages: contact, booking terms, privacy. Figures come from the live settings. ----------
+const CONTACT = { phone: '+20 2 2795 1234', email: 'hello@auctours.example', hours: 'Sunday to Thursday, 9:00 to 18:00 Cairo time' };
+async function contact() {
+  let r = {}; try { r = await rules(); } catch { /* the page still reads without the figures */ }
+  view(`<h1>Contact us</h1><p class="muted">AUC Tours, Cairo, Egypt. Desert safaris and health trips.</p>
+  <div class="two start">
+  <section class="card" aria-labelledby="c1"><h2 id="c1">Fastest: message us in the app</h2>
+    <p>We reply within ${r.reply_minutes || 15} minutes during office hours, and you can follow every request with its reference.</p>
+    <div class="row"><a class="btn" href="#/help">Message us</a><a class="btn ghost" href="#/health">Ask a health question</a></div>
+    <p class="small muted">Health questions go to our health team and are answered within ${r.health_reply_hours || 24} hours.</p></section>
+  <section class="card" aria-labelledby="c2"><h2 id="c2">Phone, WhatsApp and email</h2>
+    <p><b>Phone and WhatsApp:</b> <a href="tel:${CONTACT.phone.replace(/\s/g, '')}">${CONTACT.phone}</a></p>
+    <p><b>Email:</b> <a href="mailto:${CONTACT.email}">${CONTACT.email}</a></p>
+    <p><b>Office hours:</b> ${CONTACT.hours}</p>
+    <p class="small muted">On the trip your guide answers first. If the guide cannot reply within ${r.escalate_minutes || 15} minutes, the office takes over.</p></section></div>
+  <section class="card" aria-labelledby="c3"><h2 id="c3">Your data</h2><p>To get a copy of your data, or to have it deleted, email us from the address you booked with. We do it within 30 days. See the <a href="#/privacy">privacy notice</a>.</p></section>`, 'Contact');
+}
+async function terms() {
+  let r = {}; try { r = await rules(); } catch { /* fall back to general wording */ }
+  const n = (k, d) => r[k] ?? d;
+  view(`<h1>Booking terms</h1><p class="muted">The rules that apply to every booking, in plain words. The figures are the ones in force today; the cancellation terms shown when you pay are the ones that apply to your booking.</p>
+  <section class="card" aria-labelledby="t1"><h2 id="t1">1. Booking and payment</h2>
+    <p>Choosing a date holds your seats for ${n('hold_minutes', 15)} minutes while you pay. Your booking is confirmed only when the card payment goes through; you then get a reference (AT-) and a confirmation message under My trip.</p>
+    <p>Prices are per person in Egyptian pounds and include what the tour page lists under "Included".</p></section>
+  <section class="card" aria-labelledby="t2"><h2 id="t2">2. Cancelling your booking</h2>
+    <p>Cancel from My trip at any time before the trip starts. You get a full refund ${n('full_refund_days', 7)} days or more before pick-up, ${n('partial_refund_percent', 50)}% up to ${n('partial_refund_hours', 48)} hours before pick-up, and no refund after that.</p>
+    <p>The terms shown when you paid stay yours even if we change them later. Refunds go back to the card you paid with and reach it within 10 working days.</p></section>
+  <section class="card" aria-labelledby="t3"><h2 id="t3">3. If we cancel or move a trip</h2>
+    <p>We may cancel a departure for weather or safety, because too few guests have booked (we decide ${n('minimum_check_days', 7)} days before departure), or because no guide is available.</p>
+    <p>You then choose in the app: move to another date of the same tour at no extra cost, or take a full refund. If you have not chosen by the deadline we give you, we refund you in full automatically.</p></section>
+  <section class="card" aria-labelledby="t4"><h2 id="t4">4. Who can travel</h2>
+    <p>Each tour page says who it is not suitable for, for example during pregnancy or with a serious back condition. Health trips start with a doctor's check-in, and the doctor can advise against a session.</p>
+    <p>Travellers are responsible for the travel documents and insurance they need.</p></section>
+  <section class="card" aria-labelledby="t5"><h2 id="t5">5. Changes on the day</h2>
+    <p>Pick-up times and places are confirmed in the pre-trip message the day before departure. If weather or road conditions force a change of route, the guide decides, with your safety first.</p></section>
+  <section class="card" aria-labelledby="t6"><h2 id="t6">6. Feedback and reviews</h2>
+    <p>After the trip we ask you to score it. If you post a public review on our tour page we show it with the name you give and the date, and we may reply.</p></section>
+  <section class="card" aria-labelledby="t7"><h2 id="t7">7. Law</h2><p>These terms are governed by the laws of Egypt. Questions: <a href="#/contact">contact us</a>.</p></section>`, 'Booking terms');
+}
+async function privacy() {
+  view(`<h1>Privacy notice</h1><p class="muted">What we keep about you, why, who sees it and for how long.</p>
+  <section class="card" aria-labelledby="p1"><h2 id="p1">What we collect</h2>
+    <p>Your name, email, phone number if you give it, the names of the people travelling with you, your hotel or pick-up place, and the messages you send us.</p>
+    <p>Card details are handled by the payment provider. We keep only the payment reference, never the card number.</p></section>
+  <section class="card" aria-labelledby="p2"><h2 id="p2">Why</h2>
+    <p>To run your booking, reach you about your trip, answer your requests and improve the tours. We do not send marketing unless you ask for it.</p></section>
+  <section class="card" aria-labelledby="p3"><h2 id="p3">Health information</h2>
+    <p>If you ask our health team a question, it is stored only with your consent, encrypted, and seen only by trained health staff. Your guide sees only that you have a note to discuss with the office, never what it says.</p>
+    <p>You can withdraw consent and have it deleted at any time: <a href="#/contact">contact us</a>.</p></section>
+  <section class="card" aria-labelledby="p4"><h2 id="p4">Who sees what</h2>
+    <p>Office staff see bookings and messages. Your guide sees the guest list for the trip, the pick-up place and the phone number you gave. Outside AUC Tours, only the suppliers who run the trip get what they need, for example the camp or hotel gets the names of your party.</p></section>
+  <section class="card" aria-labelledby="p5"><h2 id="p5">How long</h2>
+    <p>Booking records for 5 years for accounting. Messages and requests for 2 years. Health questions until you withdraw consent, or 2 years after the trip.</p></section>
+  <section class="card" aria-labelledby="p6"><h2 id="p6">Your rights</h2>
+    <p>Ask for a copy of your data or for it to be deleted, and we do it within 30 days. Email <a href="mailto:${CONTACT.email}">${CONTACT.email}</a> from the address you booked with.</p>
+    <p>We follow Egypt's Personal Data Protection Law No. 151 of 2020.</p></section>
+  <section class="card" aria-labelledby="p7"><h2 id="p7">This app</h2>
+    <p>It keeps your email and booking reference on your own device so My trip opens faster. There are no tracking cookies.</p></section>`, 'Privacy notice');
+}
+
 async function route() {
   clearInterval(timer);
   const [, page, a, b] = (location.hash || '#/').split('?')[0].split('/');
@@ -480,6 +542,9 @@ async function route() {
     else if (page === 'trip') await trip();
     else if (page === 'health') await health();
     else if (page === 'help') await help(a || '');
+    else if (page === 'contact') await contact();
+    else if (page === 'terms') await terms();
+    else if (page === 'privacy') await privacy();
     else view(`<div class="card"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to all tours</a></div>`, 'Not found');
   } catch (e) { fail(e); }
 }

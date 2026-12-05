@@ -22,7 +22,15 @@ ok('book disabled before date', await p.isDisabled('#book'));
 ok('full date disabled', await p.locator('.date[disabled]').count() >= 1);
 await p.click('.date:not([disabled]) >> nth=-1');
 ok('book enabled after date', await p.isEnabled('#book'));
+ok('itinerary has Day 2 stops', (await p.textContent('.steps')).includes('Crystal Mountain'));
 await p.screenshot({ path: shots + '/2-tour.png', fullPage: true });
+// About pages from the footer
+for (const [link, h1, text] of [['Contact', 'Contact us', '+20 2 2795 1234'], ['Booking terms', 'Booking terms', 'full refund 7 days'], ['Privacy', 'Privacy notice', 'Law No. 151']]) {
+  await p.click(`.foot >> text=${link}`); await p.waitForSelector(`h1:has-text("${h1}")`);
+  ok(`${link} page opens`, (await p.textContent('h1')) === h1 && (await p.textContent('#app')).includes(text));
+}
+await p.screenshot({ path: shots + '/2b-privacy.png', fullPage: true });
+await p.goto(base + '/#/tour/wb'); await p.waitForSelector('.date'); await p.click('.date:not([disabled]) >> nth=-1');
 await p.click('#book'); await p.waitForSelector('#f');
 
 // Checkout validation then success
@@ -126,7 +134,7 @@ if (process.env.E2E_CC_PW) {
   await s.click('text=Approvals'); await s.waitForSelector('text=Waiting');
   ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);
   ok('lina has no Admin settings', (await s.locator('.side >> text=Admin settings').count()) === 0);
-  await s.goto(base + '/staff.html#/settings'); await s.waitForSelector('.note');
+  await s.evaluate(() => { location.hash = '#/settings'; }); await s.waitForSelector('text=Only the managing director can open');
   ok('lina cannot open Admin settings by address', (await s.textContent('#pane')).includes('Only the managing director'));
   await s.click('.side >> text=Tour design'); await s.waitForSelector('#pane article');
   ok('lina sees tours but cannot create', (await s.locator('text=New tour').count()) === 0);
@@ -352,7 +360,7 @@ ok('guide sees day 2 of 3', (await g.textContent('h1')).includes('Day 2 of 3'));
 ok('guide sees guest pick-up', (await g.textContent('main')).includes('Hotel Nile, Garden City'));
 ok('guide phone no horizontal scroll', await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 await g.screenshot({ path: shots + '/25-guide-today.png', fullPage: true });
-await g.check('#ml input >> nth=0'); await g.waitForSelector('text=1 of 4 done');
+await g.check('#ml input >> nth=0'); await g.waitForSelector('text=1 of 8 done');
 ok('milestone marked done', (await g.textContent('#ml')).includes('Done '));
 // The guest writes during the trip: it goes to the guide (the fixture booking's reference comes from the guide API)
 const gt = await (await fetch(base + '/api/staff/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'karim.mansour@auctours.example', password: process.env.E2E_GD_PW }) })).json();
@@ -388,7 +396,7 @@ ok('problem handled', (await s.textContent('#pane')).includes('Spare jeep sent')
 // The guest sees the progress in My trip
 await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
 await p.fill('#rf', refFromGuide[0]); await p.fill('#em', 'road.guest@example.com'); await p.click('#f button[type=submit]'); await p.waitForSelector('#prh');
-ok('guest sees 1 of 4 stops done', (await p.textContent('#res')).includes('1 of 4'));
+ok('guest sees 1 of 8 stops done', (await p.textContent('#res')).includes('1 of 8'));
 await p.screenshot({ path: shots + '/29-guest-progress.png', fullPage: true });
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();

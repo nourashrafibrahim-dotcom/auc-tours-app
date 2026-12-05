@@ -27,18 +27,18 @@ test('guide app: only guides; today shows the running trip, milestones mark done
   let r = await call('GET', '/api/guide/today', null, karimT);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.trip.trip_id, trip.id); assert.equal(r.body.trip.running, true); assert.equal(r.body.trip.day_number, 2); assert.equal(r.body.trip.status, 'Running');
-  assert.equal(r.body.stops.length, 4); assert.equal(r.body.done, 0);
+  assert.equal(r.body.stops.length, 8); assert.equal(r.body.done, 0);
   const g = r.body.guests.find((x) => x.reference === bk.reference); assert.ok(g); assert.equal(g.pickup_location, 'Hotel Test, Zamalek'); assert.equal(g.health_note, false);
   const stops = r.body.stops;
   r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[0].id, note: 'Everyone on board' }, karimT);
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.done, 1); assert.equal(r.body.trip_status, 'Running');
   // The guest sees the progress in My trip.
   r = await call('GET', `/api/bookings/${bk.reference}`, null, null, { email: EMAIL });
-  assert.equal(r.body.booking.progress.done, 1); assert.equal(r.body.booking.progress.total, 4); assert.ok(r.body.booking.progress.stops[0].done_at);
+  assert.equal(r.body.booking.progress.done, 1); assert.equal(r.body.booking.progress.total, 8); assert.ok(r.body.booking.progress.stops[0].done_at);
   // Undo, then mark everything: the trip is finished.
   r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[0].id, done: false }, karimT); assert.equal(r.body.done, 0);
   for (const s of stops) r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: s.id }, karimT);
-  assert.equal(r.body.done, 4); assert.equal(r.body.trip_status, 'Completed');
+  assert.equal(r.body.done, 8); assert.equal(r.body.trip_status, 'Completed');
   r = await call('GET', `/api/bookings/${bk.reference}`, null, null, { email: EMAIL });
   assert.equal(r.body.booking.progress.finished, true); assert.equal(r.body.booking.can_score, true);
   r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[3].id, done: false }, karimT); assert.equal(r.body.trip_status, 'Running');

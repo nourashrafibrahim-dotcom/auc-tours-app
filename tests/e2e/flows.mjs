@@ -1,0 +1,106 @@
+// End-to-end click-through of the traveller app and staff console (run against scripts/dev.js).
+// Usage: node tests/e2e/flows.mjs [baseUrl] [shotsDir]. Staff passwords come from E2E_MD_PW and E2E_CC_PW.
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const base = process.argv[2] || 'http://localhost:3000', shots = process.argv[3] || '/tmp/e2e';
+const results = []; const ok = (name, cond, extra = '') => { results.push([cond ? 'PASS' : 'FAIL', name, extra]); };
+const browser = await chromium.launch();
+const errors = [];
+const newPage = async (w = 1280, h = 900) => { const p = await browser.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', (e) => errors.push(e.message)); await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort()); return p; };
+const p = await newPage();
+
+// Explore
+await p.goto(base + '/'); await p.waitForSelector('article');
+ok('explore shows 3 tours', (await p.locator('article').count()) === 3);
+ok('explore shows next seats for W&B', (await p.textContent('main')).includes('4 left'));
+await p.screenshot({ path: shots + '/1-explore.png', fullPage: true });
+
+// Tour page, book button disabled until a date is picked
+await p.click('text=View tour >> nth=0'); await p.waitForSelector('h1');
+ok('tour page title', (await p.textContent('h1')).includes('White & Black'));
+ok('book disabled before date', await p.isDisabled('#book'));
+ok('full date disabled', await p.locator('.date[disabled]').count() >= 1);
+await p.click('.date:not([disabled]) >> nth=-1');
+ok('book enabled after date', await p.isEnabled('#book'));
+await p.screenshot({ path: shots + '/2-tour.png', fullPage: true });
+await p.click('#book'); await p.waitForSelector('#f');
+
+// Checkout validation then success
+await p.click('button[type=submit]');
+ok('checkout shows name error', await p.isVisible('#tn0-e'));
+ok('checkout shows email error', await p.isVisible('#em-e'));
+await p.selectOption('#n', '2');
+ok('total updates for 2', (await p.textContent('#tot')).includes('19,000'));
+await p.fill('#tn0', 'Test Lead'); await p.fill('#tn1', 'Test Second'); await p.fill('#em', 'e2e.guest@example.com'); await p.fill('#pk', 'Hotel Nile');
+await p.screenshot({ path: shots + '/3-checkout.png', fullPage: true });
+await p.click('button[type=submit]'); await p.waitForSelector('#cn');
+ok('pay page shows timer', /\d+:\d\d/.test(await p.textContent('#left')));
+await p.fill('#cn', '4000 0000 0000 0002'); await p.click('button[type=submit]'); await p.waitForSelector('.note.bad');
+ok('declined card message', (await p.textContent('#msg')).includes('declined'));
+await p.screenshot({ path: shots + '/4-pay-declined.png', fullPage: true });
+await p.fill('#cn', '4242 4242 4242 4242'); await p.click('button[type=submit]'); await p.waitForSelector('text=Payment accepted');
+const ref = (await p.textContent('.fact b')).trim();
+ok('confirmation shows reference', /^AT-\d+$/.test(ref), ref);
+await p.screenshot({ path: shots + '/5-done.png', fullPage: true });
+
+// My trip: shows booking, cancel with confirm
+await p.click('text=Open My trip'); await p.waitForSelector('#bh');
+ok('my trip finds booking', (await p.textContent('#res')).includes(ref));
+await p.click('#c1'); await p.waitForSelector('#c2');
+ok('cancel asks to confirm', (await p.textContent('#cx')).includes('cannot be undone'));
+await p.screenshot({ path: shots + '/6-cancel-confirm.png', fullPage: true });
+await p.click('#c3'); ok('keep booking returns', await p.isVisible('#c1'));
+await p.click('#c1'); await p.click('#c2'); await p.waitForSelector('text=Cancelled. Refund');
+ok('cancel shows refund', (await p.textContent('#res')).includes('19,000'));
+
+// My trip wrong email
+await p.fill('#em', 'someone@example.com'); await p.click('text=Find booking'); await p.waitForSelector('.note.bad');
+ok('wrong email refused politely', (await p.textContent('#msg')).includes('could not find'));
+
+// Unknown page and bad tour
+await p.goto(base + '/#/nowhere'); await p.waitForSelector('h1'); ok('unknown page', (await p.textContent('h1')).includes('not found'));
+await p.goto(base + '/#/tour/zz'); await p.waitForSelector('.note'); ok('bad tour code', (await p.textContent('main')).includes('No such tour'));
+
+// Phone size
+const m = await newPage(390, 844); await m.goto(base + '/#/tour/si'); await m.waitForSelector('.date');
+ok('phone no horizontal scroll', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+await m.screenshot({ path: shots + '/7-phone-tour.png', fullPage: true });
+
+// Staff console
+const s = await newPage();
+await s.goto(base + '/staff.html'); await s.waitForSelector('#em');
+await s.click('button[type=submit]'); ok('staff empty fields', await s.isVisible('#em-e'));
+await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', 'wrong-password'); await s.click('button[type=submit]'); await s.waitForSelector('.note.bad');
+ok('staff wrong password', (await s.textContent('#msg')).includes('Wrong email or password'));
+if (process.env.E2E_CC_PW) {
+  await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
+  ok('lina sees departures', (await s.locator('tbody tr').count()) >= 10);
+  await s.screenshot({ path: shots + '/8-staff-departures.png', fullPage: true });
+  await s.click('tbody tr >> nth=0 >> text=Open'); await s.waitForSelector('text=Guests');
+  ok('departure guests 4 bookings', (await s.locator('.card:has(h2:text-is("Guests")) tbody tr').count()) === 4);
+  await s.screenshot({ path: shots + '/9-staff-departure.png', fullPage: true });
+  await s.click('text=Approvals'); await s.waitForSelector('text=Waiting');
+  ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);
+  await s.click('.side >> text=Settings'); await s.waitForSelector('form[data-g]');
+  ok('lina settings read-only', await s.isDisabled('#s-hold_minutes'));
+  await s.click('#out'); await s.waitForSelector('#pw'); ok('sign out', true);
+}
+if (process.env.E2E_MD_PW) {
+  await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
+  await s.click('text=Approvals'); await s.waitForSelector('[data-d]');
+  const before = await s.locator('[data-d="Approved"]').count();
+  await s.click('[data-d="Approved"] >> nth=0'); await s.waitForSelector('text=Approved.');
+  ok('hassan approves one', (await s.locator('[data-d="Approved"]').count()) === before - 1);
+  await s.screenshot({ path: shots + '/10-staff-approvals.png', fullPage: true });
+  await s.click('.side >> text=Settings'); await s.waitForSelector('form[data-g]');
+  await s.fill('#s-partial_refund_percent', '150'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]');
+  ok('settings validation', await s.isVisible('#s-partial_refund_percent-e'));
+  await s.fill('#s-partial_refund_percent', '50'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]'); await s.waitForSelector('text=Saved');
+  ok('settings save', true);
+  await s.screenshot({ path: shots + '/11-staff-settings.png', fullPage: true });
+}
+ok('no page script errors', errors.length === 0, errors.join(' | '));
+await browser.close();
+for (const r of results) console.log(r.join('  '));
+console.log(results.filter((r) => r[0] === 'PASS').length + ' of ' + results.length + ' passed');
+process.exit(results.some((r) => r[0] === 'FAIL') ? 1 : 0);

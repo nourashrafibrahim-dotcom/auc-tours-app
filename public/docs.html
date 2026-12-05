@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUC Tours API</title>
+<style>
+  :root { --navy:#1B2F56; --ink:#1A2233; --mute:#4B5565; --line:#DDE1E7; --bg:#F5F6F8; --orange:#C8642A; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--navy); color:#fff; padding:32px 24px; }
+  header div, main { max-width:960px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:28px; }
+  header p { margin:0; opacity:.85; }
+  main { padding:24px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px 24px; margin:0 0 20px; }
+  h2 { margin:0 0 4px; font-size:20px; }
+  .lead { margin:0 0 16px; color:var(--mute); }
+  .ep { border-top:1px solid var(--line); padding:14px 0; }
+  .ep:first-of-type { border-top:0; }
+  .row { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+  .m { font:700 13px/1 ui-monospace, monospace; padding:5px 8px; border-radius:6px; color:#fff; min-width:52px; text-align:center; }
+  .GET { background:#2E7D4F; } .POST { background:var(--orange); } .PUT { background:var(--navy); }
+  code { font:14px ui-monospace, monospace; }
+  .path { font-weight:600; }
+  .ep p { margin:6px 0 0; color:var(--mute); }
+  a.try { font-size:14px; color:var(--navy); }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow:auto; margin:8px 0 0; font-size:13px; }
+  table { border-collapse:collapse; width:100%; font-size:15px; }
+  td, th { text-align:left; padding:8px 10px; border-top:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; border-top:0; }
+</style>
+</head>
+<body>
+<header><div>
+  <h1>AUC Tours API</h1>
+  <p>The back end of the AUC Tours app (<a href="/" style="color:#fff">traveller site</a>, <a href="/staff.html" style="color:#fff">staff console</a>). Every request reads and writes the live database. All replies are JSON.</p>
+</div></header>
+<main>
+
+<section>
+  <h2>Tours</h2>
+  <p class="lead">Published tours, their itinerary and the departures that still have seats.</p>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/tours</code><a class="try" href="/api/tours">Try it</a></div>
+    <p>All published tours, cheapest first, each with its next departure that has seats.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/tours/{code}</code><a class="try" href="/api/tours/wb">Try White &amp; Black Desert</a></div>
+    <p>One tour: day-by-day itinerary, what is and is not included, and upcoming departures with seats left. Codes: <code>wb</code>, <code>si</code>, <code>he</code>.</p></div>
+</section>
+
+<section>
+  <h2>Bookings</h2>
+  <p class="lead">Booking takes two steps: hold the seats, then pay. A booking is found by its reference plus the email used to book.</p>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings</code></div>
+    <p>Holds seats for the time set in Admin (15 minutes by default). Refused if the departure does not have enough seats left.</p>
+    <pre>{ "email": "guest@example.com", "trip_id": "…", "travellers": ["First guest", "Second guest"], "pickup": "Hotel name" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/pay</code></div>
+    <p>Pays for a held booking. Payments are simulated: no money moves. Card <code>4000 0000 0000 0002</code> is always declined and the seats stay held; any other 16-digit number is accepted.</p>
+    <pre>{ "email": "guest@example.com", "card_number": "4242 4242 4242 4242" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/bookings/{reference}?email=…</code></div>
+    <p>The booking, its travellers and the refund the guest would get if they cancelled now.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/cancel</code></div>
+    <p>Cancels a confirmed booking, frees its seats and records the refund from the Admin terms.</p>
+    <pre>{ "email": "guest@example.com" }</pre></div>
+</section>
+
+<section>
+  <h2>Staff</h2>
+  <p class="lead">Staff sign in with their work email and password and get a token, sent as <code>Authorization: Bearer {token}</code>. Sessions last 12 hours.</p>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/login</code></div>
+    <pre>{ "email": "lina.emad@auctours.example", "password": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/me</code></div><p>Who is signed in, and their role.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/logout</code></div><p>Ends the session.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures</code></div>
+    <p>Tour management: every departure with guide, seats, minimum check, preparation cost and revenue. Customer care and managing director.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures/{trip_id}</code></div>
+    <p>One departure: guest list with travellers and pick-up, and the preparation checklist.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/approvals</code></div>
+    <p>Refund exceptions and remedies, waiting ones first.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/approvals/{id}</code></div>
+    <p>Managing director only. <code>{ "decision": "Approved" }</code> or <code>"Declined"</code>. A decision cannot be changed.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/settings/{name}</code></div>
+    <p>Managing director only. <code>{ "value": 20 }</code>. The booking rules use the new value straight away.</p></div>
+</section>
+
+<section>
+  <h2>Public views</h2>
+  <p class="lead">Readable without signing in.</p>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/settings</code><a class="try" href="/api/settings">Try it</a></div>
+    <p>Business rules, response targets and weekly targets set in Admin.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/minimum-check</code><a class="try" href="/api/minimum-check">Try it</a></div>
+    <p>Each open departure against its minimum, with the date the minimum is checked.</p></div>
+</section>
+
+<section>
+  <h2>Errors</h2>
+  <table>
+    <tr><th>Code</th><th>Meaning</th></tr>
+    <tr><td>400</td><td>Something in the request is missing or not valid. The reply says what.</td></tr>
+    <tr><td>401</td><td>Not signed in, or the session has ended.</td></tr>
+    <tr><td>402</td><td>The card was declined.</td></tr>
+    <tr><td>403</td><td>Signed in, but this role cannot do it.</td></tr>
+    <tr><td>404</td><td>No such tour, booking or endpoint.</td></tr>
+    <tr><td>409</td><td>A business rule refused it, for example not enough seats.</td></tr>
+  </table>
+</section>
+
+</main>
+</body>
+</html>

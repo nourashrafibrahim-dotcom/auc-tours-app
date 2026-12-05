@@ -183,7 +183,7 @@ insert into trip_preparation(trip_id,supplier_id,item_type,booking_reference,cos
 insert into setting(category,name,value,unit,description) values ('Booking Rules','hold_minutes',15,'min','How long seats are held while a guest pays');
 insert into setting(category,name,value,unit,description) values ('Booking Rules','minimum_check_days',7,'days','Days before departure when the minimum is checked');
 insert into setting(category,name,value,unit,description) values ('Cancellation Rules','full_refund_days',7,'days','Full refund when cancelled at least this many days before');
-insert into setting(category,name,value,unit,description) values ('Cancellation Rules','partial_refund_percent',50,'%','Refund share inside the full-refund window');
+insert into setting(category,name,value,unit,description) values ('Cancellation Rules','partial_refund_percent',50,'%','Refund share after the full-refund deadline, until the no-refund cut-off');
 insert into setting(category,name,value,unit,description) values ('Cancellation Rules','partial_refund_hours',48,'h','Partial refund until this many hours before pick-up, then none');
 insert into setting(category,name,value,unit,description) values ('Response Targets','reply_minutes',15,'min','First reply to a guest message');
 insert into setting(category,name,value,unit,description) values ('Response Targets','escalate_minutes',15,'min','Escalate when a request has no reply after this');

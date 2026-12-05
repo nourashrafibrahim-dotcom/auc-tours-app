@@ -94,6 +94,22 @@ if (process.env.E2E_CC_PW) {
   await s.click('#sendpre'); await s.waitForSelector('text=Sent to all 4 bookings');
   ok('send now sends to all', (await s.textContent('main')).includes('Sent to all 4 bookings') && (await s.locator('#sendpre').count()) === 0);
   await s.screenshot({ path: shots + '/9-staff-departure.png', fullPage: true });
+  // add a departure, then assign a guide
+  await s.click('text=‹ All departures'); await s.waitForSelector('#addf');
+  await s.selectOption('#at', 'si'); ok('seats follow tour', (await s.inputValue('#ac')) === '10');
+  await s.click('text=Add departure'); ok('date required', await s.isVisible('#ad-e'));
+  const d60 = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
+  await s.fill('#ad', d60); await s.fill('#ac', '11'); await s.click('text=Add departure'); ok('seats over max refused', (await s.textContent('#ac-e')).includes('up to 10'));
+  await s.fill('#ac', '8'); await s.click('text=Add departure'); await s.waitForSelector('#gf');
+  ok('new departure opens', (await s.textContent('h1')).startsWith('Siwa Oasis') && (await s.textContent('.facts')).includes('0 of 8'));
+  const opts = await s.locator('#gs option').allTextContents();
+  ok('only Siwa guides offered', opts.some((o) => o.startsWith('Omar Saeed')) && !opts.some((o) => o.startsWith('Karim')), opts.join('|'));
+  await s.selectOption('#gs', { label: 'Omar Saeed' }); await s.click('text=Save guide'); await s.waitForSelector('text=Guide saved');
+  ok('guide saved', (await s.textContent('.facts')).includes('Omar Saeed'));
+  await s.screenshot({ path: shots + '/9b-staff-new-departure.png', fullPage: true });
+  await s.goto(base + '/#/tour/si'); await s.waitForSelector('.date');
+  ok('travellers see the new date', (await s.locator('.date').allTextContents()).some((x) => x.includes('8 seats left')));
+  await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('#addf');
   await s.click('text=Approvals'); await s.waitForSelector('text=Waiting');
   ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);
   await s.click('.side >> text=Settings'); await s.waitForSelector('form[data-g]');

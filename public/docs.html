@@ -79,6 +79,13 @@
     <p>Tour management: every departure with guide, seats, minimum check, preparation cost and revenue. Customer care and managing director.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures/{trip_id}</code></div>
     <p>One departure: guest list with travellers and pick-up, the preparation checklist, and how many bookings have their pre-trip details.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures</code></div>
+    <p>Adds a departure for a published tour. The end date follows the tour's length; seats default to the tour's group size and cannot exceed it. One departure per tour per day, starting after today.</p>
+    <pre>{ "tour_code": "si", "start_date": "2027-02-03", "capacity": 8 }</pre></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/departures/{trip_id}/guide</code></div>
+    <p>Assigns a guide (or clears it with <code>null</code>). The guide must cover the tour's destination, must not be guiding another trip on overlapping dates and must not have a day off then. The departure detail lists every guide with these checks.</p>
+    <pre>{ "guide_id": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/tours</code></div><p>Published tours with their length and group size, for the Add a departure form.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/pretrip</code></div>
     <p>Sends the pre-trip details now to every confirmed booking that does not have them yet. They also go automatically the day before departure.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/approvals</code></div>

@@ -25,6 +25,7 @@ const I = { // small line icons
   pin: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
   cal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>',
   people: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 15.5a5 5 0 0 1 5.5 4.5"/></svg>',
+  send: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-3-7z"/></svg>',
   chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
 };
 // Scene illustrations in the brand colours (no photos are shipped with the app).
@@ -43,6 +44,7 @@ function view(html, title, o = {}) {
   top.hidden = o.bare === true;
   tabs.hidden = o.tabs === false;
   app.innerHTML = html;
+  document.documentElement.style.setProperty('--tabs-h', tabs.hidden ? '0px' : tabs.offsetHeight + 'px');
   document.title = title ? title + ' · AUC Tours' : 'AUC Tours';
   app.focus({ preventScroll: true }); window.scrollTo(0, 0);
 }
@@ -662,13 +664,73 @@ function show(b, email, flags = {}) {
 }
 
 // ---------- Messages ----------
+// Messages: one conversation with AUC Tours and the guide, as in the prototype. Writing here continues the open
+// request or starts a new one; each new request gets its own reference. Signed-out travellers see their booking's messages.
+const cairoDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' });
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
+const QUICK = [['Pick-up is late', 'Problem during my trip', 'My pick-up is late. '], ['Change my booking', 'Change my booking', 'I would like to change my booking: ']];
 async function messages() {
+  const m = me();
+  if (!m) return guestMessages();
+  view('<p class="sr" role="status">Loading messages</p>', 'Messages', { title: 'AUC Tours and your guide', back: '#/', right: helpBtn() });
+  let c;
+  try { c = await api('GET', '/account/conversation'); }
+  catch (err) { if (err.status === 401) { auth.set(null); return guestMessages(); } throw err; }
+  let lastDay = '';
+  const rows = c.items.map((x) => {
+    const d = cairoDay(x.at); const sep = d !== lastDay ? `<li class="day" role="presentation"><span>${esc(d)}</span></li>` : ''; lastDay = d;
+    if (x.kind === 'note') return sep + `<li class="note-line">${esc(x.text)}</li>`;
+    return sep + `<li class="bub ${x.mine ? 'me' : 'them'}">${x.mine ? '<span class="sr">You:</span>' : `<b class="who">${esc(x.who)}</b>`}
+      ${x.title ? `<b>${esc(x.title)}</b>` : ''}<span class="txt">${esc(x.text)}</span>
+      <span class="meta">${x.channel ? `<span class="via">${esc(x.channel)}</span>` : ''}<time datetime="${esc(x.at)}">${clock(x.at)}</time></span></li>`;
+  }).join('');
+  view(`<div class="pad stack conv">
+    <p class="small muted">We reply within ${c.reply_within_minutes} minutes. During your trip your guide answers first. Messages you send on WhatsApp or by email appear here too.</p>
+    ${c.items.length ? `<ol class="thread" aria-label="Conversation">${rows}</ol>` : '<section class="card soft stack"><h2>No messages yet</h2><p class="small muted">Your booking confirmation, pre-trip details and replies from us appear here. Write below if you need anything.</p></section>'}
+    ${c.ask ? `<section class="card solved stack" id="ask" aria-labelledby="ask-h"><h2 id="ask-h">Is this solved?</h2><p class="small muted">Request ${esc(c.ask.reference)}: ${esc(c.ask.subject)}. Tell us, and we close it or keep working on it.</p>
+      <div class="row"><button class="btn" type="button" id="yes">Yes, thanks</button><button class="btn ghost" type="button" id="no">Not yet</button></div><div id="askm" aria-live="polite"></div></section>` : ''}
+    </div>
+    <form class="composer" id="cf" novalidate>
+      <div class="quick" role="group" aria-label="Quick messages">${QUICK.map(([l], i) => `<button type="button" class="filter" data-q="${i}" aria-pressed="false">${esc(l)}</button>`).join('')}</div>
+      <div id="cm" aria-live="polite"></div>
+      <div class="row nowrap"><label class="sr" for="mt">Write a message</label><textarea id="mt" rows="1" placeholder="Write a message" maxlength="4000" aria-describedby="mt-e"></textarea>
+      <button class="iconbtn send" type="submit" aria-label="Send">${I.send}</button></div><span class="err" id="mt-e" hidden></span>
+    </form>`, 'Messages', { title: 'AUC Tours and your guide', back: '#/', right: helpBtn() });
+  const th = app.querySelector('.thread'); if (th) th.lastElementChild.scrollIntoView({ block: 'end' });
+  let topic = null; const mt = $('#mt');
+  const grow = () => { mt.style.height = 'auto'; mt.style.height = Math.min(mt.scrollHeight, 140) + 'px'; };
+  mt.addEventListener('input', () => { grow(); setErr('mt', ''); });
+  app.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => {
+    const [, t, start] = QUICK[+b.dataset.q]; const on = b.getAttribute('aria-pressed') !== 'true';
+    app.querySelectorAll('[data-q]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+    topic = on ? t : null; if (on) { b.setAttribute('aria-pressed', 'true'); if (!mt.value.trim()) mt.value = start; }
+    mt.focus(); mt.setSelectionRange(mt.value.length, mt.value.length); grow();
+  }));
+  $('#cf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const msg = mt.value.trim();
+    if (msg.length < 2) { setErr('mt', 'Write your message first'); mt.focus(); return; }
+    const btn = $('#cf .send'); btn.disabled = true; btn.setAttribute('aria-label', 'Sending');
+    try { await api('POST', '/account/conversation', { message: msg, topic }); await messages(); $('#mt') && $('#mt').focus(); }
+    catch (err) { btn.disabled = false; btn.setAttribute('aria-label', 'Send'); $('#cm').innerHTML = notice(err.message); }
+  });
+  if (c.ask) {
+    const answer = async (ok) => {
+      $('#yes').disabled = $('#no').disabled = true;
+      try {
+        await api('POST', `/requests/${c.ask.reference}/${ok ? 'solved' : 'unsolved'}`, { email: m.email });
+        if (ok) await messages(); else { await messages(); const cm = $('#cm'); if (cm) cm.innerHTML = notice('Thanks for telling us. We are on it. Add anything that helps below.', 'ok'); $('#mt') && $('#mt').focus(); }
+      } catch (err) { $('#yes').disabled = $('#no').disabled = false; $('#askm').innerHTML = notice(err.message); }
+    };
+    $('#yes').addEventListener('click', () => answer(true)); $('#no').addEventListener('click', () => answer(false));
+  }
+}
+async function guestMessages() {
   const m = me();
   view('<h1 class="h-page">Messages</h1><p class="loading pad">Loading messages</p>', 'Messages');
   let list = [];
   if (m) {
     try { ({ messages: list } = await api('GET', '/account/messages')); }
-    catch (err) { if (err.status === 401) { auth.set(null); return messages(); } throw err; }
+    catch (err) { if (err.status === 401) { auth.set(null); return guestMessages(); } throw err; }
   } else {
     const s = saved.get();
     if (s && s.ref) { try { const { booking: b } = await api('GET', `/bookings/${s.ref}?email=${encodeURIComponent(s.email)}`); list = b.messages.map((x) => ({ ...x, reference: b.reference, tour_name: b.tour_name, start_date: b.start_date })); } catch { list = []; } }

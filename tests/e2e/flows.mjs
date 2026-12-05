@@ -166,10 +166,28 @@ ok('booking appears in My trips list', (await m.locator('.trip-card').count()) =
 await m.screenshot({ path: shots + '/7c-my-trips.png', fullPage: true });
 await m.click('.trip-card'); await m.waitForSelector('#bh');
 ok('trip card opens the trip', (await m.textContent('#res')).includes(accRef) && (await m.locator('#pf').count()) === 1);
-await m.click('#tabs [data-nav="messages"]'); await m.waitForSelector('h1.h-page:text("Messages")'); await m.waitForSelector('.msgs');
-ok('messages tab shows the account confirmation', (await m.textContent('.msgs')).includes('Booking confirmation') && (await m.textContent('main')).includes(accRef));
+await m.click('#tabs [data-nav="messages"]'); await m.waitForSelector('#cf');
+ok('messages is one conversation with the confirmation', (await m.textContent('.top-title')) === 'AUC Tours and your guide' && (await m.textContent('.thread')).includes('Booking confirmation') && (await m.textContent('.thread')).includes(accRef));
+await m.click('#cf .send'); ok('empty message refused', await m.isVisible('#mt-e'));
+await m.click('[data-q="1"]'); ok('quick button starts the message', (await m.inputValue('#mt')).startsWith('I would like to change my booking'));
+await m.fill('#mt', 'I would like to change my booking to a later date, please.'); await m.click('#cf .send');
+await m.waitForSelector('.bub.me:has-text("later date, please")');
+const convRef = ((await m.textContent('.thread')).match(/RQ-\d+/) || [''])[0];
+ok('sent message gets a reference', /^RQ-\d+$/.test(convRef) && (await m.textContent('.thread')).includes('Your reference is ' + convRef), convRef);
+await m.fill('#mt', 'Any Sunday works for me.'); await m.click('#cf .send'); await m.waitForSelector('.bub.me:has-text("Any Sunday")');
+ok('follow-up joins the same request', ((await m.textContent('.thread')).match(/RQ-\d+/g) || []).filter((x) => x !== convRef).length === 0);
+if (process.env.E2E_CC_PW) {
+  const call = async (method, path, body, token) => { const r = await fetch(base + '/api' + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined }); return r.json(); };
+  const { token } = await call('POST', '/staff/login', { email: 'lina.emad@auctours.example', password: process.env.E2E_CC_PW });
+  await call('POST', `/staff/queue/${convRef}/reply`, { message: 'Done: you are now on Sunday 20 Dec.' }, token);
+  await m.reload(); await m.waitForSelector('#ask');
+  ok('staff reply shows with "Is this solved?"', (await m.textContent('.thread')).includes('Lina · AUC Tours') && (await m.textContent('#ask')).includes(convRef));
+  await m.screenshot({ path: shots + '/8-messages.png', fullPage: true });
+  await m.click('#yes'); await m.waitForSelector(`.note-line:has-text("${convRef} closed")`);
+  ok('Yes closes the request', (await m.locator('#ask').count()) === 0);
+}
 // settings: profile, about pages, sign out
-await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#pf2');
+await m.click('#tabs [data-nav="explore"]'); await m.waitForSelector('.tcard'); await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#pf2');
 await m.fill('#pn', 'E'); await m.click('#pf2 button[type=submit]'); ok('profile name validates', await m.isVisible('#pn-e'));
 await m.fill('#pn', 'E2E Account Two'); await m.fill('#pp', '+20 100 555 0101'); await m.click('#pf2 button[type=submit]'); await m.waitForSelector('#pm .note.ok');
 ok('profile saved', await m.evaluate(() => JSON.parse(localStorage.getItem('auc-account')).me.full_name === 'E2E Account Two'));

@@ -336,3 +336,25 @@ button.note.linkplain { padding: 12px 14px; background: var(--cream); color: var
 .skel .sk-l.short { width: 45%; }
 @keyframes sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel .sk-img, .skel .sk-l { animation: none; } }
+
+/* Messages: one conversation, bubbles by day, composer above the tabs (prototype "AUC Tours and your guide") */
+.thread { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.thread .day { justify-self: center; font-size: 13px; color: var(--mute); padding: 4px 0; }
+.thread .note-line { justify-self: center; font-size: 13px; color: var(--green); background: var(--green-bg); border-radius: var(--r-pill); padding: 4px 12px; text-align: center; }
+.bub { max-width: 85%; padding: 10px 14px; border-radius: var(--r-card); display: grid; gap: 4px; }
+.bub.them { justify-self: start; background: var(--page); border-bottom-left-radius: 4px; }
+.bub.me { justify-self: end; background: var(--navy); color: var(--white); border-bottom-right-radius: 4px; }
+.bub .who { font-size: 13px; color: var(--brick); }
+.bub .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bub .meta { display: flex; gap: 8px; justify-content: flex-end; font-size: 12px; color: var(--mute); }
+.bub.me .meta { color: var(--off); }
+.bub .via { font-weight: 600; }
+.card.solved { border-color: var(--orange); }
+.composer { position: sticky; bottom: var(--tabs-h, 72px); z-index: 2; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px 12px; display: grid; gap: 8px; }
+.composer .quick { display: flex; gap: 8px; overflow-x: auto; }
+.composer .quick .filter { white-space: nowrap; }
+.composer textarea { flex: 1; min-height: var(--tap); resize: none; border: 1px solid var(--line); border-radius: var(--r-pill); padding: 10px 16px; font: inherit; }
+.composer .send { background: var(--navy); color: var(--white); border-radius: 50%; flex: none; }
+.composer .send:disabled { background: var(--off); }
+.app main:has(> .composer) { display: flex; flex-direction: column; padding-bottom: 0; }
+.app main > .composer { margin-top: auto; }

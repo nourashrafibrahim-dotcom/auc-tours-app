@@ -279,6 +279,18 @@ async function signin(mode = 'in') {
 
 // ---------- Tours ----------
 let tourFilter = 'all', tourQuery = '';
+// A trip AUC Tours cancelled that still needs the traveller's choice: banner on Tours and a dot on the My trips tab.
+async function tripAlert() {
+  const here = routeHash; let hit = null;
+  try {
+    if (me()) { const { bookings } = await api('GET', '/account/bookings'); hit = bookings.find((x) => x.status === 'Confirmed' && x.trip_status === 'Cancelled'); }
+    else { const s = saved.get(); if (s && s.ref) { const { booking: b } = await api('GET', `/bookings/${s.ref}?email=${encodeURIComponent(s.email)}`); if (b.trip_cancelled && b.trip_cancelled.choice_open) hit = b; } }
+  } catch { return; }
+  const tab = tabs.querySelector('[data-nav="trip"]'); tab.classList.toggle('dot', !!hit);
+  tab.setAttribute('aria-label', hit ? 'My trips, trip update waiting' : 'My trips');
+  if (!hit || here !== routeHash || $('#tal')) return;
+  app.querySelector('.h-page').insertAdjacentHTML('beforebegin', `<a class="note bad row nowrap spread linkplain tal" id="tal" href="#/trip/${esc(hit.reference)}/update"><span><b>Trip update: ${day(hit.start_date)} is cancelled</b><br><span class="small">Choose a new date or a full refund.</span></span>${I.chev}</a>`);
+}
 // Date filter state (prototype: "Any date" opens a month calendar; pick a first and a last day).
 let dateFrom = '', dateTo = '', calMonth = '';
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -339,6 +351,7 @@ async function explore() {
   <ul class="tlist pad" id="list"></ul>`, 'Tours');
   render();
   tips('tours-' + (localStorage.getItem('auc-tipset') || 'none'));
+  tripAlert();
   $('#q').addEventListener('input', (e) => { tourQuery = e.target.value; render(); });
   app.querySelectorAll('.filter[data-f]').forEach((b) => b.addEventListener('click', () => { tourFilter = b.dataset.f; app.querySelectorAll('.filter[data-f]').forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); }));
   $('#dbtn').addEventListener('click', () => { const p = $('#calp'); if (!p.hidden) return close(); p.hidden = false; $('#dbtn').setAttribute('aria-expanded', 'true'); cal(); const f = p.querySelector('.cd.on, .cd.has:not([disabled]), .cd:not([disabled])'); if (f) f.focus(); });
@@ -662,15 +675,15 @@ function show(b, email, flags = {}) {
     <h2 id="bh" class="big">${esc(b.tour_name)}</h2>
     <p class="row nowrap"><span class="tick">${I.cal}</span><span>${longDay(b.start_date)}${b.end_date !== b.start_date ? ' to ' + longDay(b.end_date) : ''}</span></p>
     <p class="row nowrap"><span class="tick">${I.people}</span><span>${b.travellers.map((t) => esc(t.full_name)).join(', ')} · ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span></p>
-    <p class="row nowrap"><span class="tick">${I.pin}</span><span>${b.pickup_location ? esc(b.pickup_location) : b.pickup_note ? esc(b.pickup_note) + ' (add your hotel below)' : 'Pick-up place not given yet'}</span></p>
-    <p class="small muted">Booking ${esc(b.reference)} · ${b.status === 'Cancelled' ? `cancelled, refund ${egp(b.refund_amount)}` : `paid ${egp(b.total_amount)}`}</p>
+    <p class="row nowrap"><span class="tick">${I.pin}</span><span>${b.pickup_location ? `${b.pickup_time ? 'Pick-up ' + esc(b.pickup_time) + ', ' : ''}${esc(b.pickup_location)}` : b.pickup_note ? esc(b.pickup_note) + ' (add your hotel below)' : 'Pick-up place not given yet'}</span></p>
+    <p class="small muted">Booking ${esc(b.reference)} · ${b.status === 'Cancelled' ? (b.payment_status === 'Unpaid' ? 'not paid, seats released' : `cancelled, refund ${egp(b.refund_amount)}${b.refund_amount ? ' back to your card within 10 working days' : ''}`) : b.status === 'Held' ? `waiting for payment of ${egp(b.total_amount)}` : `paid ${egp(b.total_amount)}`}</p>
     ${b.status === 'Held' ? `<a class="btn" href="#/pay/${esc(b.reference)}">Finish payment</a>` : ''}
     ${b.status === 'Confirmed' && !b.trip_cancelled && !(b.progress && b.progress.finished) ? `<div class="row"><button class="btn ghost small" type="button" id="cal">${I.cal} Add to calendar</button><button class="btn ghost small" type="button" id="wtb" aria-expanded="false" aria-controls="wtbl">What to bring</button></div>
     <ul class="bring" id="wtbl" hidden>${(BRING[b.tour_code] || BRING[b.tour_type] || BRING.Safari).map((x) => `<li><span class="tick">${I.check}</span>${esc(x)}</li>`).join('')}</ul>` : ''}
   </section>
   ${pickupCard(b)}
   ${itineraryCard(b)}
-  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap" id="guide"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span></section>` : ''}
+  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap" id="guide"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span>${me() ? `<a class="iconbtn" href="#/messages" aria-label="Message ${esc(b.guide.split(' ')[0])}">${I.msgs}</a>` : ''}</section>` : ''}
   ${progressCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Messages</h2><a class="inline-link" href="#/messages">All messages ${I.chev}</a></div>
     <ul class="msgs">${b.messages.slice(0, 2).map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>` : ''}
@@ -774,7 +787,7 @@ async function messages() {
     const d = cairoDay(x.at); const sep = d !== lastDay ? `<li class="day" role="presentation"><span>${esc(d)}</span></li>` : ''; lastDay = d;
     if (x.kind === 'note') return sep + `<li class="note-line">${esc(x.text)}</li>`;
     return sep + `<li class="bub ${x.mine ? 'me' : 'them'}">${x.mine ? '<span class="sr">You:</span>' : `<b class="who">${esc(x.who)}</b>`}
-      ${x.title ? `<b>${esc(x.title)}</b>` : ''}<span class="txt">${esc(x.text)}</span>
+      ${x.title ? `<b>${esc(x.title)}</b>` : ''}<span class="txt">${esc(x.text)}</span>${x.link ? `<a class="inline-link" href="${esc(x.link.href)}">${esc(x.link.label)} ${I.chev}</a>` : ''}
       <span class="meta">${x.channel ? `<span class="via">${esc(x.channel)}</span>` : ''}<time datetime="${esc(x.at)}">${clock(x.at)}</time></span></li>`;
   }).join('');
   view(`<div class="pad stack conv">
@@ -830,7 +843,7 @@ async function guestMessages() {
   }
   const groups = []; list.forEach((x) => { let g = groups.find((y) => y.reference === x.reference); if (!g) { g = { reference: x.reference, tour_name: x.tour_name, start_date: x.start_date, items: [] }; groups.push(g); } g.items.push(x); });
   view(`<h1 class="h-page">Messages</h1><div class="pad stack">
-    <p class="small muted">Messages about your bookings from AUC Tours and your guide. Replies to your requests are under Help.</p>
+    <p class="small muted">Messages about your bookings from AUC Tours and your guide. To read replies to a request, <a href="#/ask">follow it with its reference</a>, or sign in to see everything in one conversation.</p>
     ${!m && !list.length ? signInCard('messages') : ''}
     ${m && !list.length ? '<section class="card soft stack"><h2>No messages yet</h2><p class="small muted">Your booking confirmation, pre-trip details and any changes appear here.</p><a class="btn ghost" href="#/">Explore tours</a></section>' : ''}
     ${groups.map((g) => `<section class="card" aria-labelledby="g${esc(g.reference)}"><div class="row spread nowrap"><h2 id="g${esc(g.reference)}">${esc(g.tour_name)}</h2><a class="inline-link small" href="#/trip/${esc(g.reference)}">Open trip ${I.chev}</a></div><p class="small muted">${longDay(g.start_date)} · ${esc(g.reference)}</p>
@@ -940,8 +953,8 @@ async function health() {
       <div class="field"><label for="ht">What is it about?</label><select id="ht"><option value="">Choose one</option>${TOPICS.map((x) => `<option>${esc(x)}</option>`).join('')}</select><span class="err" id="ht-e" hidden></span></div>
       <div class="field"><label for="hq">Your question</label><textarea id="hq" rows="5" aria-describedby="hq-h"></textarea><span class="hint" id="hq-h">Please do not attach medical reports. If we need them, the health team will tell you how to share them safely.</span><span class="err" id="hq-e" hidden></span></div></fieldset>
     <fieldset><legend>How we reach you</legend>
-      ${field({ id: 'hn', label: 'Your name', attrs: 'autocomplete="name"' })}
-      ${field({ id: 'he', label: 'Email', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
+      ${field({ id: 'hn', label: 'Your name', value: me() ? me().full_name : '', attrs: 'autocomplete="name"' })}
+      ${field({ id: 'he', label: 'Email', type: 'email', value: me() ? me().email : s.email || '', attrs: 'autocomplete="email"' + (me() ? ' readonly' : '') })}
       ${field({ id: 'hb', label: 'Booking reference (optional)', value: s.ref || '', hint: 'If you have booked, add the AT- reference so your guide knows to check with the office', attrs: 'autocapitalize="characters"' })}
       <div class="field"><label for="hr">How should we reply?</label><select id="hr"><option value="App and email">Here, with your reference and email</option><option value="Phone call">Phone call</option><option value="WhatsApp">WhatsApp</option></select></div>
       <div id="hpw" hidden>${field({ id: 'hp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="tel"' })}</div></fieldset>
@@ -1120,7 +1133,7 @@ async function contact() {
     <p><b>Email:</b> <a href="mailto:${CONTACT.email}">${CONTACT.email}</a></p>
     <p><b>Office hours:</b> ${CONTACT.hours}</p>
     <p class="small muted">On the trip your guide answers first. If the guide cannot reply within ${r.escalate_minutes || 15} minutes, the office takes over.</p></section></div>
-  <section class="card" aria-labelledby="c3"><h2 id="c3">Your data</h2><p>To get a copy of your data, or to have it deleted, email us from the address you booked with. We do it within 30 days. See the <a href="#/privacy">privacy notice</a>.</p></section></div>`, 'Contact', { title: 'Contact', back: '#/settings' });
+  <section class="card" aria-labelledby="c3"><h2 id="c3">Your data</h2><p>With an account, download your data or delete your account any time in Settings, under Privacy and my data. Without an account, email us from the address you booked with and we do it within 30 days. See the <a href="#/privacy">privacy notice</a>.</p></section></div>`, 'Contact', { title: 'Contact', back: '#/settings' });
 }
 async function terms() {
   let r = {}; try { r = await rules(); } catch { /* fall back to general wording */ }
@@ -1153,13 +1166,13 @@ async function privacy() {
     <p>To run your booking, reach you about your trip, answer your requests and improve the tours. We do not send marketing unless you ask for it.</p></section>
   <section class="card" aria-labelledby="p3"><h2 id="p3">Health information</h2>
     <p>If you ask our health team a question, it is stored only with your consent, encrypted, and seen only by trained health staff. Your guide sees only that you have a note to discuss with the office, never what it says.</p>
-    <p>You can withdraw consent and have it deleted at any time: <a href="#/contact">contact us</a>.</p></section>
+    <p>You can withdraw consent and have it deleted at any time: in Settings under Privacy and my data, or <a href="#/contact">contact us</a>.</p></section>
   <section class="card" aria-labelledby="p4"><h2 id="p4">Who sees what</h2>
     <p>Office staff see bookings and messages. Your guide sees the guest list for the trip, the pick-up place and the phone number you gave. Outside AUC Tours, only the suppliers who run the trip get what they need, for example the camp or hotel gets the names of your party.</p></section>
   <section class="card" aria-labelledby="p5"><h2 id="p5">How long</h2>
     <p>Booking records for 5 years for accounting. Messages and requests for 2 years. Health questions until you withdraw consent, or 2 years after the trip.</p></section>
   <section class="card" aria-labelledby="p6"><h2 id="p6">Your rights</h2>
-    <p>Ask for a copy of your data or for it to be deleted, and we do it within 30 days. Email <a href="mailto:${CONTACT.email}">${CONTACT.email}</a> from the address you booked with.</p>
+    <p>With an account, download your data or delete your account in Settings, under Privacy and my data. Without an account, ask for a copy or for deletion and we do it within 30 days. Email <a href="mailto:${CONTACT.email}">${CONTACT.email}</a> from the address you booked with.</p>
     <p>We follow Egypt's Personal Data Protection Law No. 151 of 2020.</p></section>
   <section class="card" aria-labelledby="p7"><h2 id="p7">This app</h2>
     <p>It keeps your email and booking reference on your own device so My trip opens faster. There are no tracking cookies.</p></section></div>`, 'Privacy notice', { title: 'Privacy', back: '#/settings' });

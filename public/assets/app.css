@@ -382,3 +382,6 @@ button.note.linkplain { padding: 12px 14px; background: var(--cream); color: var
 .cal .cd.has { text-decoration: underline; text-decoration-color: var(--orange); text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 600; }
 .cal .cd.on { background: var(--navy); color: var(--white); }
 .cal .cd:disabled { color: var(--off); cursor: default; text-decoration: none; }
+.tabs a.dot { position: relative; }
+.tabs a.dot::after { content: ""; position: absolute; top: 8px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--red); border: 2px solid var(--card); }
+.app main > .tal { margin: 12px 16px 0; }

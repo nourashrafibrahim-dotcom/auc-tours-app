@@ -72,6 +72,13 @@
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/health</code></div><p>Health team only (staff with health access): every question, decrypted, with the reply deadline and the guest's confirmed trips. Other staff get 403.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/health/{reference}/answer</code></div><p>Health team only. Stores the answer encrypted.</p><pre>{ "answer": "…" }</pre></div>
   <p>Every booking response includes <code>messages</code>: the confirmation, pre-trip details and cancellation notes written from the Admin templates.</p>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/move</code></div>
+    <p>When AUC Tours cancels a departure: moves the booking to another date of the same tour with room for the group. A new confirmed booking is created with the same travellers and payment; the old one is marked Moved.</p>
+    <pre>{ "email": "guest@example.com", "trip_id": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/refund</code></div>
+    <p>When AUC Tours cancels a departure: the guest takes the full refund. Guests who have not chosen by the deadline (20:00 the day before departure) are refunded in full automatically.</p>
+    <pre>{ "email": "guest@example.com" }</pre></div>
+  <p>A booking on a cancelled departure carries <code>trip_cancelled</code> (reason, deadline, alternative dates); a moved booking carries <code>moved_to</code>.</p>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/feedback</code></div>
     <p>Scores the trip (1 to 5) once it has started, one score per booking. A score at or below the low-score setting opens a Recovery request in the service queue and returns its reference.</p>
     <pre>{ "email": "guest@example.com", "score": 4, "comments": "…" }</pre></div>
@@ -118,6 +125,13 @@
     <p>Tour management: every departure with guide, seats, minimum check, preparation cost and revenue. Customer care and managing director.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/departures/{trip_id}</code></div>
     <p>One departure: guest list with travellers and pick-up, the preparation checklist, and how many bookings have their pre-trip details.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/departures/{trip_id}/preparation</code></div>
+    <p>Saves the preparation checklist: the items sent replace the list. An item is recorded when it has a supplier, a booking reference and a cost; the departure is <code>ready</code> when every item is. New departures start with the standard items for their tour type (Transport, Accommodation, Meals; or Transport, Hotel, Clinic for health trips).</p>
+    <pre>{ "items": [ { "id": "…", "item_type": "Transport", "supplier_id": "…", "booking_reference": "TR-1031", "cost": 9000, "status": "Booked" } ] }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/run</code></div><p>Managing director only. Runs a departure that is below its minimum at the check date.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/cancel</code></div>
+    <p>Managing director only. Cancels the departure, writes the cancellation message to every confirmed guest with the reason and the choice deadline, and releases unpaid holds. Guests then move or take a full refund.</p>
+    <pre>{ "reason_code": "Weather or safety warning", "reason": "a sandstorm warning is in place" }</pre></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures</code></div>
     <p>Adds a departure for a published tour. The end date follows the tour's length; seats default to the tour's group size and cannot exceed it. One departure per tour per day, starting after today.</p>
     <pre>{ "tour_code": "si", "start_date": "2027-02-03", "capacity": 8 }</pre></div>

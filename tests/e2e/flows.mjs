@@ -272,6 +272,42 @@ ok('earlier week opens', !(await s.textContent('#pane h1')).startsWith('This wee
 await s.click('#out'); await s.waitForSelector('#em');
 await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 ok('customer care has no This week item', (await s.locator('.side >> text=This week').count()) === 0);
+
+// Prepare a trip (checklist) and cancel a departure with guest choices (managing director)
+await s.click('#out'); await s.waitForSelector('#em');
+await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+await s.click('.side >> text=Tour management'); await s.waitForSelector('tbody tr');
+await s.click('tr:has-text("Siwa Oasis"):has-text("20 Dec") >> text=Open'); await s.waitForSelector('#pf');
+ok('checklist not ready with blank items', (await s.textContent('#pf .chip')).includes('Not ready'));
+ok('checklist has 3 default rows', (await s.locator('#pbody tr').count()) === 3);
+for (let i = 0; i < 3; i++) { await s.selectOption(`#ps${i}`, { index: 1 }); await s.fill(`#pr${i}`, 'REF-' + i); await s.fill(`#pc${i}`, '1500'); }
+await s.click('#padd'); ok('row added', (await s.locator('#pbody tr').count()) === 4);
+await s.click('[aria-label="Remove item 4"]'); ok('row removed', (await s.locator('#pbody tr').count()) === 3);
+await s.click('#pf button[type=submit]'); await s.waitForSelector('text=Checklist saved');
+ok('checklist ready once recorded', (await s.textContent('#pf .chip')).includes('Ready') && (await s.textContent('.facts')).includes('4,500'));
+await s.screenshot({ path: shots + '/22-checklist.png', fullPage: true });
+const guestRef = (await s.textContent('.card:has(h2:text-is("Guests")) tbody tr >> nth=0 >> td >> nth=0')).trim();
+const guestEmail = (await s.textContent('.card:has(h2:text-is("Guests")) tbody tr >> nth=0 >> td >> nth=3')).split('\n')[0].trim();
+await s.click('#cxo'); await s.waitForSelector('#cxc');
+await s.click('#cf button[type=submit]'); ok('reason text required', await s.isVisible('#cxr-e'));
+await s.fill('#cxr', 'a sandstorm warning is in place'); ok('preview follows the reason', (await s.textContent('#cxp')).includes('sandstorm warning'));
+await s.click('#cf button[type=submit]'); await s.waitForSelector('text=This cannot be undone');
+await s.screenshot({ path: shots + '/23-cancel-confirm.png', fullPage: true });
+await s.click('#cf button[type=submit]'); await s.waitForSelector('text=Cancelled, guests told');
+ok('choices table shows guests not chosen', (await s.textContent('#pane')).includes('Not chosen yet'));
+ok('cancelled departure locks the checklist', (await s.locator('#pf').count()) === 0);
+await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
+await p.fill('#rf', guestRef); await p.fill('#em', guestEmail); await p.click('#f button[type=submit]'); await p.waitForSelector('#cxh');
+ok('guest sees the cancellation', (await p.textContent('#res')).includes('sandstorm warning') && (await p.textContent('.msgs')).includes('Trip cancelled by AUC Tours'));
+ok('guest cannot cancel or set pick-up now', (await p.locator('#c1').count()) === 0 && (await p.locator('#pf').count()) === 0);
+await p.screenshot({ path: shots + '/24-guest-cancelled.png', fullPage: true });
+ok('move disabled before a date', await p.isDisabled('#mv'));
+await p.click('#res .date >> nth=0'); await p.click('#mv'); await p.waitForFunction((g) => { const b = document.querySelector('#res .fact b'); return b && b.textContent.trim() !== g; }, guestRef);
+const newRef = (await p.textContent('#res .fact b')).trim();
+ok('moved booking has a new reference', /^AT-\d+$/.test(newRef) && newRef !== guestRef, newRef);
+ok('new booking confirmed with messages', (await p.textContent('#res')).includes('Confirmed') && (await p.textContent('.msgs')).includes('Booking confirmation'));
+await s.reload(); await s.waitForSelector('text=Cancelled, guests told');
+ok('staff see the move', (await s.textContent('#pane')).includes('Moved to'));
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 for (const r of results) console.log(r.join('  '));

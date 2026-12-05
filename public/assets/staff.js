@@ -41,7 +41,7 @@ function login(msg) {
 }
 
 // ---------- Tour management ----------
-const minChip = (m) => !m ? '' : `<span class="chip ${m === 'Minimum met' ? 'green' : m.startsWith('Below') ? 'red' : 'grey'}">${esc(m)}</span>`;
+const minChip = (m) => !m ? '' : `<span class="chip ${m === 'Minimum met' ? 'green' : m.startsWith('Below') ? 'red' : m.startsWith('Running') ? '' : 'grey'}">${esc(m)}</span>`;
 async function departures() {
   shell('departures', '<h1>Tour management</h1><p class="loading">Loading departures</p>', 'Tour management');
   const { departures: d } = await call('GET', '/staff/departures');
@@ -73,6 +73,42 @@ async function departures() {
 }
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 const tomorrow = () => { const t = new Date(today() + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+const preview = (d, reason) => `Hi [name], we have had to cancel ${d.tour} on ${longDayOf(d.start_date)} because ${reason || '[reason]'}. Choose a new date or a full refund in My trip by [deadline].`;
+const longDayOf = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+function minimumCard(d, alternatives) {
+  if (d.end_date < today()) return '';
+  const below = d.booked < d.min_travellers;
+  const state = d.minimum || (below ? 'Below minimum' : 'Minimum met');
+  const text = state === 'Minimum met' ? `${d.booked} booked, ${d.min_travellers} needed. The trip goes ahead.`
+    : state === 'Running below minimum' ? `${d.booked} booked, ${d.min_travellers} needed. The managing director decided to run it anyway.`
+    : state === 'Waiting for check date' ? `${d.booked} booked, ${d.min_travellers} needed. Checked on ${day(d.check_date)}; if still below, the managing director decides whether to run it or cancel.`
+    : `${d.booked} booked, ${d.min_travellers} needed. The check date has passed: run it anyway, or cancel and offer guests a new date or a full refund.`;
+  const decide = state === 'Below minimum: decide';
+  const next = alternatives.find((a) => a.seats_left > 0);
+  return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(state)}</div><p>${text}</p><div id="mnm"></div>
+    <div class="row">${decide && isMD() ? '<button type="button" class="btn" id="runb">Run anyway</button>' : ''}${isMD() ? '<button type="button" class="btn ghost" id="cxo">Cancel or move</button>' : '<span class="small muted">Only the managing director can run a trip below its minimum or cancel it.</span>'}</div>
+    ${isMD() ? `<form id="cf" class="stack" hidden novalidate aria-labelledby="cxh"><div id="cxw"><h3 id="cxh">Cancel or move this departure</h3>
+      <div class="field"><label for="cxc">Reason</label><select id="cxc">${['Weather or safety warning', 'Too few guests', 'Guide unavailable', 'Other'].map((r) => `<option ${r === 'Too few guests' && below ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
+      ${area({ id: 'cxr', label: 'What guests are told', rows: 2, hint: 'Finish the sentence "because …", in plain words' })}
+      <p class="small muted">Guests are offered ${next ? `the next date with seats (${day(next.start_date)}, ${next.seats_left} left), any other date, ` : 'any other date of this tour, '}or a full refund. Whoever has not chosen by 20:00 the day before departure is refunded in full automatically.</p>
+      <p class="small"><b>Preview of the guest message</b><br><span id="cxp" class="muted">${esc(preview(d, ''))}</span></p>
+      <div id="cxm"></div><div class="row"><button class="btn danger" type="submit">Cancel departure and tell guests</button><button class="btn ghost" type="button" id="cxk">Keep it running</button></div></div></form>` : ''}</section>`;
+}
+function cancelledCard(d, choices) {
+  const dl = d.choice_deadline ? when(d.choice_deadline) : '';
+  return `<section class="card" aria-labelledby="cch"><h2 id="cch">Cancelled ${d.cancelled_at ? when(d.cancelled_at) : ''}${d.cancelled_by ? ' by ' + esc(d.cancelled_by) : ''}</h2>
+    <p>${esc(d.reason_code || '')}: guests were told "${esc(d.cancel_reason || '')}". They choose a new date or a full refund by ${dl}; after that, everyone left is refunded in full automatically.</p>
+    ${choices.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Travellers</th><th scope="col">Choice</th></tr></thead><tbody>
+      ${choices.map((c) => `<tr><td>${esc(c.lead)}<br><span class="small muted">${esc(c.reference)}</span></td><td>${c.num_travellers}</td><td>${c.status === 'Moved' ? `<span class="chip green">Moved to ${day(c.moved_to)}</span>` : c.status === 'Cancelled' ? `<span class="chip grey">Refunded ${egp(c.refund_amount)}</span>` : '<span class="chip">Not chosen yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No paid bookings were affected.</p>'}</section>`;
+}
+function prepCard(p, ready, suppliers, locked) {
+  if (locked) return `<section class="card"><h2>Preparation checklist</h2>${p.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Cost</th><th scope="col">Status</th></tr></thead><tbody>
+    ${p.map((x) => `<tr><td>${esc(x.item_type)}</td><td>${esc(x.supplier || '')}</td><td>${esc(x.booking_reference || '')}</td><td>${x.cost === null ? '' : egp(x.cost)}</td><td>${esc(x.status)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing was recorded.</p>'}</section>`;
+  return `<form class="card" id="pf" novalidate aria-labelledby="pph"><div class="row spread"><h2 id="pph">Preparation checklist</h2><span class="chip ${ready ? 'green' : ''}">${ready ? 'Ready' : 'Not ready yet'}</span></div>
+    <p class="muted">Record the supplier, booking reference and cost for each item. The trip is ready when all three are recorded for every item.${suppliers.length ? '' : ' No suppliers are set up for this destination yet.'}</p>
+    <div class="table-wrap"><table class="edit"><thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Cost, EGP</th><th scope="col">Status</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody id="pbody"></tbody></table></div>
+    <div id="pm"></div><div class="row"><button class="btn" type="submit">Save checklist</button><button class="btn ghost" type="button" id="padd">Add an item</button></div></form>`;
+}
 function guideCard(d, guides) {
   if (d.start_date <= today() || ['Cancelled', 'Completed'].includes(d.status)) return '';
   const fit = guides.filter((g) => g.covers);
@@ -96,17 +132,62 @@ function pretripCard(d, pre) {
 }
 async function departure(id) {
   shell('departures', '<p class="loading">Loading departure</p>', 'Departure');
-  const { departure: d, guests, preparation: p, pretrip: pre, guides } = await call('GET', '/staff/departures/' + id);
+  const { departure: d, guests, preparation: p, ready, suppliers, alternatives, choices, pretrip: pre, guides } = await call('GET', '/staff/departures/' + id);
   const cost = p.reduce((n, x) => n + (x.cost || 0), 0);
+  const cancelled = d.status === 'Cancelled', past = d.end_date < today();
+  const chip = cancelled ? 'grey' : d.status === 'Confirmed' ? 'green' : d.status === 'Running' ? '' : 'grey';
   pane(`<a class="back" href="#/departures">‹ All departures</a>
-  <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${d.status === 'Confirmed' ? 'green' : 'grey'}">${esc(d.status)}</span></div>
+  <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${chip}">${cancelled ? 'Cancelled, guests told' : esc(d.status)}</span></div>
   <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
-  ${guideCard(d, guides)}
+  ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives)}
+  ${cancelled ? '' : guideCard(d, guides)}
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up</th></tr></thead><tbody>
     ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
-  ${pretripCard(d, pre)}
-  <section class="card"><h2>Preparation checklist</h2>${p.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Cost</th><th scope="col">Status</th></tr></thead><tbody>
-    ${p.map((x) => `<tr><td>${esc(x.item_type)}</td><td>${esc(x.supplier || '')}</td><td>${esc(x.booking_reference || '')}</td><td>${egp(x.cost)}</td><td>${esc(x.status)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing booked with suppliers yet.</p>'}</section>`);
+  ${cancelled ? '' : pretripCard(d, pre)}
+  ${prepCard(p, ready, suppliers, cancelled || past)}`);
+  const cf = $('#cf');
+  if (cf) {
+    $('#cxr').addEventListener('input', () => { $('#cxp').textContent = preview(d, $('#cxr').value.trim()); });
+    cf.addEventListener('submit', async (e) => {
+      e.preventDefault(); const reason = $('#cxr').value.trim();
+      setErr('cxr', reason.length >= 5 ? '' : 'Write what guests are told'); if (reason.length < 5) { $('#cxr').focus(); return; }
+      if (!cf.dataset.sure) { cf.dataset.sure = '1'; $('#cxm').innerHTML = notice(`Cancel ${d.tour} on ${day(d.start_date)} and tell ${d.booked ? d.booked + ' booked travellers' : 'nobody (no bookings)'}? This cannot be undone.`, ''); e.submitter.textContent = 'Yes, cancel and tell guests'; return; }
+      const btn = e.submitter; btn.disabled = true; btn.textContent = 'Cancelling';
+      try { await call('POST', `/staff/departures/${id}/cancel`, { reason_code: $('#cxc').value, reason }); await departure(id); }
+      catch (err) { $('#cxm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Cancel departure and tell guests'; }
+    });
+    $('#cxk').addEventListener('click', () => { cf.hidden = true; delete cf.dataset.sure; $('#cxm').innerHTML = ''; $('#cxo').hidden = false; $('#cxo').focus(); });
+  }
+  const cxo = $('#cxo');
+  if (cxo) cxo.addEventListener('click', () => { $('#cf').hidden = false; cxo.hidden = true; $('#cxc').focus(); });
+  const run = $('#runb');
+  if (run) run.addEventListener('click', async () => {
+    run.disabled = true; run.textContent = 'Saving';
+    try { await call('POST', `/staff/departures/${id}/run`); await departure(id); $('#mnm').innerHTML = notice('Running below the minimum. Guests keep their bookings.', 'ok'); }
+    catch (err) { $('#mnm').innerHTML = notice(err.message); run.disabled = false; run.textContent = 'Run anyway'; }
+  });
+  const pf = $('#pf');
+  if (pf) {
+    const rowHtml = (x, i) => `<tr data-row>
+      <td><label class="sr" for="pt${i}">Item ${i + 1}</label><select id="pt${i}">${['Transport', 'Accommodation', 'Meals', 'Hotel', 'Clinic', 'Camp', 'Other'].map((t) => `<option ${t === x.item_type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><label class="sr" for="ps${i}">Supplier ${i + 1}</label><select id="ps${i}"><option value="">Choose</option>${suppliers.map((sp) => `<option value="${sp.id}" ${sp.id === x.supplier_id ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></td>
+      <td><label class="sr" for="pr${i}">Reference ${i + 1}</label><input id="pr${i}" value="${esc(x.booking_reference || '')}" maxlength="60"></td>
+      <td><label class="sr" for="pc${i}">Cost ${i + 1}</label><input id="pc${i}" class="narrow" inputmode="decimal" value="${x.cost ?? ''}"></td>
+      <td><label class="sr" for="pz${i}">Status ${i + 1}</label><select id="pz${i}">${['To do', 'Booked', 'Confirmed'].map((t) => `<option ${t === x.status ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><button type="button" class="linkbtn" data-del aria-label="Remove item ${i + 1}">Remove</button></td></tr>`;
+    const body = $('#pbody'); let rows = p.map((x) => ({ ...x }));
+    const draw = () => { body.innerHTML = rows.map(rowHtml).join(''); body.querySelectorAll('[data-del]').forEach((b, i) => b.addEventListener('click', () => { read(); rows.splice(i, 1); draw(); })); };
+    const read = () => { rows = rows.map((x, i) => ({ ...x, item_type: $('#pt' + i).value, supplier_id: $('#ps' + i).value || null, booking_reference: $('#pr' + i).value.trim(), cost: $('#pc' + i).value.trim(), status: $('#pz' + i).value })); };
+    draw();
+    $('#padd').addEventListener('click', () => { read(); rows.push({ item_type: 'Other', status: 'To do' }); draw(); $('#pt' + (rows.length - 1)).focus(); });
+    pf.addEventListener('submit', async (e) => {
+      e.preventDefault(); read(); $('#pm').innerHTML = '';
+      const badRow = rows.findIndex((x) => x.cost !== '' && !(Number(x.cost) >= 0)); if (badRow >= 0) { $('#pm').innerHTML = notice(`Item ${badRow + 1}: enter the cost in EGP, numbers only.`); $('#pc' + badRow).focus(); return; }
+      const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+      try { await call('PUT', `/staff/departures/${id}/preparation`, { items: rows }); await departure(id); $('#pm').innerHTML = notice('Checklist saved.', 'ok'); $('#pm').scrollIntoView(); }
+      catch (err) { $('#pm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Save checklist'; }
+    });
+  }
   const gf = $('#gf');
   if (gf) gf.addEventListener('submit', async (e) => {
     e.preventDefault();

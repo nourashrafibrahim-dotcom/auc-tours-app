@@ -160,3 +160,6 @@ tr.total td { border-top: 2px solid var(--line); }
 .bars li { display: grid; grid-template-columns: 52px 1fr 32px; align-items: center; gap: 8px; }
 .bars .bar { display: block; height: 14px; min-width: 2px; border-radius: 4px; background: var(--navy); }
 @media print { .top, .side, .foot, nav[aria-label="Week"], .back { display: none !important; } .console { display: block; } .card { break-inside: avoid; border: 1px solid #999; } }
+
+table.edit td { padding: 6px 8px 6px 0; vertical-align: middle; }
+table.edit input, table.edit select { min-width: 110px; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-control); padding: 0 10px; font: inherit; color: var(--ink); background: var(--white); width: 100%; }

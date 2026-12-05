@@ -5,7 +5,7 @@ const root = $('#root');
 const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null'), set: (v) => v ? sessionStorage.setItem('auc-staff', JSON.stringify(v)) : sessionStorage.removeItem('auc-staff') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
-const MENU = [['departures', 'Tour management'], ['approvals', 'Approvals'], ['settings', 'Settings']];
+const MENU = [['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
 
 function shell(cur, html, title) {
   const me = S.get().staff;
@@ -169,6 +169,114 @@ async function settings() {
   }));
 }
 
+// ---------- Tour design ----------
+const area = ({ id, label, value = '', hint = '', rows = 3, attrs = '' }) => `<div class="field"><label for="${id}">${esc(label)}</label>
+  <textarea id="${id}" rows="${rows}" ${hint ? `aria-describedby="${id}-h"` : ''} ${attrs}>${esc(value)}</textarea>
+  ${hint ? `<span class="hint" id="${id}-h">${esc(hint)}</span>` : ''}<span class="err" id="${id}-e" hidden></span></div>`;
+const choose = ({ id, label, options, value, attrs = '' }) => `<div class="field"><label for="${id}">${esc(label)}</label>
+  <select id="${id}" ${attrs}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="err" id="${id}-e" hidden></span></div>`;
+
+async function designList() {
+  shell('design', '<h1>Tour design</h1><p class="loading">Loading tours</p>', 'Tour design');
+  const { tours } = await call('GET', '/staff/design');
+  const md = isMD();
+  pane(`<div class="row spread"><h1>Tour design</h1>${md ? '<a class="btn" href="#/design/new">New tour</a>' : ''}</div>
+  <p class="muted">${md ? 'Create tours and change what travellers see. A draft stays hidden until you publish it.' : 'You can see every tour here; only the managing director can change them.'}</p>
+  <div class="grid">${tours.map((t) => `<article class="card">
+    <div class="row spread"><span class="chip ${t.published ? 'green' : 'grey'}">${t.published ? 'Published' : 'Draft'}</span><span class="small muted">${t.tour_type === 'Health' ? 'Health trip' : 'Desert safari'}</span></div>
+    <h2>${esc(t.name)}</h2>
+    <div class="facts"><div class="fact"><span>Price</span><b>${egp(t.price_per_person)}</b></div><div class="fact"><span>Length</span><b>${t.duration_days} days</b></div><div class="fact"><span>Group</span><b>${t.min_travellers} to ${t.max_capacity}</b></div></div>
+    <p class="small muted">${esc(t.destination)}. ${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure' : 'departures'}` : 'No upcoming departures'}.</p>
+    <div class="row"><a class="btn ghost" href="#/design/${esc(t.code)}" aria-label="${md ? 'Edit' : 'View'} ${esc(t.short_name)}">${md ? 'Edit' : 'View'}</a></div></article>`).join('')}</div>`);
+}
+
+const itinRow = (r, i, md) => `<li class="itin" data-row>
+  <div class="field"><label for="dl${i}">Day</label><input id="dl${i}" value="${esc(r.day_label)}" ${md ? '' : 'disabled'} placeholder="" aria-describedby="dl${i}-e"><span class="err" id="dl${i}-e" hidden></span></div>
+  <div class="field"><label for="dt${i}">Title</label><input id="dt${i}" value="${esc(r.title)}" ${md ? '' : 'disabled'}><span class="err" id="dt${i}-e" hidden></span></div>
+  <div class="field"><label for="dd${i}">Details (optional)</label><input id="dd${i}" value="${esc(r.detail)}" ${md ? '' : 'disabled'}></div>
+  ${md ? `<button type="button" class="linkbtn" data-del aria-label="Remove itinerary row ${i + 1}">Remove</button>` : ''}</li>`;
+
+async function designEdit(code) {
+  const isNew = code === 'new';
+  shell('design', '<p class="loading">Loading tour</p>', 'Tour design');
+  const md = isMD();
+  if (isNew && !md) { location.hash = '#/design'; return; }
+  const data = isNew ? { tour: { name: '', short_name: '', tour_type: 'Safari', destination: '', summary: '', duration_days: '', price_per_person: '', max_capacity: '', min_travellers: '', pickup_note: '', pickup_time: '07:00', good_to_know: '', itinerary: [{ day_label: 'Day 1', title: '', detail: '' }], included: [], not_included: [], published: false }, destinations: (await call('GET', '/staff/design')).destinations }
+    : await call('GET', '/staff/design/' + encodeURIComponent(code));
+  const t = data.tour, dis = md ? '' : 'disabled';
+  if (md && !t.itinerary.length) t.itinerary = [{ day_label: 'Day 1', title: '', detail: '' }];
+  pane(`<a class="back" href="#/design">‹ All tours</a>
+  <div class="row spread"><h1>${isNew ? 'New tour' : esc(t.name)}</h1>${isNew ? '' : `<span class="chip ${t.published ? 'green' : 'grey'}">${t.published ? 'Published' : 'Draft'}</span>`}</div>
+  ${md ? '' : notice('Only the managing director can change tours.', '')}
+  <form id="tf" class="stack" novalidate>
+  <section class="card" aria-labelledby="b1"><h2 id="b1">Basics</h2><div class="two">
+    ${field({ id: 'tn', label: 'Tour name', value: t.name, hint: 'As travellers see it, for example "Siwa Oasis, 4 nights"', attrs: dis })}
+    ${field({ id: 'ts', label: 'Short name', value: t.short_name, hint: 'Used in lists and messages', attrs: dis })}
+    ${choose({ id: 'tt', label: 'Type', options: [['Safari', 'Desert safari'], ['Health', 'Health trip']], value: t.tour_type, attrs: dis })}
+    ${field({ id: 'tdst', label: 'Destination', value: t.destination, hint: 'Pick one or type a new one', attrs: `list="dests" ${dis}` })}
+  </div><datalist id="dests">${data.destinations.map((d) => `<option value="${esc(d)}">`).join('')}</datalist></section>
+  <section class="card" aria-labelledby="b2"><h2 id="b2">Price and group</h2><div class="two">
+    ${field({ id: 'tp', label: 'Price per person (EGP)', value: t.price_per_person, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+    ${field({ id: 'tdays', label: 'Length (days)', value: t.duration_days, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+    ${field({ id: 'tmax', label: 'Group size (most travellers)', value: t.max_capacity, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+    ${field({ id: 'tmin', label: 'Minimum travellers to run', value: t.min_travellers, hint: 'Checked before departure (see Settings)', attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+  </div>${isNew ? '' : '<p class="small muted">A new price applies to new bookings. Existing bookings keep what they paid.</p>'}</section>
+  <section class="card" aria-labelledby="b3"><h2 id="b3">What travellers read</h2>
+    ${area({ id: 'tsum', label: 'Summary', value: t.summary, hint: 'One or two sentences on the tour list and tour page', attrs: dis })}
+    <div class="two">${field({ id: 'tpn', label: 'Where it starts', value: t.pickup_note, hint: 'For example "Hotel pick-up in Cairo, 7:00"', attrs: dis })}
+    ${field({ id: 'tpt', label: 'Pick-up time', type: 'time', value: t.pickup_time, hint: 'Used for the refund clock and pre-trip details', attrs: `class="narrow" ${dis}` })}</div>
+    ${area({ id: 'tgk', label: 'Good to know (optional)', value: t.good_to_know, attrs: dis })}</section>
+  <section class="card" aria-labelledby="b4"><h2 id="b4">Itinerary</h2><ol class="itins" id="rows">${t.itinerary.map((r, i) => itinRow(r, i, md)).join('')}</ol>
+    ${md ? '<div class="row"><button type="button" class="btn ghost" id="addrow">Add a row</button></div>' : ''}</section>
+  <section class="card" aria-labelledby="b5"><h2 id="b5">Included and not included</h2><div class="two">
+    ${area({ id: 'tin', label: 'Included', value: t.included.join('\n'), hint: 'One item per line', rows: 5, attrs: dis })}
+    ${area({ id: 'tex', label: 'Not included', value: t.not_included.join('\n'), hint: 'One item per line', rows: 5, attrs: dis })}</div></section>
+  ${md ? `<div class="card savebar"><div id="tm"></div><div class="row"><button class="btn" type="submit">${isNew ? 'Create draft' : 'Save changes'}</button>
+    ${isNew ? '' : `<button class="btn ghost" type="button" id="pub" data-on="${t.published ? 'false' : 'true'}">${t.published ? 'Unpublish' : 'Publish'}</button>`}</div>
+    <p class="small muted">${isNew ? 'The new tour starts as a draft. Travellers cannot see it until you publish it.' : t.published ? 'Unpublishing hides the tour and its dates from travellers. Existing bookings stay as they are.' : 'Publishing shows the tour to travellers. Add dates in Tour management.'}</p></div>` : ''}
+  </form>`);
+  if (!md) return;
+  const rows = $('#rows');
+  const renum = () => rows.querySelectorAll('[data-row]').forEach((li, i) => { li.querySelectorAll('input').forEach((inp) => { const k = inp.id.slice(0, 2); const old = inp.id; inp.id = k + i; const lab = li.querySelector(`label[for="${old}"]`); if (lab) lab.htmlFor = inp.id; const er = li.querySelector('#' + old + '-e'); if (er) er.id = inp.id + '-e'; }); const d = li.querySelector('[data-del]'); if (d) d.setAttribute('aria-label', `Remove itinerary row ${i + 1}`); });
+  rows.addEventListener('click', (e) => { if (e.target.matches('[data-del]')) { e.target.closest('li').remove(); renum(); } });
+  $('#addrow').addEventListener('click', () => { const n = rows.children.length; rows.insertAdjacentHTML('beforeend', itinRow({ day_label: `Day ${n + 1}`, title: '', detail: '' }, n, true)); renum(); $('#dt' + n).focus(); });
+  const read = () => ({
+    name: $('#tn').value, short_name: $('#ts').value, tour_type: $('#tt').value, destination: $('#tdst').value,
+    price_per_person: $('#tp').value, duration_days: $('#tdays').value, max_capacity: $('#tmax').value, min_travellers: $('#tmin').value,
+    summary: $('#tsum').value, pickup_note: $('#tpn').value, pickup_time: $('#tpt').value, good_to_know: $('#tgk').value,
+    itinerary: [...rows.querySelectorAll('[data-row]')].map((li) => { const v = li.querySelectorAll('input'); return { day_label: v[0].value, title: v[1].value, detail: v[2].value }; }),
+    included: $('#tin').value.split('\n'), not_included: $('#tex').value.split('\n'),
+  });
+  const check = (v) => {
+    const num = (x) => (String(x).trim() === '' ? NaN : Number(x));
+    const e = {
+      tn: v.name.trim() ? '' : 'Enter the tour name', ts: v.short_name.trim() ? '' : 'Enter a short name', tdst: v.destination.trim() ? '' : 'Enter the destination',
+      tp: Number.isFinite(num(v.price_per_person)) && num(v.price_per_person) >= 0 ? '' : 'Enter a price of 0 or more',
+      tdays: Number.isInteger(num(v.duration_days)) && num(v.duration_days) >= 1 && num(v.duration_days) <= 60 ? '' : 'Enter 1 to 60 days',
+      tmax: Number.isInteger(num(v.max_capacity)) && num(v.max_capacity) >= 1 ? '' : 'Enter at least 1',
+      tmin: !Number.isInteger(num(v.min_travellers)) || num(v.min_travellers) < 1 ? 'Enter at least 1' : num(v.min_travellers) > num(v.max_capacity) ? 'Cannot be more than the group size' : '',
+    };
+    v.itinerary.forEach((r, i) => { const any = r.title.trim() || r.detail.trim(); e['dl' + i] = any && !r.day_label.trim() ? 'Enter the day' : ''; e['dt' + i] = any && !r.title.trim() ? 'Enter a title' : ''; });
+    Object.entries(e).forEach(([k, m]) => setErr(k, m));
+    const first = Object.keys(e).find((k) => e[k]); if (first) { $('#' + first).focus(); return false; } return true;
+  };
+  $('#tf').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); $('#tm').innerHTML = '';
+    const v = read(); if (!check(v)) return;
+    const btn = ev.submitter; const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
+    try {
+      if (isNew) { const r = await call('POST', '/staff/design', v); location.hash = '#/design/' + r.tour.code; return; }
+      await call('PUT', '/staff/design/' + encodeURIComponent(code), v); await designEdit(code); $('#tm').innerHTML = notice('Saved.', 'ok');
+    } catch (err) { $('#tm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
+  });
+  const pub = $('#pub');
+  if (pub) pub.addEventListener('click', async () => {
+    const on = pub.dataset.on === 'true'; const label = pub.textContent; pub.disabled = true; pub.textContent = on ? 'Publishing' : 'Unpublishing';
+    try { await call('POST', `/staff/design/${encodeURIComponent(code)}/publish`, { published: on }); await designEdit(code); $('#tm').innerHTML = notice(on ? 'Published. Travellers can see this tour now.' : 'Unpublished. Travellers no longer see this tour.', 'ok'); }
+    catch (err) { $('#tm').innerHTML = notice(err.message); pub.disabled = false; pub.textContent = label; }
+  });
+}
+
 // ---------- Router ----------
 async function route() {
   const s = S.get();
@@ -177,6 +285,8 @@ async function route() {
   try {
     if (page === 'approvals') await approvals();
     else if (page === 'settings') await settings();
+    else if (page === 'design' && id) await designEdit(id);
+    else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);
     else { if (page !== 'departures') history.replaceState(null, '', '#/departures'); await departures(); }
   } catch (e) {

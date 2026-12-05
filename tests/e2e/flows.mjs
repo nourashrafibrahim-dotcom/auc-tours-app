@@ -114,6 +114,10 @@ if (process.env.E2E_CC_PW) {
   ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);
   await s.click('.side >> text=Settings'); await s.waitForSelector('form[data-g]');
   ok('lina settings read-only', await s.isDisabled('#s-hold_minutes'));
+  await s.click('.side >> text=Tour design'); await s.waitForSelector('#pane article');
+  ok('lina sees tours but cannot create', (await s.locator('text=New tour').count()) === 0);
+  await s.click('text=View >> nth=0'); await s.waitForSelector('#tf');
+  ok('lina tour form read-only', await s.isDisabled('#tn') && (await s.locator('text=Save changes').count()) === 0);
   await s.click('#out'); await s.waitForSelector('#pw'); ok('sign out', true);
 }
 if (process.env.E2E_MD_PW) {
@@ -129,6 +133,32 @@ if (process.env.E2E_MD_PW) {
   await s.fill('#s-partial_refund_percent', '50'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]'); await s.waitForSelector('text=Saved');
   ok('settings save', true);
   await s.screenshot({ path: shots + '/11-staff-settings.png', fullPage: true });
+  // Tour design: create a draft, publish needs content, then travellers see it
+  await s.click('.side >> text=Tour design'); await s.waitForSelector('text=New tour');
+  ok('design lists 3 tours', (await s.locator('#pane article').count()) === 3);
+  await s.click('text=New tour'); await s.waitForSelector('#tf');
+  await s.click('text=Create draft');
+  ok('new tour validation', await s.isVisible('#tn-e') && await s.isVisible('#tp-e'));
+  await s.fill('#tn', 'Fayoum Lakes, 1 night'); await s.fill('#ts', 'Fayoum Lakes'); await s.fill('#tdst', 'Fayoum');
+  await s.fill('#tp', '4800'); await s.fill('#tdays', '2'); await s.fill('#tmax', '12'); await s.fill('#tmin', '14');
+  await s.click('text=Create draft'); ok('min above group refused', (await s.textContent('#tmin-e')).includes('group size'));
+  await s.fill('#tmin', '4'); await s.click('text=Create draft'); await s.waitForSelector('#pub');
+  ok('draft created', (await s.textContent('h1')).includes('Fayoum Lakes'));
+  await s.click('#pub'); await s.waitForSelector('#tm .note.bad');
+  ok('publish needs content', (await s.textContent('#tm')).includes('Before publishing'));
+  await s.fill('#tsum', 'Lakes, waterfalls and desert, two hours from Cairo.'); await s.fill('#tpn', 'Hotel pick-up in Cairo, 8:00'); await s.fill('#tpt', '08:00');
+  await s.fill('#dl0', 'Day 1'); await s.fill('#dt0', 'Wadi El Rayan waterfalls');
+  await s.click('#addrow'); await s.fill('#dt1', 'Back to Cairo'); ok('row added with next day', (await s.inputValue('#dl1')) === 'Day 2');
+  await s.click('#addrow'); await s.click('[aria-label="Remove itinerary row 3"]'); ok('row removed', (await s.locator('[data-row]').count()) === 2);
+  await s.fill('#tin', 'Guide\nCamp and dinner'); await s.click('text=Save changes'); await s.waitForSelector('text=Saved.');
+  ok('tour saved', (await s.inputValue('#dt1')) === 'Back to Cairo');
+  await s.click('#pub'); await s.waitForSelector('text=Published. Travellers');
+  await s.screenshot({ path: shots + '/12-tour-design.png', fullPage: true });
+  const v = await newPage(); await v.goto(base + '/'); await v.waitForSelector('article');
+  ok('travellers see the new tour', (await v.textContent('main')).includes('Fayoum Lakes'));
+  await s.click('#pub'); await s.waitForSelector('text=Unpublished.');
+  await v.reload(); await v.waitForSelector('article');
+  ok('unpublished tour hidden', !(await v.textContent('main')).includes('Fayoum Lakes'));
 }
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();

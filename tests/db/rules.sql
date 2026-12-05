@@ -29,6 +29,10 @@ begin
   -- expired hold frees seats
   b2 := hold_booking(tid, tr, 1, array['C']);
   update booking set hold_expires_at = now() - interval '1 minute' where id = b2.id;
+  select seats_left into n from trip_seats where trip_id = tr;
+  if n <> 1 then raise exception 'expired hold still counted before cleanup: %', n; end if;
+  perform hold_booking(tid, tr, 1, array['E']);  -- the freed seat can be taken straight away
+  update booking set status='Cancelled' where trip_id = tr and num_travellers = 1 and status = 'Held';
   perform expire_holds();
   select seats_left into n from trip_seats where trip_id = tr;
   if n <> 1 then raise exception 'expired hold not freed: %', n; end if;
@@ -54,6 +58,8 @@ begin
   exception when sqlstate 'P0001' then if sqlerrm = 'past allowed' then raise; end if; end;
   -- minimum check view exists and reports White & Black 10 Dec as met (10 of 6)
   if (select state from minimum_check m join trip t on t.id=m.trip_id join tour o on o.id=t.tour_id where o.code='wb' and t.start_date='2026-12-10') <> 'Minimum met' then raise exception 'min check'; end if;
+  -- Siwa uses its own 6:30 pick-up for the refund clock
+  if (select pickup_time from tour where code='si') <> '06:30' then raise exception 'siwa pickup'; end if;
   raise notice 'All booking rule tests passed';
 end $$;
 rollback;

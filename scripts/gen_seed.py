@@ -13,7 +13,7 @@ DEST = ['White & Black Desert', 'Siwa Oasis', 'Safaga, Red Sea', 'Bahariya Oasis
 
 TOURS = [
  dict(code='wb', name='White & Black Desert, 2 nights', short='White & Black Desert', type='Safari', dest='White & Black Desert',
-      days=3, price=9500, max=14, min=6, pickup='Hotel pick-up in Cairo, 7:00', guide='karim',
+      days=3, price=9500, max=14, min=6, pickup='Hotel pick-up in Cairo, 7:00', ptime='07:00', guide='karim',
       summary='Desert safari from Cairo: Black Desert by 4x4 and two nights camping in the White Desert.',
       know='Long drives on desert tracks. Not suitable during pregnancy or with a serious back condition. Bring warm clothes for the night.',
       it=[('Day 1','7:00, hotel pick-up, Cairo','Your guide meets you in the lobby'),('Day 1','Afternoon, Black Desert','Stops by 4x4 jeep'),('Day 1','Evening, White Desert camp','Dinner, two nights under the stars'),('Day 3','Back to Cairo','Drop-off at your hotel by evening')],
@@ -21,14 +21,14 @@ TOURS = [
       # (date, booked, guide) booked numbers from the prototype tour pages
       trips=[('2026-12-10',[('hannah',2),(None,3),(None,3),(None,2)],'karim'),('2026-12-13',[(None,3),(None,2)],'karim'),('2026-12-17',[(None,4),(None,4),(None,3),(None,3)],'karim'),('2026-12-20',[(None,2)],'karim')]),
  dict(code='si', name='Siwa Oasis, 4 nights', short='Siwa Oasis', type='Safari', dest='Siwa Oasis',
-      days=5, price=15900, max=10, min=4, pickup='Hotel pick-up in Cairo, 6:30', guide='omar',
+      days=5, price=15900, max=10, min=4, pickup='Hotel pick-up in Cairo, 6:30', ptime='06:30', guide='omar',
       summary='Desert safari from Cairo: salt lakes, Shali fortress, Cleopatra spring and the Great Sand Sea.',
       know='About 9 hours of driving each way. Not suitable during pregnancy or with a serious back condition. Bring a swimsuit for the springs.',
       it=[('Day 1','6:30, hotel pick-up, Cairo','Long drive west with a lunch stop on the way'),('Day 1','Evening, arrive in Siwa','Eco-lodge by the salt lakes'),('Days 2 to 4','Oasis days','Salt lakes, Shali fortress, Cleopatra spring and the Great Sand Sea by 4x4'),('Day 5','Back to Cairo','Drop-off at your hotel by evening')],
       inc=['Hotel pick-up and drop-off','English-speaking guide','Eco-lodge, breakfast and dinner','Great Sand Sea by 4x4'], exc=['Lunches','Tips'],
       trips=[('2026-12-13',[(None,2),(None,2),(None,2)],None),('2026-12-20',[(None,2),(None,2)],'omar'),('2027-01-07',[(None,4),(None,3),(None,3)],'omar'),('2027-01-10',[],'omar')]),
  dict(code='he', name='Black sand therapy, Safaga, 14 days', short='Safaga black sand therapy', type='Health', dest='Safaga, Red Sea',
-      days=14, price=42000, max=8, min=3, pickup='Airport pick-up, Hurghada, 7:00', guide='mona',
+      days=14, price=42000, max=8, min=3, pickup='Airport pick-up, Hurghada, 7:00', ptime='07:00', guide='mona',
       summary='Health trip in Safaga: doctor check-in, then daily black sand and sea sessions.',
       know='A doctor reviews your health form before any session.',
       it=[('Day 1','Airport pick-up, Hurghada','Transfer to your hotel in Safaga, about 1 hour'),('Day 2','Doctor check-in','A doctor reviews your health form before any session'),('Days 2 to 13','Daily sessions','Morning sand and sea sessions, rest in the afternoon'),('Day 14','Airport drop-off','Back to Hurghada airport')],
@@ -95,7 +95,7 @@ for g,ds in GUIDE_DEST.items():
     for d in ds: A(f'insert into guide_destination values ({S(g)},{D(d)});')
 for n,t,d in SUPPLIERS: A(f'insert into supplier(name,supplier_type,destination_id) values ({q(n)},{q(t)},{D(d)});')
 for t in TOURS:
-    A(f"insert into tour(code,name,short_name,tour_type,destination_id,summary,itinerary,duration_days,price_per_person,max_capacity,min_travellers,pickup_note,good_to_know,published_at) values ({q(t['code'])},{q(t['name'])},{q(t['short'])},{q(t['type'])},{D(t['dest'])},{q(t['summary'])},{q('; '.join(x[1] for x in t['it']))},{t['days']},{t['price']},{t['max']},{t['min']},{q(t['pickup'])},{q(t['know'])},'2026-11-20');")
+    A(f"insert into tour(code,name,short_name,tour_type,destination_id,summary,itinerary,duration_days,price_per_person,max_capacity,min_travellers,pickup_note,pickup_time,good_to_know,published_at) values ({q(t['code'])},{q(t['name'])},{q(t['short'])},{q(t['type'])},{D(t['dest'])},{q(t['summary'])},{q('; '.join(x[1] for x in t['it']))},{t['days']},{t['price']},{t['max']},{t['min']},{q(t['pickup'])},{q(t['ptime'])},{q(t['know'])},'2026-11-20');")
     T = f"(select id from tour where code={q(t['code'])})"
     for i,(dl,ti,de) in enumerate(t['it'],1): A(f'insert into tour_itinerary_day(tour_id,sort_order,day_label,title,detail) values ({T},{i},{q(dl)},{q(ti)},{q(de)});')
     for inc,lst in ((True,t['inc']),(False,t['exc'])):

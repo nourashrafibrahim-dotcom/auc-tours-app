@@ -121,3 +121,11 @@ main:focus, #pane:focus { outline: none; }
 .msgs li { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
 .msgs li:first-child { border-top: 0; padding-top: 0; }
 .msgs p { margin: 0; }
+.field textarea { border: 1px solid var(--line); border-radius: var(--r-control); padding: 10px 12px; font: inherit; color: var(--ink); background: var(--white); width: 100%; resize: vertical; }
+.field textarea[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--red); }
+.field textarea:disabled, .field input:disabled, .field select:disabled { background: var(--page); color: var(--mute); }
+.itins { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.itin { display: grid; grid-template-columns: 140px 1fr 1.4fr auto; gap: 12px; align-items: start; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.itin .linkbtn { margin-top: 30px; }
+@media (max-width: 720px) { .itin { grid-template-columns: 1fr; } .itin .linkbtn { margin-top: 0; justify-self: start; } }
+.savebar { border-color: var(--navy); }

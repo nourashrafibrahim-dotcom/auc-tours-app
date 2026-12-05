@@ -85,6 +85,13 @@
   <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/departures/{trip_id}/guide</code></div>
     <p>Assigns a guide (or clears it with <code>null</code>). The guide must cover the tour's destination, must not be guiding another trip on overlapping dates and must not have a day off then. The departure detail lists every guide with these checks.</p>
     <pre>{ "guide_id": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/design</code></div><p>Every tour, drafts included, with destinations (office staff).</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/design</code></div>
+    <p>Managing director creates a tour as a draft. The code is made from the short name. Checks: names, type, destination, length 1 to 60 days, price 0 or more, minimum not above group size, itinerary rows need a day and a title.</p>
+    <pre>{ "name": "Fayoum Lakes, 1 night", "short_name": "Fayoum Lakes", "tour_type": "Safari", "destination": "Fayoum", "duration_days": 2, "price_per_person": 4800, "max_capacity": 12, "min_travellers": 4 }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/design/{code}</code></div><p>One tour with its itinerary and included lists.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/design/{code}</code></div><p>Managing director saves a tour: the same fields plus <code>summary</code>, <code>pickup_note</code>, <code>pickup_time</code>, <code>good_to_know</code>, <code>itinerary</code> (day_label, title, detail), <code>included</code> and <code>not_included</code>. New prices apply to new bookings.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/design/{code}/publish</code></div><p>Publishes (needs a summary, an itinerary, a price and where it starts) or, with <code>{ "published": false }</code>, hides the tour from travellers. Existing bookings are not affected.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/tours</code></div><p>Published tours with their length and group size, for the Add a departure form.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/pretrip</code></div>
     <p>Sends the pre-trip details now to every confirmed booking that does not have them yet. They also go automatically the day before departure.</p></div>

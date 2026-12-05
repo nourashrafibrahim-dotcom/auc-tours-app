@@ -72,7 +72,7 @@ SETTINGS = [('Booking Rules','hold_minutes',15,'min','How long seats are held wh
  ('Service Rules','low_score',2,'of 5','A score at or below this opens a recovery case'),
  ('Service Rules','auto_close_days',7,'days','Close a request this many days after our last reply when the guest does not answer'),
  ('Targets','target_reply_minutes',15,'min','Weekly target: reply time'),
- ('Targets','target_online_percent',70,'%','Weekly target: share of bookings made online'),
+ ('Targets','target_online_percent',70,'%','Weekly target: share of guest contacts that need no phone call'),
  ('Targets','target_fill_percent',90,'%','Weekly target: seats filled'),
  ('Targets','target_score',4.5,'of 5','Weekly target: average trip score'),
  ('Targets','target_reviews_percent',100,'%','Weekly target: reviews answered in time')]

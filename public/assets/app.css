@@ -148,3 +148,15 @@ main:focus, #pane:focus { outline: none; }
 .score { min-width: var(--tap); min-height: var(--tap); border-radius: var(--r-control); border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; }
 .score[aria-checked="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
 fieldset.field { gap: 4px; }
+
+/* Weekly summary */
+.kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.kpi { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--page); }
+.kpi b { font-family: var(--head); font-size: 22px; color: var(--navy); }
+.kpi .chip { justify-self: start; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+tr.total td { border-top: 2px solid var(--line); }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bars li { display: grid; grid-template-columns: 52px 1fr 32px; align-items: center; gap: 8px; }
+.bars .bar { display: block; height: 14px; min-width: 2px; border-radius: 4px; background: var(--navy); }
+@media print { .top, .side, .foot, nav[aria-label="Week"], .back { display: none !important; } .console { display: block; } .card { break-inside: avoid; border: 1px solid #999; } }

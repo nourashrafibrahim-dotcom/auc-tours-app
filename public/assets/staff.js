@@ -6,7 +6,7 @@ const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null')
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
 const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals'], ['settings', 'Settings']];
-const menu = () => (S.get() || {}).staff?.health_access ? [...MENU, ['health', 'Health questions']] : MENU;
+const menu = () => { const me = (S.get() || {}).staff || {}; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
 
 function shell(cur, html, title) {
   const me = S.get().staff;
@@ -145,7 +145,7 @@ async function approvals() {
 async function settings() {
   shell('settings', '<h1>Settings</h1><p class="loading">Loading</p>', 'Settings');
   // Only settings that a feature of this app already uses. Others are added with their feature.
-  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'low_score', 'review_reply_hours', 'health_reply_hours'];
+  const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'low_score', 'review_reply_hours', 'health_reply_hours', 'target_reply_minutes', 'target_online_percent', 'target_fill_percent', 'target_score', 'target_reviews_percent'];
   const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
   const md = isMD();
@@ -451,13 +451,47 @@ async function reviews() {
   }));
 }
 
+// ---------- Weekly summary (process 7, managing director) ----------
+async function week(from) {
+  shell('week', '<h1>This week</h1><p class="loading">Working it out</p>', 'This week');
+  const d = await call('GET', '/staff/summary' + (from ? '?week=' + from : ''));
+  const prev = shift(d.week.from, -7), nxt = shift(d.week.from, 7);
+  const val = (m) => m.value === null ? 'None yet' : m.unit === '%' ? m.value + '%' : m.unit === 'min' ? m.value + ' min' : m.value + ' of 5';
+  const tgt = (m) => `Target: ${m.unit === '%' ? m.target + '% or more' : m.unit === 'min' ? m.target + ' min or less' : m.target + ' or more'}. ${m.detail}.`;
+  const num = (n) => Number(n || 0).toLocaleString('en-US');
+  const totals = d.trips.reduce((a, t) => ({ revenue: a.revenue + t.revenue, cost: a.cost + t.cost, profit: a.profit + t.profit }), { revenue: 0, cost: 0, profit: 0 });
+  const peak = d.service.hours.reduce((a, h) => (!a || h.n > a.n ? h : a), null);
+  pane(`<div class="row spread"><h1>${d.week.is_current ? 'This week' : 'Week'}, ${day(d.week.from)} to ${day(d.week.to)}</h1>
+    <nav class="row" aria-label="Week"><a class="btn ghost" href="#/week/${prev}">‹ Earlier week</a>${d.week.is_current ? '' : `<a class="btn ghost" href="#/week/${nxt}">Later week ›</a>`}<button type="button" class="btn ghost" id="print">Print or save as PDF</button></nav></div>
+  <p class="muted">Worked out from bookings, trip costs, scores, reviews and requests as they stand now.</p>
+  <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a href="#/settings">Targets are set in Settings</a></div>
+    <ul class="kpis">${d.measures.map((m) => `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}</li>`).join('')}</ul></section>
+  <section class="card" aria-labelledby="m2"><div class="row spread"><h2 id="m2">2. Trips this week and next: bookings and profit</h2><a href="#/departures">Open Tour management</a></div>
+    <p class="small muted">Profit is the money taken minus the trip costs recorded in each trip's preparation checklist. It stays an estimate until the trip has run.</p>
+    ${d.trips.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Trip</th><th scope="col">Booked against minimum</th><th scope="col" class="num">Money taken</th><th scope="col" class="num">Costs recorded</th><th scope="col" class="num">Profit</th></tr></thead><tbody>
+      ${d.trips.map((t) => `<tr><td><b>${esc(t.tour)}</b><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed <span class="chip ${t.meets_minimum ? 'green' : 'red'}">${t.meets_minimum ? 'Minimum met' : 'Below minimum'}</span></td><td class="num">${egp(t.revenue)}</td><td class="num">${egp(t.cost)}</td><td class="num"><b>${egp(t.profit)}</b></td></tr>`).join('')}
+      <tr class="total"><td colspan="2"><b>All these trips</b></td><td class="num"><b>${egp(totals.revenue)}</b></td><td class="num"><b>${egp(totals.cost)}</b></td><td class="num"><b>${egp(totals.profit)}</b></td></tr></tbody></table></div>` : '<p class="muted">No trips run or start in these two weeks.</p>'}</section>
+  <section class="card" aria-labelledby="m3"><div class="row spread"><h2 id="m3">3. Scores and reviews per tour</h2><a href="#/reviews">Open Reviews</a></div>
+    <p class="small muted">Public reviews and the in-app trip score, averaged per tour, all time.</p>
+    <ul class="kpis">${d.per_tour.map((t) => `<li class="kpi"><span class="small muted">${esc(t.tour)}</span><b>${t.score === null ? 'No scores yet' : t.score + ' of 5'}</b><span class="small">${t.scores} score${t.scores === 1 ? '' : 's'}, ${t.reviews} public review${t.reviews === 1 ? '' : 's'}${t.rating === null ? '' : ' at ' + t.rating + ' of 5'}</span></li>`).join('')}</ul></section>
+  <section class="card" aria-labelledby="m4"><div class="row spread"><h2 id="m4">4. Customer service</h2><a href="#/queue">See requests</a></div>
+    ${d.service.contacts ? `<div class="two start"><div><h3>How people contacted us</h3><ul class="ticks">${d.service.channels.map((c) => `<li>${esc(c.channel)}: <b>${num(c.n)}</b></li>`).join('')}</ul>
+      <h3>Most common reasons</h3><ul class="ticks">${d.service.reasons.map((x) => `<li>${esc(x.reason)}: <b>${num(x.n)}</b></li>`).join('')}</ul></div>
+      <div><h3>When people contact us</h3><p class="small muted">Messages per two hours, all channels, Cairo time.${peak ? ` Busiest: ${peak.from_hour}:00 to ${peak.from_hour + 2}:00.` : ''}</p>
+      <ul class="bars">${d.service.hours.map((h) => `<li><span>${String(h.from_hour).padStart(2, '0')}:00</span><span class="bar" style="width:${Math.round(100 * h.n / peak.n)}%"></span><b>${h.n}</b></li>`).join('')}</ul></div></div>` : '<p class="muted">No contacts this week.</p>'}
+    <p class="small muted">${d.waiting.reviews} review${d.waiting.reviews === 1 ? '' : 's'} waiting for an answer, ${d.waiting.approvals} approval${d.waiting.approvals === 1 ? '' : 's'} waiting for you.</p></section>`);
+  $('#print').addEventListener('click', () => window.print());
+}
+const shift = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
 // ---------- Router ----------
 async function route() {
   const s = S.get();
   if (!s) return login();
   const [, page, id] = (location.hash || '#/').split('/');
   try {
-    if (page === 'queue' && id) await request(id);
+    if (page === 'week') await week(id);
+    else if (page === 'queue' && id) await request(id);
     else if (page === 'queue') await queue();
     else if (page === 'reviews') await reviews();
     else if (page === 'approvals') await approvals();

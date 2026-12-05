@@ -14,7 +14,7 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 |---|---|---|
 | People | tourist, staff, guide_destination, guide_day_off | Tourist, Staff. guide_destination and guide_day_off are new (gap E3, Admin Guides section) |
 | Tours | destination, tour, tour_itinerary_day, tour_inclusion | Tour. destination (gap) and tour_itinerary_day (gap E1) are new; tour_inclusion holds the included and not included lists |
-| Trips | trip, trip_milestone, trip_preparation, supplier | Trip, Trip Milestone, Trip Preparation, Supplier |
+| Trips | trip, trip_milestone, trip_problem, trip_preparation, supplier | Trip, Trip Milestone, Trip Preparation, Supplier. trip_problem is new (gap: the guide app's Report a problem); trip_milestone links each row to an itinerary stop, one row per stop done |
 | Bookings | booking, booking_traveller | Booking, Booking Traveller |
 | Health | health_question | Health Question. The API encrypts the question and answer (AES-256-GCM, key in the Vercel variable HEALTH_KEY) before they are stored, so the database holds ciphertext. Only staff with health_access read them |
 | Feedback | feedback, public_review | Feedback, Public Review. Reviews are written in the app and shown on the tour page (the review site is simulated, as the write-up says); the manager's reply is stored on the review |
@@ -40,6 +40,8 @@ Postgres on Supabase. Built from the team's ER model plus five gaps found when t
 - A confirmation message is written when a booking is confirmed, and a cancellation note when the guest cancels (trigger `booking_messages`). `send_pretrip()` writes pre-trip details once per booking, for trips starting tomorrow (Cairo time) or for one trip when staff press Send now.
 - `cancel_trip()` cancels a departure with a reason, sets the guests' choice deadline (20:00 Cairo the day before, or six hours later if cancelled late) and writes the cancellation message to every confirmed booking; `move_booking()` re-creates a booking on another date of the same tour (seats checked by the usual trigger) and marks the old one Moved; `refund_cancelled_booking()` refunds in full; `settle_cancelled_trips()` (run by the API) refunds everyone left after the deadline. `prep_defaults()` gives a new departure its standard checklist items.
 - `record_feedback()` stores one score per confirmed booking once the trip has started; a score at or below `low_score` opens a High-priority Recovery request with the guest's comment.
+- `tick_trips()` (run by the API) moves departures to Running on their start date and to Completed after their end date, Cairo time. `mark_milestone()` lets only the trip's guide mark a stop done or undo it; the last stop done makes the trip Completed.
+- `escalate_requests()` also passes a request from a guide to the office (owner cleared, internal note) when the guide has not replied within `escalate_minutes`.
 - `escalate_requests()` (run by the API when staff open the queue) marks requests with no first reply after `escalate_minutes` as Escalated, and closes requests the guest left unanswered for `auto_close_days` after our last reply.
 - Row level security is on for every table with no policies, so the browser's public key reads nothing. Only the API, using the server key kept in Vercel, reads and writes.
 

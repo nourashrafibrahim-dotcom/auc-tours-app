@@ -128,6 +128,9 @@
   <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/departures/{trip_id}/preparation</code></div>
     <p>Saves the preparation checklist: the items sent replace the list. An item is recorded when it has a supplier, a booking reference and a cost; the departure is <code>ready</code> when every item is. New departures start with the standard items for their tour type (Transport, Accommodation, Meals; or Transport, Hotel, Clinic for health trips).</p>
     <pre>{ "items": [ { "id": "…", "item_type": "Transport", "supplier_id": "…", "booking_reference": "TR-1031", "cost": 9000, "status": "Booked" } ] }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/problems/{problem_id}</code></div>
+    <p>Marks a problem the guide reported as handled, with what the office did. The departure detail also returns <code>progress</code> (milestones done and remaining, the trip day), <code>problems</code>, <code>requests</code> on the trip and <code>step_in</code> (milestones behind plan, requests past their reply target, open problems) once the trip is running.</p>
+    <pre>{ "resolution": "Spare jeep sent from Bahariya" }</pre></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/run</code></div><p>Managing director only. Runs a departure that is below its minimum at the check date.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/departures/{trip_id}/cancel</code></div>
     <p>Managing director only. Cancels the departure, writes the cancellation message to every confirmed guest with the reason and the choice deadline, and releases unpaid holds. Guests then move or take a full refund.</p>
@@ -154,6 +157,27 @@
     <p>Managing director only. <code>{ "decision": "Approved" }</code> or <code>"Declined"</code>. A decision cannot be changed.</p></div>
   <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/settings/{name}</code></div>
     <p>Managing director only. <code>{ "value": 20 }</code>. The booking rules use the new value straight away.</p></div>
+</section>
+
+<section>
+  <h2 id="guide">Guide app</h2>
+  <p>Guides sign in with the same <code>/api/staff/login</code> (role Guide) and use <code>/guide.html</code> on their phone. Trips start on their start date and finish after their end date (Cairo time) or when the last milestone is marked done.</p>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/guide/today</code></div>
+    <p>The guide's running trip, or the next one assigned: tour, day number, guests with pick-up place and phone (a flag says a guest has a health note; the note itself stays with the health team), the itinerary stops with what is done, requests from guests on the trip, problems reported, and the escalation time.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/guide/milestones</code></div>
+    <p>Marks a stop done, or undoes it with <code>"done": false</code>. Guests see it in My trip and the office on the departure page. The last stop done finishes the trip.</p>
+    <pre>{ "trip_id": "…", "stop_id": "…", "note": "All guests on board" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/guide/problems</code></div>
+    <p>Reports a problem from the road. It shows on the departure page under "Where to step in" until the office marks it handled.</p>
+    <pre>{ "trip_id": "…", "description": "Jeep 2 has a flat tyre, 40 minutes delay" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/guide/requests/{reference}</code></div>
+    <p>A request assigned to this guide: the guest's messages and the guide's replies. A request written by a guest whose trip is running goes to its guide first; with no reply after the escalation time it passes to the office automatically.</p></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/guide/requests/{reference}/reply</code></div>
+    <p><code>outcome</code> is <code>solved</code> (the reply is sent and the guest is asked to confirm) or <code>office</code> (the request passes to customer care with the message, if any, and a note).</p>
+    <pre>{ "message": "On my way, 10 minutes", "outcome": "solved" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/requests/{reference}/unsolved</code></div>
+    <p>The guest answers "Not yet" to "Is this solved?". The request goes back to staff; one the guide was handling passes to the office.</p>
+    <pre>{ "email": "…", "message": "Still nobody at the hotel" }</pre></div>
 </section>
 
 <section>

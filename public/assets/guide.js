@@ -6,7 +6,9 @@ const app = $('#app');
 const S = { get: () => JSON.parse(localStorage.getItem('auc-guide') || 'null'), set: (v) => v ? localStorage.setItem('auc-guide', JSON.stringify(v)) : localStorage.removeItem('auc-guide') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
 const when = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
-const view = (html, title) => { app.innerHTML = html; document.title = title + ' · AUC Tours guide'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
+let routeHash = '';
+const stale = () => (location.hash || '#/') !== routeHash;
+const view = (html, title) => { if (stale()) return; app.innerHTML = html; document.title = title + ' · AUC Tours guide'; app.focus({ preventScroll: true }); window.scrollTo(0, 0); };
 
 // ---------- Offline: updates that fail for lack of signal wait in the phone and are sent when it is back ----------
 const Q = { get: () => JSON.parse(localStorage.getItem('auc-guide-queue') || '[]'), set: (v) => localStorage.setItem('auc-guide-queue', JSON.stringify(v)) };
@@ -149,6 +151,7 @@ async function request(ref) {
 
 // ---------- Router ----------
 async function route() {
+  routeHash = location.hash || '#/';
   netBar();
   if (!S.get()) { login(); return; }
   const [, page, a] = (location.hash || '#/').split('/');

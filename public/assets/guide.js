@@ -93,14 +93,17 @@ async function today() {
     ${tr.length ? `<ul class="plain small">${tr.map((x) => `<li>Transport: <b>${esc(x.supplier || 'Supplier to confirm')}</b>${x.booking_reference ? `, booking ${esc(x.booking_reference)}` : ''}${x.description ? `, ${esc(x.description)}` : ''} <span class="chip ${x.status === 'To do' ? 'grey' : 'green'}">${esc(x.status)}</span>${x.supplier_phone ? ` <a href="tel:${tel(x.supplier_phone)}">Call</a>` : ''}</li>`).join('')}</ul>` : ''}
     ${last ? '<p class="note">Last day. When you tick the last milestone the trip is finished, and guests can score it.</p>' : ''}
     ${t.running ? '' : `<p class="muted">Milestones and guest requests open on the first day of the trip.</p>`}</section>
-  ${t.running ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip ${open.length ? 'red' : 'green'}">${open.length ? `${open.length} need${open.length === 1 ? 's' : ''} you` : 'None waiting'}</span></div>
+  ${t.running && finished ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip grey">Trip finished</span></div>
+    ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div><p>${esc(r.last_message || r.subject)}</p></li>`).join('')}</ul>` : ''}
+    <p class="muted">The trip is finished, so the office answers guests from now on.${T.requests.length ? ' These requests stay with you until the office takes them.' : ''}</p></section>` : ''}
+  ${t.running && !finished ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip ${open.length ? 'red' : 'green'}">${open.length ? `${open.length} need${open.length === 1 ? 's' : ''} you` : 'None waiting'}</span></div>
     ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b><span class="small muted">${r.waiting_on === 'Staff' ? `${r.minutes_left} min left` : 'Replied, waiting for the guest'}</span></div>
       <p>${esc(r.last_message || r.subject)}</p><div class="row"><a class="btn ghost" href="#/request/${esc(r.reference)}">${r.waiting_on === 'Staff' ? 'Answer' : 'Open'}</a>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Guests on this trip message you first. A request you do not answer within ' + T.escalate_minutes + ' minutes moves to the office.</p>'}</section>` : ''}
   <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Milestones</h2><span class="chip ${T.done === T.stops.length && T.stops.length ? 'green' : ''}">${T.done} of ${T.stops.length} done</span></div>
-    <p class="muted">${t.running ? 'Tick each stop when it is done. Guests and the office see it straight away.' : 'The plan for this trip.'}</p>
-    <ul class="ticklist" id="ml">${T.stops.map((s) => `<li><label class="check"><input type="checkbox" data-stop="${s.id}" ${s.done_at ? 'checked' : ''} ${t.running || t.status === 'Completed' ? '' : 'disabled'} aria-describedby="sd-${s.id}">
+    <p class="muted">${finished ? 'Trip finished. The milestones are kept as they were marked.' : t.running ? 'Tick each stop when it is done. Guests and the office see it straight away.' : 'The plan for this trip.'}</p>
+    <ul class="ticklist" id="ml">${T.stops.map((s) => `<li><label class="check"><input type="checkbox" data-stop="${s.id}" ${s.done_at ? 'checked' : ''} ${t.running && !finished ? '' : 'disabled'} aria-describedby="sd-${s.id}">
       <span><b>${esc(s.title)}</b><span class="small muted" id="sd-${s.id}">${esc(s.day_label)}${s.detail ? ', ' + esc(s.detail) : ''}${s.done_at ? `. Done ${when(s.done_at)}` : ''}</span></span></label></li>`).join('')}</ul><div id="mm"></div></section>
-  ${t.running ? `<form class="card" id="pf" novalidate aria-labelledby="ph"><h2 id="ph">Report a problem</h2><p class="muted">Something gone wrong on the road? The office sees it on the trip straight away and calls you if needed.</p>
+  ${t.running && !finished ? `<form class="card" id="pf" novalidate aria-labelledby="ph"><h2 id="ph">Report a problem</h2><p class="muted">Something gone wrong on the road? The office sees it on the trip straight away and calls you if needed.</p>
     <div class="field"><label for="pd">What happened?</label><textarea id="pd" rows="3"></textarea><span class="err" id="pd-e" hidden></span></div>
     <div id="pm"></div><div class="row"><button class="btn" type="submit">Send to the office</button></div>
     ${T.problems.length ? `<h3>Sent</h3><ul class="msgs">${T.problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip">With the office</span>'}</div><p>${esc(p.description)}</p>${p.resolution ? `<p class="small muted">Office: ${esc(p.resolution)}</p>` : ''}</li>`).join('')}</ul>` : ''}</form>` : ''}
@@ -194,6 +197,7 @@ async function route() {
     else if (page === 'settings') await settings();
     else await today();
   } catch (e) {
+    if (e.cancelled || stale()) return;
     if (e.status === 401) { S.set(null); login(e.message); }
     else view(`<div class="card">${notice(e.message)}<a class="btn ghost" href="#/">Back to today</a></div>`, 'Problem');
   }

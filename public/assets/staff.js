@@ -2,8 +2,19 @@ import { $, esc, egp, day, api, LOGO, notice, field, setErr, validEmail, sentenc
 import { tourChecks, fixMessage } from './tourcheck.js';
 
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>STAFF</span></span>';
+// Under the logo, as in the prototype: "Staff console · Sun 6 Dec" (Cairo's day).
+$('#brand').insertAdjacentHTML('afterend', `<span class="small muted consoleday">Staff console · ${day(new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }))}</span>`);
 const root = $('#root');
-const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null'), set: (v) => v ? sessionStorage.setItem('auc-staff', JSON.stringify(v)) : sessionStorage.removeItem('auc-staff') };
+// The sign-in lives in this tab only, unless the person ticks "Keep me signed in" (then on this computer until the 12-hour session ends).
+const S = {
+  get: () => JSON.parse(sessionStorage.getItem('auc-staff') || localStorage.getItem('auc-staff') || 'null'),
+  set: (v, keep) => {
+    if (!v) { sessionStorage.removeItem('auc-staff'); localStorage.removeItem('auc-staff'); return; }
+    const kept = keep === undefined ? !!localStorage.getItem('auc-staff') : keep;
+    (kept ? localStorage : sessionStorage).setItem('auc-staff', JSON.stringify(v));
+    (kept ? sessionStorage : localStorage).removeItem('auc-staff');
+  },
+};
 // Requests belong to the page that started them: leaving the page cancels them, so a slow page never paints over the next one.
 let pageCtrl = new AbortController();
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token, pageCtrl.signal);
@@ -13,15 +24,18 @@ const isReviewer = () => (S.get() || {}).staff?.role === 'Reviewer';
 const home = () => isReviewer() ? '#/database' : '#/departures';
 const menu = () => { const me = (S.get() || {}).staff || {}; if (me.role === 'Reviewer') return [['database', 'Database']]; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings'], ['database', 'Database']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
 // Side menu counts: requests without a first reply, approvals waiting (managing director), reviews to answer. Fetched again on every page.
+// week (managing director): last week's summary is ready from Monday 08:00 Cairo and not opened yet.
 const BADGE = { queue: 'need a first reply', approvals: 'waiting for you', reviews: 'to answer' };
 let badges = {}, badgeBusy = false;
-const badgeHtml = (k) => badges[k] ? ` <span class="badge" data-badge="${k}"><span aria-hidden="true">${badges[k]}</span><span class="sr">, ${badges[k]} ${BADGE[k]}</span></span>` : '';
+const badgeHtml = (k) => !badges[k] ? '' : k === 'week'
+  ? ' <span class="badge" data-badge="week"><span aria-hidden="true">New</span><span class="sr">, last week\'s summary is ready</span></span>'
+  : ` <span class="badge" data-badge="${k}"><span aria-hidden="true">${badges[k]}</span><span class="sr">, ${badges[k]} ${BADGE[k]}</span></span>`;
 function paintBadges() { document.querySelectorAll('.side a[data-k]').forEach((a) => { a.querySelector('.badge')?.remove(); if (badges[a.dataset.k]) a.insertAdjacentHTML('beforeend', badgeHtml(a.dataset.k)); }); }
 async function refreshBadges() {
   const me = (S.get() || {}).staff || {};
   if (badgeBusy || !['Managing Director', 'Customer Care'].includes(me.role)) return;
   badgeBusy = true;
-  try { const b = await api('GET', '/staff/badges', null, (S.get() || {}).token); badges = { queue: b.queue, approvals: b.approvals, reviews: b.reviews }; paintBadges(); }
+  try { const b = await api('GET', '/staff/badges', null, (S.get() || {}).token); badges = { queue: b.queue, approvals: b.approvals, reviews: b.reviews, week: b.week }; paintBadges(); }
   catch { /* the counts are a convenience: the pages themselves show the numbers */ }
   finally { badgeBusy = false; }
 }
@@ -39,7 +53,14 @@ function shell(cur, html, title) {
   $('#pane').focus({ preventScroll: true });
   refreshBadges();
 }
-const pane = (html) => { if (stale()) return; $('#pane').innerHTML = html; };
+// Paints the page; false when the person has already left it, so the page stops there and wires nothing.
+const pane = (html) => { if (stale() || !$('#pane')) return false; $('#pane').innerHTML = html; return true; };
+// A page opened from a button or tab on the same page (not through the address): its errors show in the page, like route() does.
+const reopen = (page) => (...args) => page(...args).catch((e) => {
+  if (e.cancelled || stale()) return;
+  if (e.status === 401) { S.set(null); login('Your session has ended. Please sign in again.'); return; }
+  const p = $('#pane'); if (p) p.innerHTML = notice(e.message);
+});
 
 // ---------- Sign in ----------
 function login(msg) {
@@ -50,6 +71,7 @@ function login(msg) {
     ${msg ? notice(msg) : ''}
     ${field({ id: 'em', label: 'Work email', type: 'email', attrs: 'autocomplete="username"' })}
     ${pwField({ id: 'pw', label: 'Password', attrs: 'autocomplete="current-password"' })}
+    <label class="check"><input type="checkbox" id="keep"><span>Keep me signed in on this computer<br><span class="small muted">For your own computer only. You are signed out after 12 hours either way.</span></span></label>
     <div id="msg"></div><button class="btn" type="submit">Sign in</button></form></main>`;
   $('#em').focus();
   $('#f').addEventListener('submit', async (e) => {
@@ -58,18 +80,19 @@ function login(msg) {
     setErr('em', validEmail(email) ? '' : 'Enter your work email'); setErr('pw', password ? '' : 'Enter your password');
     if (!validEmail(email) || !password) return;
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Signing in';
-    try { const r = await api('POST', '/staff/login', { email, password }); S.set({ token: r.token, staff: r.staff }); location.hash = home(); route(); }
+    try { const r = await api('POST', '/staff/login', { email, password }); S.set({ token: r.token, staff: r.staff }, $('#keep').checked); location.hash = home(); route(); }
     catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Sign in'; }
   });
 }
 
 // ---------- Tour management ----------
-const minChip = (m) => !m ? '' : `<span class="chip ${m === 'Minimum met' ? 'green' : m.startsWith('Below') ? 'red' : m.startsWith('Running') ? '' : 'grey'}">${esc(m)}</span>`;
+const minChip = (m) => !m ? '' : `<span class="chip ${m === 'Minimum met' ? 'green' : m.startsWith('Below') || m.startsWith('Started') ? 'red' : m.startsWith('Running') ? '' : 'grey'}">${esc(m)}</span>`;
 // Preparation column: "Ready" once every standard item is booked, otherwise how many are booked.
 const prepChip = (x) => x.prep_ready ? '<span class="chip green">Ready</span>' : `<span class="chip grey nowrap">${x.prep_done} of ${x.prep_items + x.prep_missing} booked</span>`;
 // The alerts strip (D-tours): what needs the office, each with a button to its departure.
 const ALERT = {
   problem: (a) => ['red', 'Guide problem', `${esc(a.tour)}, ${day(a.start_date)}: ${esc(a.reported_by || 'the guide')} reported "${esc(a.description)}"`, 'Review'],
+  started: (a) => ['red', 'Started without a go-ahead: decide now', `${esc(a.tour)}, ${day(a.start_date)} has started with no go-ahead (${a.booked} booked, ${a.min_travellers} needed). Run it or cancel it now.`, 'Decide'],
   minimum: (a) => ['red', 'Below minimum', `${esc(a.tour)}, ${day(a.start_date)} has ${a.booked} booked against a minimum of ${a.min_travellers}. Decide whether it runs.`, 'Decide'],
   guide: (a) => ['', 'Needs a guide', `${esc(a.tour)}, ${day(a.start_date)} has no guide yet.`, 'Assign guide'],
   prep: (a) => ['', 'Preparation', `${esc(a.tour)}, ${day(a.start_date)}: the checklist is not ready (${a.prep_done} of ${a.prep_total} booked).`, 'Open checklist'],
@@ -82,7 +105,7 @@ async function departures(qs = '') {
   const upcoming = d.filter((x) => x.status !== 'Cancelled' && x.status !== 'Completed');
   const shown = below ? upcoming.filter((x) => x.minimum && x.minimum.startsWith('Below')) : upcoming;
   const { tours } = await call('GET', '/staff/tours');
-  pane(`<div class="row spread"><h1>Tour management</h1><span class="muted">${upcoming.length} departures</span></div>
+  if (!pane(`<div class="row spread"><h1>Tour management</h1><span class="muted">${upcoming.length} departures</span></div>
   <p class="muted">Departures, guides, the minimum check and each trip's preparation in one place. Tours and prices are set in <a href="#/design">Tour design</a>.</p>
   <section class="card" aria-labelledby="alh"><div class="row spread"><h2 id="alh">Needs attention</h2><span class="small muted">Checklists are flagged ${prepDays} days before departure</span></div>
     ${alerts.length ? `<ul class="alerts">${alerts.map((a) => { const [cl, kind, text, act] = ALERT[a.kind](a); return `<li><span><span class="chip ${cl}">${kind}</span><span>${text}</span></span>
@@ -100,8 +123,8 @@ async function departures(qs = '') {
     <thead><tr><th scope="col">Date</th><th scope="col">Tour</th><th scope="col">Seats</th><th scope="col">Guide</th><th scope="col">Minimum</th><th scope="col">Preparation</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
     <tbody>${shown.map((x) => `<tr><td class="nowrap">${day(x.start_date)}</td><td>${esc(x.tour)}${x.risk_at ? '<br><span class="chip">At risk: guests told</span>' : ''}</td><td class="nowrap">${x.booked} of ${x.capacity}</td>
       <td>${x.guide ? esc(x.guide) : '<span class="chip">Needs a guide</span>'}${canPickGuide(x) ? `<br><button type="button" class="linkbtn" data-pick="${x.trip_id}" aria-label="${x.guide ? 'Change guide for' : 'Assign a guide to'} ${esc(x.tour)}, ${day(x.start_date)}">${x.guide ? 'Change' : 'Assign guide'}</button>` : ''}</td>
-      <td>${x.status === 'Running' ? '<span class="chip">Running</span>' : minChip(x.minimum)}</td><td>${prepChip(x)}</td>
-      <td><a class="btn ghost" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`).join('')}</tbody></table></div></section>`);
+      <td>${x.status === 'Running' ? '<span class="chip">Running</span>' : x.status === 'Open' && x.start_date <= today() ? minChip('Started without a go-ahead') : minChip(x.minimum)}</td><td>${prepChip(x)}</td>
+      <td><a class="btn ghost" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`).join('')}</tbody></table></div></section>`)) return;
   $('#pane').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => guidePicker(b.dataset.pick, b, async (msg) => { await departures(qs); $('#dm').innerHTML = notice(msg, 'ok'); })));
   const sel = $('#at'), seats = $('#ac');
   sel.addEventListener('change', () => { const m = sel.selectedOptions[0].dataset.max; seats.value = m; $('#ac-h').textContent = `Up to ${m} for this tour`; });
@@ -170,17 +193,19 @@ const preview = (d, reason, o = {}) => o.mode === 'move'
     : `Hi [name], we have had to cancel ${d.tour} on ${longDayOf(d.start_date)} because ${reason || '[reason]'}. Choose a new date or a full refund in My trip by ${cairoAt(o.deadline)}.`;
 const longDayOf = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 function minimumCard(d, alternatives, guests = []) {
-  if (d.end_date < today() || d.status === 'Completed') return '';
-  if (d.status === 'Running' || d.start_date <= today()) return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(d.booked >= d.min_travellers ? 'Minimum met' : 'Running below minimum')}</div>
+  if ((d.end_date < today() && d.status !== 'Open') || d.status === 'Completed') return '';
+  const started = d.status === 'Open' && d.start_date <= today();
+  if (!started && (d.status === 'Running' || d.start_date <= today())) return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(d.booked >= d.min_travellers ? 'Minimum met' : 'Running below minimum')}</div>
     <p>${d.booked} booked, ${d.min_travellers} needed. The trip is under way${d.booked < d.min_travellers ? ' below its minimum, as decided' : ''}.</p></section>`;
   const below = d.booked < d.min_travellers;
-  const state = d.minimum || (below ? 'Below minimum' : 'Minimum met');
+  const state = started ? 'Started without a go-ahead' : d.minimum || (below ? 'Below minimum' : 'Minimum met');
   const ga = d.go_ahead_at ? ` Go-ahead ${d.go_ahead_by ? 'by ' + esc(d.go_ahead_by) : 'given automatically on the check date'}, ${day(String(d.go_ahead_at).slice(0, 10))}.` : '';
-  const text = state === 'Minimum met' ? `${d.booked} booked, ${d.min_travellers} needed. ${d.status === 'Confirmed' ? 'The trip goes ahead.' + ga : `It gets its go-ahead on ${day(d.check_date)}, the check date.`}`
+  const text = started ? `${d.booked} booked, ${d.min_travellers} needed. The start date has come and this departure has no go-ahead, so it does not start and guests have no pre-trip details. Decide now: run it anyway, or cancel it and offer guests a new date or a full refund.`
+    : state === 'Minimum met' ? `${d.booked} booked, ${d.min_travellers} needed. ${d.status === 'Confirmed' ? 'The trip goes ahead.' + ga : `It gets its go-ahead on ${day(d.check_date)}, the check date.`}`
     : state === 'Running below minimum' ? `${d.booked} booked, ${d.min_travellers} needed. The managing director decided to run it anyway.${ga}`
     : state === 'Waiting for check date' ? `${d.booked} booked, ${d.min_travellers} needed. Checked on ${day(d.check_date)}; if still below, the managing director decides whether to run it or cancel.`
     : `${d.booked} booked, ${d.min_travellers} needed. The check date has passed: run it anyway, or cancel and offer guests a new date or a full refund.`;
-  const decide = state === 'Below minimum: decide';
+  const decide = state === 'Below minimum: decide' || started;
   const next = alternatives.find((a) => a.seats_left > 0);
   const room = alternatives.filter((a) => a.seats_left >= d.booked);
   return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(state)}</div><p>${text}</p><div id="mnm"></div>
@@ -188,7 +213,7 @@ function minimumCard(d, alternatives, guests = []) {
     ${isMD() ? `<form id="cf" class="stack" hidden novalidate aria-labelledby="cxh"><div id="cxw" class="stack"><h3 id="cxh">Cancel or move this departure</h3>
       <fieldset class="offer"><legend>What to do</legend>
         <label class="check"><input type="radio" name="cxa" value="cancel" checked><span>Cancel it and let each guest choose a new date or a full refund</span></label>
-        <label class="check"><input type="radio" name="cxa" value="move"><span>Move everyone to another date</span></label></fieldset>
+        <label class="check"><input type="radio" name="cxa" value="move" ${started ? 'disabled aria-describedby="cxa-h"' : ''}><span>Move everyone to another date${started ? '<br><span class="small muted" id="cxa-h">Only before the start date. Cancel instead and offer guests a new date.</span>' : ''}</span></label></fieldset>
       <div class="field"><label for="cxc">Reason</label><select id="cxc">${['Weather or safety warning', 'Too few guests', 'Guide unavailable', 'Other'].map((r) => `<option ${r === 'Too few guests' && below ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
       ${area({ id: 'cxr', label: 'What guests are told', rows: 2, hint: 'Finish the sentence "because …", in plain words' })}
       <div id="cxcancel" class="stack"><fieldset class="offer"><legend>Offer guests</legend>
@@ -207,7 +232,8 @@ function minimumCard(d, alternatives, guests = []) {
 }
 // "At risk" notice (D-mytrip watch banner): warn booked guests before deciding to run, move or cancel.
 function riskCard(d, guests) {
-  if (['Cancelled', 'Completed'].includes(d.status) || d.end_date < today()) return '';
+  // Only while it can still be decided whether it runs: not once the trip has started or finished.
+  if (['Cancelled', 'Completed', 'Running'].includes(d.status) || d.start_date <= today()) return '';
   const n = guests.length;
   return `<section class="card" aria-labelledby="rkh"><div class="row spread"><h2 id="rkh">Trip at risk</h2>${d.risk_at ? '<span class="chip">Guests told</span>' : ''}</div>
     <p class="muted">Warn booked guests early, for example of a weather watch, while you decide whether it runs. They see it in My trip and in Messages.</p>
@@ -216,6 +242,26 @@ function riskCard(d, guests) {
       <p class="small"><b>Preview</b><br><span class="muted" id="rkp">Hi [name], an update about ${esc(d.tour)} on ${longDayOf(d.start_date)}: [your message]</span></p>
       <div id="rkm"></div><div class="row"><button class="btn" type="submit" ${n ? '' : 'disabled aria-describedby="rkn"'}>Send to ${n} ${n === 1 ? 'booking' : 'bookings'}</button>${d.risk_at ? '<button type="button" class="btn ghost" id="rkc">Take it off My trip</button>' : ''}${n ? '' : '<span class="small muted" id="rkn">Nobody has booked yet.</span>'}</div></form>`
       : '<p class="small muted">Only the managing director posts these notices.</p>'}</section>`;
+}
+// Weather and safety check before departure (Map 4 steps 7-8): recorded by the office; it suggests the next step but changes nothing by itself.
+const SAFETY = { OK: ['green', 'OK', 'No warning for these dates.'], Watch: ['', 'Watch', 'A forecast or warning to keep an eye on.'], Unsafe: ['red', 'Unsafe', 'The trip cannot run safely as planned.'] };
+function safetyNext(d) {
+  const ahead = d.start_date > today();
+  if (d.safety_status === 'Watch') return ahead ? (isMD() ? 'Suggested next step: warn booked guests with the at-risk notice below while you decide.' : 'Suggested next step: ask the managing director to post the at-risk notice for booked guests.')
+    : 'Suggested next step: call the guide and agree what to change on the road.';
+  if (d.safety_status === 'Unsafe') return isMD() ? (ahead || d.status === 'Open' ? 'Suggested next step: cancel or move this departure in the minimum check above. Nothing changes until you do.' : 'Suggested next step: call the guide now and decide whether to bring the group back.')
+    : 'Suggested next step: tell the managing director now. Only they can cancel or move a departure.';
+  return '';
+}
+function safetyCard(d) {
+  if (!['Open', 'Confirmed', 'Running'].includes(d.status) || d.end_date < today()) return '';
+  const s = SAFETY[d.safety_status];
+  return `<form class="card" id="sff" novalidate aria-labelledby="sfh"><div class="row spread"><h2 id="sfh">Weather and safety check</h2>${s ? `<span class="chip ${s[0]}">${s[1]}</span>` : '<span class="chip grey">Not checked yet</span>'}</div>
+    <p class="muted">Check the forecast and any road or safety warning for the trip's dates. Recording it does not change the trip or tell guests.</p>
+    ${s ? `<div class="note ${d.safety_status === 'OK' ? 'ok' : d.safety_status === 'Unsafe' ? 'bad' : ''}" role="status"><b>${s[1]}, checked ${when(d.safety_at)}${d.safety_by ? ' by ' + esc(d.safety_by) : ''}</b>${d.safety_note ? `<br>${esc(d.safety_note)}` : ''}${safetyNext(d) ? `<br><span class="small">${esc(safetyNext(d))}</span>` : ''}</div>` : ''}
+    <fieldset class="offer"><legend>${s ? 'Record a new check' : 'Result'}</legend>${Object.entries(SAFETY).map(([k, [, l, hint]]) => `<label class="check"><input type="radio" name="sfs" value="${k}" ${k === (d.safety_status || 'OK') ? 'checked' : ''}><span><b>${l}</b><br><span class="small muted">${hint}</span></span></label>`).join('')}</fieldset>
+    ${area({ id: 'sfn', label: 'What the forecast or warning says', rows: 2, hint: 'Needed for Watch and Unsafe. Up to 400 characters.', attrs: 'maxlength="400"' })}
+    <div id="sfm"></div><div class="row"><button class="btn ghost" type="submit">Save check</button></div></form>`;
 }
 const OFFER_TEXT = { any: 'a new date or a full refund', next: 'the next date with seats or a full refund', none: 'a full refund' };
 function cancelledCard(d, choices) {
@@ -271,17 +317,18 @@ async function departure(id) {
   const cost = p.reduce((n, x) => n + (x.cost || 0), 0);
   const cancelled = d.status === 'Cancelled', past = d.end_date < today();
   const chip = cancelled ? 'grey' : d.status === 'Confirmed' ? 'green' : d.status === 'Running' ? '' : 'grey';
-  pane(`<a class="back" href="#/departures">‹ All departures</a>
+  if (!pane(`<a class="back" href="#/departures">‹ All departures</a>
   <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${chip}">${cancelled ? 'Cancelled, guests told' : d.status === 'Completed' ? 'Finished' : esc(d.status)}</span></div>
   <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
-  ${cancelled ? '' : liveCard(d, progress, problems, requests, step_in)}
+  ${cancelled || d.status === 'Open' ? '' : liveCard(d, progress, problems, requests, step_in)}
   ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives, guests)}
+  ${cancelled ? '' : safetyCard(d)}
   ${cancelled ? '' : riskCard(d, guests)}
   ${cancelled ? '' : guideCard(d, guides)}
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up and notes</th></tr></thead><tbody>
     ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}${g.whatsapp && g.whatsapp !== g.phone ? '<br>WhatsApp ' + esc(g.whatsapp) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}${g.guest_notes ? `<br><span class="small muted">Note: ${esc(g.guest_notes)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
   ${cancelled ? '' : pretripCard(d, pre)}
-  ${prepCard(p, ready, suppliers, cancelled || past, missing)}`);
+  ${prepCard(p, ready, suppliers, cancelled || past, missing)}`)) return;
   $('#pane').querySelectorAll('form[data-problem]').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const inp = f.querySelector('input'); const v = inp.value.trim();
     setErr(inp.id, v.length < 2 ? 'Say what the office did' : ''); if (v.length < 2) { inp.focus(); return; }
@@ -325,6 +372,14 @@ async function departure(id) {
     });
     $('#cxk').addEventListener('click', () => { cf.hidden = true; delete cf.dataset.sure; $('#cxm').innerHTML = ''; $('#cxo').hidden = false; $('#cxo').focus(); });
   }
+  const sff = $('#sff');
+  if (sff) sff.addEventListener('submit', async (e) => {
+    e.preventDefault(); const st = sff.querySelector('input[name="sfs"]:checked').value, note = $('#sfn').value.trim();
+    const err = st !== 'OK' && note.length < 5 ? 'Say what the forecast or warning is' : ''; setErr('sfn', err); if (err) { $('#sfn').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
+    try { await call('POST', `/staff/departures/${id}/safety`, { status: st, note }); await departure(id); $('#sfm').innerHTML = notice('Check saved.', 'ok'); $('#sfh').scrollIntoView({ block: 'start' }); }
+    catch (err2) { $('#sfm').innerHTML = notice(err2.message); btn.disabled = false; btn.textContent = 'Save check'; }
+  });
   const rkf = $('#rkf');
   if (rkf) {
     $('#rkt').addEventListener('input', () => { $('#rkp').textContent = `Hi [name], an update about ${d.tour} on ${longDayOf(d.start_date)}: ${$('#rkt').value.trim() || '[your message]'}`; });
@@ -353,7 +408,7 @@ async function departure(id) {
   const pf = $('#pf');
   if (pf) {
     const rowHtml = (x, i) => `<tr data-row>
-      <td><label class="sr" for="pt${i}">Item ${i + 1}</label><select id="pt${i}">${['Transport', 'Accommodation', 'Meals', 'Hotel', 'Clinic', 'Camp', 'Other'].map((t) => `<option ${t === x.item_type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><label class="sr" for="pt${i}">Item ${i + 1}</label><select id="pt${i}" class="item">${['Transport', 'Accommodation', 'Meals', 'Hotel', 'Clinic', 'Camp', 'Other'].map((t) => `<option ${t === x.item_type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td><label class="sr" for="ps${i}">Supplier ${i + 1}</label><select id="ps${i}"><option value="">Choose</option>${suppliers.map((sp) => `<option value="${sp.id}" ${sp.id === x.supplier_id ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></td>
       <td><label class="sr" for="pr${i}">Reference ${i + 1}</label><input id="pr${i}" value="${esc(x.booking_reference || '')}" maxlength="60"></td>
       <td><label class="sr" for="pc${i}">Cost ${i + 1}</label><input id="pc${i}" class="narrow" inputmode="decimal" value="${x.cost ?? ''}"></td>
@@ -418,7 +473,7 @@ async function approvals(msg) {
       <div class="row spread"><h2 id="adh">${esc(x.subject)}</h2><span class="chip ${x.approval_status === 'Approved' ? 'green' : x.approval_status === 'Declined' ? 'grey' : ''}">${x.approval_status === 'Waiting' ? 'Waiting for a decision' : esc(x.approval_status)}</span></div>
       <dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div><h3>Why</h3><p>${x.reason ? esc(x.reason) : 'No reason was written when this was sent. See the request below.'}</p>
-        ${x.type === 'Recovery' && x.amount ? '<p class="small muted">A remedy refund is not paid by the app: once approved, the request owner arranges the payment with the guest.</p>' : ''}</div>
+        ${x.amount && x.approval_status === 'Waiting' ? `<p class="small muted">${x.booking ? `Approving adds ${egp(x.amount)} to the refund on booking ${esc(x.booking)} (on its new date if it was moved), never more than was paid, and the guest gets a message.` : 'No booking is linked, so the app cannot pay this: once approved, the request owner arranges the payment with the guest.'}</p>` : ''}</div>
       <div><div class="row spread"><h3>The request so far</h3><a href="#/queue/${esc(x.reference)}">Open ${esc(x.reference)}</a></div>
         ${x.thread.length ? `<ul class="msgs">${x.thread.map((m) => `<li><div class="row spread"><b>${esc(m.who)}</b><span class="small muted">${when(m.at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul>` : '<p class="muted">No messages with the guest yet.</p>'}</div>
       <div class="stack" aria-labelledby="adecide"><h3 id="adecide">Decision</h3>
@@ -433,7 +488,7 @@ async function approvals(msg) {
     </section>`;
   };
   const count = (st) => ofKind.filter((x) => x.approval_status === st).length;
-  pane(`<h1>Approvals</h1><p class="muted">Refund exceptions and remedies only happen with the managing director's sign-off. ${md ? '' : 'You can see them here; only the managing director can decide.'}</p>
+  if (!pane(`<h1>Approvals</h1><p class="muted">Refund exceptions and remedies only happen with the managing director's sign-off. ${md ? '' : 'You can see them here; only the managing director can decide.'}</p>
   <div id="msg"></div>
   <nav class="views" aria-label="Approvals">${[['Waiting', 'Waiting'], ['Approved', 'Approved'], ['Declined', 'Declined']].map(([k, l]) => `<a href="#/approvals" data-tab="${k}" ${k === AP.tab ? 'aria-current="page"' : ''}>${l} <span class="count">${count(k)}</span></a>`).join('')}</nav>
   <div class="row tools"><div class="field"><label for="akind">Type</label><select id="akind"><option value="all">All types</option><option value="Exception" ${AP.kind === 'Exception' ? 'selected' : ''}>Refund exceptions</option><option value="Recovery" ${AP.kind === 'Recovery' ? 'selected' : ''}>Remedies</option></select></div>
@@ -442,11 +497,11 @@ async function approvals(msg) {
     <section class="card" aria-labelledby="alh"><h2 id="alh">${AP.tab === 'Waiting' ? 'Waiting' : AP.tab} (${list.length})</h2>
       ${list.length ? `<ul class="alist">${list.map(row).join('')}</ul>` : `<p class="muted">${AP.tab === 'Waiting' ? 'Nothing is waiting for a decision.' : 'None here yet.'}</p>`}</section>
     ${sel ? detail(sel) : '<section class="card"><p class="muted">Pick an approval to see the details.</p></section>'}
-  </div>`);
-  root.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', (e) => { e.preventDefault(); AP.tab = t.dataset.tab; AP.sel = null; approvals(); }));
-  $('#akind').addEventListener('change', () => { AP.kind = $('#akind').value; AP.sel = null; approvals(); });
-  $('#asort').addEventListener('change', () => { AP.sort = $('#asort').value; approvals(); });
-  root.querySelectorAll('[data-sel]').forEach((b) => b.addEventListener('click', async () => { AP.sel = b.dataset.sel; await approvals(); $('#adet')?.focus(); }));
+  </div>`)) return;
+  root.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', (e) => { e.preventDefault(); AP.tab = t.dataset.tab; AP.sel = null; reopen(approvals)(); }));
+  $('#akind').addEventListener('change', () => { AP.kind = $('#akind').value; AP.sel = null; reopen(approvals)(); });
+  $('#asort').addEventListener('change', () => { AP.sort = $('#asort').value; reopen(approvals)(); });
+  root.querySelectorAll('[data-sel]').forEach((b) => b.addEventListener('click', async () => { AP.sel = b.dataset.sel; await reopen(approvals)(); $('#adet')?.focus(); }));
   const decide = async (b, id, decision, change) => {
     const label = b.textContent; b.disabled = true; b.textContent = decision === 'Approved' ? 'Approving' : 'Declining';
     try {
@@ -478,7 +533,7 @@ const GROUP_NOTE = { 'Booking Rules': 'How long seats are held while a guest pay
 async function settings(view) {
   const v = ADMIN_VIEWS.find(([k]) => k === view) ? view : 'rules';
   shell('settings', '<h1>Admin settings</h1><p class="loading">Loading</p>', 'Admin settings');
-  if (!isMD()) { pane(`<h1>Admin settings</h1>${notice('Only the managing director can open Admin settings.')}`); return; }
+  if (!isMD()) { if (!pane(`<h1>Admin settings</h1>${notice('Only the managing director can open Admin settings.')}`)) return; return; }
   const bar = `<h1>Admin settings</h1><p class="muted">The rules, people, suppliers and messages the system works by. A saved change applies from now on.</p>
     <nav class="views" aria-label="Admin areas">${ADMIN_VIEWS.map(([k, l]) => `<a href="#/settings/${k}" ${k === v ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
   if (v === 'rules') return adminRules(bar);
@@ -493,9 +548,9 @@ async function adminRules(bar) {
   const IN_USE = ['hold_minutes', 'minimum_check_days', 'full_refund_days', 'partial_refund_hours', 'partial_refund_percent', 'reply_minutes', 'escalate_minutes', 'auto_close_days', 'low_score', 'review_reply_hours', 'health_reply_hours', 'target_reply_minutes', 'target_online_percent', 'target_fill_percent', 'target_score', 'target_reviews_percent'];
   const all = (await call('GET', '/settings')).settings.filter((s) => IN_USE.includes(s.name));
   const groups = [...new Set(all.map((s) => s.category))];
-  pane(`${bar}${groups.map((g, gi) => `<form class="card" data-g="${gi}" novalidate aria-labelledby="g${gi}"><h2 id="g${gi}">${esc(sentence(g))}</h2><p class="muted">${esc(GROUP_NOTE[g] || '')}</p><div class="two">
+  if (!pane(`${bar}${groups.map((g, gi) => `<form class="card" data-g="${gi}" novalidate aria-labelledby="g${gi}"><h2 id="g${gi}">${esc(sentence(g))}</h2><p class="muted">${esc(GROUP_NOTE[g] || '')}</p><div class="two">
     ${all.filter((s) => s.category === g).map((s) => field({ id: 's-' + s.name, label: s.description + (s.unit ? ` (${s.unit})` : ''), value: s.value, attrs: `inputmode="decimal" class="narrow" data-name="${s.name}"` })).join('')}</div>
-    <div data-msg></div><div class="row"><button class="btn" type="submit">Save ${esc(g.toLowerCase())}</button></div></form>`).join('')}`);
+    <div data-msg></div><div class="row"><button class="btn" type="submit">Save ${esc(g.toLowerCase())}</button></div></form>`).join('')}`)) return;
   root.querySelectorAll('form[data-g]').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = f.querySelector('[data-msg]'); msg.innerHTML = ''; const btn = e.submitter;
@@ -538,13 +593,13 @@ async function saveStaff(method, path, body, id, btn, onDone) {
 async function adminStaff(bar) {
   const { staff, roles } = await call('GET', '/staff/admin/staff');
   const me = S.get().staff;
-  pane(`${bar}<section class="card" aria-labelledby="sth"><h2 id="sth">Staff and roles</h2><p class="muted">Who works in the console, their role, and who may read guests' health questions. Guides use the guide app. A reviewer can only browse the database and cannot change anything.</p>
+  if (!pane(`${bar}<section class="card" aria-labelledby="sth"><h2 id="sth">Staff and roles</h2><p class="muted">Who works in the console, their role, and who may read guests' health questions. Guides use the guide app. A reviewer can only browse the database and cannot change anything.</p>
     <div class="table-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Health questions</th><th scope="col">Status</th><th scope="col"><span class="sr">Edit</span></th></tr></thead><tbody>
     ${staff.map((x) => `<tr data-id="${x.id}"><td><b>${esc(x.full_name)}</b><br><span class="small muted">${esc(x.email)}</span></td><td>${esc(x.role)}</td><td>${x.health_access ? '<span class="chip">Yes</span>' : '<span class="muted">No</span>'}</td>
       <td>${x.is_active ? (x.has_password ? '<span class="chip green">Active</span>' : '<span class="chip">No password yet</span>') : '<span class="chip grey">Removed</span>'}</td><td><button type="button" class="linkbtn" data-edit="${x.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>
     <div id="edit"></div></section>
   <form class="card" id="addf" novalidate aria-labelledby="adh"><h2 id="adh">Add a staff member</h2>${staffForm('a', {}, roles)}
-    <div class="row"><button class="btn" type="submit">Add and make a first password</button></div></form>`);
+    <div class="row"><button class="btn" type="submit">Add and make a first password</button></div></form>`)) return;
   $('#addf').addEventListener('submit', async (e) => {
     e.preventDefault(); const v = readStaff('a');
     setErr('an', v.full_name.length >= 2 ? '' : 'Enter the full name'); setErr('ae', validEmail(v.email) ? '' : 'Enter their work email');
@@ -552,7 +607,7 @@ async function adminStaff(bar) {
     await saveStaff('POST', '/staff/admin/staff', v, 'a', e.submitter, (r) => {
       $('#addf').innerHTML = `<h2 id="adh">${esc(r.staff.full_name)} added</h2>${notice(`Their first password is ${r.password}. It is shown only now: pass it on privately and ask them to sign in with their work email.`, 'ok')}
         <div class="row"><a class="btn ghost" href="#/settings/staff" id="again">Back to the list</a></div>`;
-      $('#again').addEventListener('click', (ev) => { ev.preventDefault(); settings('staff'); }); $('#adh').focus?.();
+      $('#again').addEventListener('click', (ev) => { ev.preventDefault(); reopen(settings)('staff'); }); $('#adh').focus?.();
     });
   });
   $('#pane').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
@@ -563,7 +618,7 @@ async function adminStaff(bar) {
     $('#en').focus();
     $('#ef').addEventListener('submit', async (e) => {
       e.preventDefault(); const v = readStaff('e'); setErr('en', v.full_name.length >= 2 ? '' : 'Enter the full name'); if (v.full_name.length < 2) { $('#en').focus(); return; }
-      await saveStaff('PUT', '/staff/admin/staff/' + x.id, v, 'e', e.submitter, () => settings('staff'));
+      await saveStaff('PUT', '/staff/admin/staff/' + x.id, v, 'e', e.submitter, () => reopen(settings)('staff'));
     });
     $('#epw').addEventListener('click', async (e) => {
       e.target.disabled = true;
@@ -574,20 +629,20 @@ async function adminStaff(bar) {
     const rm = $('#erm');
     if (rm) rm.addEventListener('click', async (e) => {
       if (x.is_active && !e.target.dataset.sure) { e.target.dataset.sure = '1'; e.target.textContent = 'Yes, remove'; $('#em').innerHTML = notice(`${x.full_name} will no longer be able to sign in. Their past work stays on record.`, ''); return; }
-      await saveStaff('PUT', '/staff/admin/staff/' + x.id, { is_active: !x.is_active }, 'e', e.target, () => settings('staff'));
+      await saveStaff('PUT', '/staff/admin/staff/' + x.id, { is_active: !x.is_active }, 'e', e.target, () => reopen(settings)('staff'));
     });
   }));
 }
 async function adminGuides(bar) {
   const { guides, destinations } = await call('GET', '/staff/admin/guides');
-  pane(`${bar}<p class="muted">What each guide knows and the days they cannot work. Tour management only offers guides who cover the destination and are free on the dates. Add a guide under Staff and roles.</p>
+  if (!pane(`${bar}<p class="muted">What each guide knows and the days they cannot work. Tour management only offers guides who cover the destination and are free on the dates. Add a guide under Staff and roles.</p>
   ${guides.map((g, i) => `<form class="card" data-guide="${g.id}" novalidate aria-labelledby="gh${i}"><div class="row spread"><h2 id="gh${i}">${esc(g.full_name)}</h2>${g.is_active ? `<span class="chip ${g.upcoming_trips ? 'green' : ''}">${g.upcoming_trips} upcoming ${g.upcoming_trips === 1 ? 'trip' : 'trips'}</span>` : '<span class="chip grey">Removed</span>'}</div>
     <fieldset><legend>Destinations they know</legend><div class="checks">${destinations.map((d) => `<label class="check"><input type="checkbox" value="${d.id}" ${g.destination_ids.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('')}</div><span class="err" id="gd${i}-e" hidden></span></fieldset>
     ${field({ id: 'gl' + i, label: 'Languages', value: g.languages || '' })}
     <div data-msg></div><div class="row"><button class="btn" type="submit">Save guide</button></div>
     <h3>Cannot work on</h3>${g.days_off.length ? `<ul class="ticks">${g.days_off.map((d) => `<li>${day(d.from_date)}${d.to_date !== d.from_date ? ' to ' + day(d.to_date) : ''}${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ''} <button type="button" class="linkbtn" data-off="${d.id}">Remove</button></li>`).join('')}</ul>` : '<p class="muted">No days off recorded.</p>'}
     <div class="two">${field({ id: 'gf' + i, label: 'First day off', type: 'date' })}${field({ id: 'gt' + i, label: 'Last day off', type: 'date', hint: 'Leave empty for one day' })}${field({ id: 'gn' + i, label: 'Note (optional)' })}</div>
-    <div data-offmsg></div><div class="row"><button class="btn ghost" type="button" data-addoff>Add days off</button></div></form>`).join('')}`);
+    <div data-offmsg></div><div class="row"><button class="btn ghost" type="button" data-addoff>Add days off</button></div></form>`).join('')}`)) return;
   $('#pane').querySelectorAll('form[data-guide]').forEach((f, i) => {
     const id = f.dataset.guide; const msg = f.querySelector('[data-msg]'), offmsg = f.querySelector('[data-offmsg]');
     f.addEventListener('submit', async (e) => {
@@ -618,11 +673,11 @@ const supplierForm = (id, x, types, destinations) => `<div class="two">
 const readSupplier = (id) => ({ name: $('#' + id + 'n').value.trim(), supplier_type: $('#' + id + 't').value, destination_id: $('#' + id + 'd').value || null, phone: $('#' + id + 'p').value.trim(), email: $('#' + id + 'e').value.trim() });
 async function adminSuppliers(bar) {
   const { suppliers, types, destinations } = await call('GET', '/staff/admin/suppliers');
-  pane(`${bar}<section class="card" aria-labelledby="suh"><h2 id="suh">Suppliers</h2><p class="muted">The companies you book trips with. Record them once; pick them in each trip's preparation checklist. What they supply must be one of: ${types.join(', ')}.</p>
+  if (!pane(`${bar}<section class="card" aria-labelledby="suh"><h2 id="suh">Suppliers</h2><p class="muted">The companies you book trips with. Record them once; pick them in each trip's preparation checklist. What they supply must be one of: ${types.join(', ')}.</p>
     <div class="table-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Supplies</th><th scope="col">Where</th><th scope="col">Used in</th><th scope="col">Status</th><th scope="col"><span class="sr">Edit</span></th></tr></thead><tbody>
     ${suppliers.map((x) => `<tr><td><b>${esc(x.name)}</b>${x.phone || x.email ? `<br><span class="small muted">${esc([x.phone, x.email].filter(Boolean).join(' · '))}</span>` : ''}</td><td>${esc(x.supplier_type)}</td><td>${esc(x.destination || 'Anywhere')}</td><td>${x.used_in} ${x.used_in === 1 ? 'trip' : 'trips'}</td><td>${x.is_active ? '<span class="chip green">Active</span>' : '<span class="chip grey">Not used</span>'}</td><td><button type="button" class="linkbtn" data-edit="${x.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>
     <div id="edit"></div></section>
-  <form class="card" id="addf" novalidate aria-labelledby="ash"><h2 id="ash">Add a supplier</h2>${supplierForm('a', {}, types, destinations)}<div class="row"><button class="btn" type="submit">Add supplier</button></div></form>`);
+  <form class="card" id="addf" novalidate aria-labelledby="ash"><h2 id="ash">Add a supplier</h2>${supplierForm('a', {}, types, destinations)}<div class="row"><button class="btn" type="submit">Add supplier</button></div></form>`)) return;
   const save = async (method, path, id, btn, extra = {}) => {
     const v = { ...readSupplier(id), ...extra }; setErr(id + 'n', v.name.length >= 2 ? '' : 'Enter the supplier\'s name'); setErr(id + 'e', !v.email || validEmail(v.email) ? '' : 'Enter an email address like name@example.com');
     const badf = $('#' + id + 'n').closest('form').querySelector('[aria-invalid="true"]'); if (badf) { badf.focus(); return; }
@@ -641,11 +696,11 @@ async function adminSuppliers(bar) {
 }
 async function adminTemplates(bar) {
   const { templates } = await call('GET', '/staff/admin/templates');
-  pane(`${bar}<p class="muted">What the system sends to guests, and the replies staff start from. Words in braces are filled in for each guest, so they must stay. Square brackets mark what staff fill in by hand.</p>
+  if (!pane(`${bar}<p class="muted">What the system sends to guests, and the replies staff start from. Words in braces are filled in for each guest, so they must stay. Square brackets mark what staff fill in by hand.</p>
   ${templates.map((t, i) => `<form class="card" data-code="${esc(t.code)}" novalidate aria-labelledby="th${i}"><div class="row spread"><h2 id="th${i}">${esc(t.name)}</h2><span class="chip ${t.audience === 'Guest' ? 'green' : ''}">${t.audience === 'Guest' ? 'Sent to guests' : 'Staff reply'}</span></div>
     ${field({ id: 'tn' + i, label: 'Name', value: t.name })}
     ${area({ id: 'tb' + i, label: 'Message', value: t.body, rows: 3, hint: t.required_fields.length ? 'Must keep: ' + t.required_fields.map((f) => '{' + f + '}').join(' ') : 'No fields to keep' })}
-    <div data-msg></div><div class="row"><button class="btn" type="submit">Save template</button>${t.updated_by ? `<span class="small muted">Last changed by ${esc(t.updated_by)}, ${when(t.updated_at)}</span>` : ''}</div></form>`).join('')}`);
+    <div data-msg></div><div class="row"><button class="btn" type="submit">Save template</button>${t.updated_by ? `<span class="small muted">Last changed by ${esc(t.updated_by)}, ${when(t.updated_at)}</span>` : ''}</div></form>`).join('')}`)) return;
   $('#pane').querySelectorAll('form[data-code]').forEach((f, i) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const t = templates[i]; const body = $('#tb' + i).value.trim(), name = $('#tn' + i).value.trim();
     const missing = t.required_fields.filter((x) => !body.includes('{' + x + '}'));
@@ -674,7 +729,7 @@ async function designList() {
   const { tours } = await call('GET', '/staff/design');
   const md = isMD();
   const list = tours.filter(DVIEWS.find((v) => v[0] === dview)[2]);
-  pane(`<div class="row spread"><h1>Tour design</h1>${md ? '<a class="btn" href="#/design/new">New tour</a>' : ''}</div>
+  if (!pane(`<div class="row spread"><h1>Tour design</h1>${md ? '<a class="btn" href="#/design/new">New tour</a>' : ''}</div>
   <p class="muted">${md ? 'Design each tour day by day, then publish it so travellers see it in Explore. Dates, guides and preparation for each trip are in <a href="#/departures">Tour management</a>.' : 'You can see every tour here; only the managing director can change them.'}</p>
   <nav class="views" aria-label="Tours">${DVIEWS.map(([k, l, f]) => `<a href="#/design" data-dv="${k}" ${k === dview ? 'aria-current="page"' : ''}>${l} <span class="count">${tours.filter(f).length}</span></a>`).join('')}</nav>
   ${list.length ? `<div class="grid">${list.map((t) => { const [st, cl] = tourState(t); return `<article class="card">
@@ -684,8 +739,8 @@ async function designList() {
     <p class="small muted">${esc(t.destination)}. ${t.stops} itinerary ${t.stops === 1 ? 'stop' : 'stops'}. ${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure' : 'departures'}${t.retired ? ' still run' : ''}` : 'No upcoming departures'}.${t.retired ? ` Retired ${day(String(t.retired_at).slice(0, 10))}.` : ''}</p>
     <div class="row"><a class="btn ghost" href="#/design/${esc(t.code)}" aria-label="${md && !t.retired ? 'Edit' : 'View'} ${esc(t.short_name)}">${md && !t.retired ? 'Edit' : 'View'}</a></div></article>`; }).join('')}</div>`
     : `<p class="muted card">${dview === 'retired' ? 'No retired tours. A retired tour leaves Explore for good and is listed here.' : 'No tours here yet.'}</p>`}
-  <p class="small muted">Published tours show in the traveller app under Explore. Drafts and retired tours do not.</p>`);
-  root.querySelectorAll('[data-dv]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); dview = a.dataset.dv; designList(); }));
+  <p class="small muted">Published tours show in the traveller app under Explore. Drafts and retired tours do not.</p>`)) return;
+  root.querySelectorAll('[data-dv]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); dview = a.dataset.dv; reopen(designList)(); }));
 }
 
 const itinRow = (r, i, md) => `<li class="itin" data-row>
@@ -709,7 +764,7 @@ async function designEdit(code) {
   const [st, cl] = tourState(t);
   const estat = isNew ? 'Not saved yet' : t.retired ? `Retired ${day(String(t.retired_at).slice(0, 10))}${t.retired_by ? ' by ' + esc(t.retired_by) : ''}. Hidden from Explore; nobody new can book it.${t.upcoming ? ` Its ${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure still runs' : 'departures still run'}.` : ''}`
     : t.published ? (t.upcoming ? 'Published. Travellers can see and book it.' : 'Published. Travellers can see it. Add dates in <a href="#/departures">Tour management</a> so they can book.') : 'Draft. Only staff can see it.';
-  pane(`<a class="back" href="#/design">‹ All tours</a>
+  if (!pane(`<a class="back" href="#/design">‹ All tours</a>
   <div class="row spread"><h1>${isNew ? 'New tour' : esc(t.name)}</h1>${isNew ? '' : `<span class="chip ${cl}">${st}</span>`}</div>
   <p class="muted" id="estat">${estat}</p>
   ${isMD() ? '' : notice('Only the managing director can change tours.', '')}
@@ -747,7 +802,7 @@ async function designEdit(code) {
   </form>
   ${md && !isNew ? `<section class="card" aria-labelledby="rth"><h2 id="rth">Retire this tour</h2>
     <p>It leaves Explore for good and gets no new dates. Trips already booked still run, and their travellers keep their bookings.</p><div id="rtm"></div>
-    <div class="row" id="rtrow"><button type="button" class="btn ghost" id="rtb">Retire tour</button></div></section>` : ''}`);
+    <div class="row" id="rtrow"><button type="button" class="btn ghost" id="rtb">Retire tour</button></div></section>` : ''}`)) return;
   // Read the form, as the API takes it.
   const rows = $('#rows');
   const read = () => ({
@@ -817,7 +872,7 @@ async function designEdit(code) {
   });
   $('#undo').addEventListener('click', async () => {
     if (isNew) { location.hash = '#/design'; return; }
-    await designEdit(code); $('#tm').innerHTML = notice('Changes discarded. The tour is as it was.', 'ok'); $('#save').focus();
+    await reopen(designEdit)(code); if ($('#tm')) { $('#tm').innerHTML = notice('Changes discarded. The tour is as it was.', 'ok'); $('#save').focus(); }
   });
   const pub = $('#pub');
   if (pub) pub.addEventListener('click', async () => {
@@ -860,9 +915,9 @@ async function healthQueue(ref) {
       : `<form data-ref="${esc(q.reference)}" novalidate><div class="field"><label for="a-${esc(q.reference)}">Your answer</label><textarea id="a-${esc(q.reference)}" rows="3"></textarea><span class="err" id="a-${esc(q.reference)}-e" hidden></span></div>
          <div data-msg></div><div class="row"><button class="btn" type="submit">Send answer</button></div>
          ${q.reply_by !== 'App and email' ? `<p class="small muted">The guest asked for a ${esc(q.reply_by.toLowerCase())}. Record what you told them here as well.</p>` : ''}</form>`}</div>`;
-  pane(`<h1>Health questions</h1><p class="muted">Sensitive data: only the health team sees this page. Answer each question within the reply time set in Admin settings.</p>
+  if (!pane(`<h1>Health questions</h1><p class="muted">Sensitive data: only the health team sees this page. Answer each question within the reply time set in Admin settings.</p>
     <section class="card"><h2>Waiting (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">No open questions.</p>'}</section>
-    <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
+    <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`)) return;
   // Opened from the queue's Health view: go straight to that question.
   const target = ref && document.getElementById('q-' + decodeURIComponent(ref).toUpperCase());
   if (target) { target.setAttribute('tabindex', '-1'); target.scrollIntoView({ block: 'start' }); target.focus({ preventScroll: true }); }
@@ -898,7 +953,7 @@ async function queue() {
   const match = (r) => has(qsearch.trim().toLowerCase(), r.reference, r.contact_name, r.contact_email, r.subject, r.booking);
   const hmatch = (h) => has(qsearch.trim().toLowerCase(), h.reference, h.asker_name);
   const countOf = (k, f) => k === 'health' ? health.filter((h) => !h.answered_at && hmatch(h)).length : all.filter((r) => f(r) && match(r)).length;
-  pane(`<div class="row spread"><h1>Service queue</h1><div class="row"><a class="btn ghost" href="#/calls">Log a phone call</a><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a message</button></div></div>
+  if (!pane(`<div class="row spread"><h1>Service queue</h1><div class="row"><a class="btn ghost" href="#/calls">Log a phone call</a><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a message</button></div></div>
   <form class="card" id="logf" novalidate aria-labelledby="logh" hidden><h2 id="logh">Log a message</h2><p class="small muted">For guests who phoned, wrote on WhatsApp or emailed. It joins the queue like a message from the app. For a phone call with a caller look-up and an outcome, use Log a phone call.</p>
     <div class="two">${field({ id: 'ln', label: 'Guest name', attrs: 'autocomplete="off"' })}${field({ id: 'le', label: 'Guest email', type: 'email', attrs: 'autocomplete="off"' })}
       <div class="field"><label for="lc">How they contacted us</label><select id="lc">${channels.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -910,7 +965,7 @@ async function queue() {
   <nav class="views" aria-label="Views">${views.map(([k, l, f]) => `<a href="#/queue" data-v="${k}" ${k === qview ? 'aria-current="page"' : ''}>${l} <span class="count" data-c="${k}">${countOf(k, f)}</span></a>`).join('')}</nav>
   <section class="card" aria-labelledby="qh"><div class="row spread"><h2 id="qh">${views.find((v) => v[0] === qview)[1]}</h2><span class="small muted">${qview === 'closed' ? 'Last 30 days, newest first' : 'Oldest waiting first'}</span></div>
     <div class="field qsearch" role="search"><label for="qs">Search requests</label><input id="qs" type="search" value="${esc(qsearch)}" maxlength="80" aria-describedby="qs-h" autocomplete="off"><span class="hint" id="qs-h">Reference, guest name, email or subject</span></div>
-    <div id="qlist" aria-live="polite"></div></section>`);
+    <div id="qm" tabindex="-1"></div><div id="qlist" aria-live="polite"></div></section>`)) return;
   const paintList = () => {
     views.forEach(([k, , f]) => { const c = root.querySelector(`[data-c="${k}"]`); if (c) c.textContent = countOf(k, f); });
     const q = qsearch.trim();
@@ -926,13 +981,25 @@ async function queue() {
     const rows = all.filter(VIEWS.find((v) => v[0] === qview)[2]).filter(match);
     $('#qlist').innerHTML = rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Waiting</th><th scope="col">Request</th><th scope="col">Priority</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Owner</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
     ${(qview === 'closed' ? [...rows].reverse() : rows).map((r) => `<tr><td><b>${esc(r.contact_name)}</b><br><span class="small muted">${r.tour ? esc(r.tour) + ', ' + day(r.start_date) : 'No booking linked'}</span></td><td class="nowrap">${r.status === 'Closed' ? '' : ago(r.last_update_at)}</td>
-      <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${r.priority === 'Normal' ? '' : priChip(r.priority)}</td><td>${esc(r.type)}</td><td>${esc(r.channel)}</td><td>${esc(r.owner || '')}${r.owner_role === 'Guide' ? '<br><span class="small muted">Trip guide</span>' : ''}</td>
+      <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${r.priority === 'Normal' ? '' : priChip(r.priority)}</td><td>${esc(r.type)}</td><td>${esc(r.channel)}</td><td>${esc(r.owner || '')}${r.owner_role === 'Guide' ? `<br><span class="small muted">Trip guide${r.guide_minutes_left != null ? `, ${r.guide_minutes_left} min left to answer` : ''}</span>${r.status !== 'Closed' ? `<br><button type="button" class="btn ghost small" data-take="${esc(r.reference)}" data-guide="${esc(r.owner)}" aria-label="Take over ${esc(r.reference)} from ${esc(r.owner)}">Take over now</button>` : ''}` : ''}</td>
       <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>`
       : `<p class="muted">${q ? `No requests match “${esc(q)}” in this view.` : qview === 'closed' ? 'No requests were closed in the last 30 days.' : 'No requests here. New messages show here as they come in.'}</p>`;
   };
   paintList();
+  // "Take over now": a request with the trip's guide comes to me straight away; the guide's app shows the office has it.
+  $('#qlist').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-take]'); if (!b) return;
+    const ref = b.dataset.take, guide = first(b.dataset.guide);
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = `Yes, take it from ${guide}`; return; }
+    b.disabled = true; b.textContent = 'Taking over';
+    try {
+      await call('POST', `/staff/queue/${encodeURIComponent(ref)}/take-over`);
+      const r = all.find((x) => x.reference === ref); if (r) Object.assign(r, { owner: S.get().staff.full_name, owner_role: S.get().staff.role, guide_minutes_left: null });
+      paintList(); $('#qm').innerHTML = notice(`You now own ${ref}. ${guide} sees in the guide app that the office has it.`, 'ok'); $('#qm').focus?.();
+    } catch (err) { if (err.cancelled) return; $('#qm').innerHTML = notice(err.message); b.disabled = false; b.textContent = 'Take over now'; delete b.dataset.sure; }
+  });
   $('#qs').addEventListener('input', () => { qsearch = $('#qs').value; paintList(); });
-  root.querySelectorAll('[data-v]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); qview = a.dataset.v; queue(); }));
+  root.querySelectorAll('[data-v]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); qview = a.dataset.v; reopen(queue)(); }));
   const lb = $('#logb'), lf = $('#logf');
   lb.addEventListener('click', () => { const open = lf.hidden; lf.hidden = !open; lb.setAttribute('aria-expanded', String(open)); if (open) $('#ln').focus(); });
   lf.addEventListener('submit', async (e) => {
@@ -954,7 +1021,7 @@ async function calls() {
   shell('calls', '<h1>Log a phone call</h1><p class="loading">Loading</p>', 'Log a phone call');
   const { topics, staff } = await call('GET', '/staff/queue');
   const me = S.get().staff;
-  pane(`<h1>Log a phone call</h1><p class="muted">Every call becomes a request, so nothing said on the phone gets lost. A logged call counts as our first reply.</p>
+  if (!pane(`<h1>Log a phone call</h1><p class="muted">Every call becomes a request, so nothing said on the phone gets lost. A logged call counts as our first reply.</p>
   <div class="split">
   <form class="card" id="cf" novalidate aria-labelledby="ch"><h2 id="ch">Caller</h2>
     ${field({ id: 'cq', label: 'Phone number or booking reference', type: 'search', hint: 'We look up the guest as you type. An email works too.', attrs: 'autocomplete="off" maxlength="80"' })}
@@ -973,7 +1040,7 @@ async function calls() {
     <div id="cmsg"></div>
     <div class="row"><button class="btn" type="submit" data-next="open">Save request</button><button class="btn ghost" type="submit" data-next="another">Save and log another</button></div></form>
   <section class="card" aria-labelledby="cdh" id="cdet"><h2 id="cdh">Caller details</h2><div id="cd" aria-live="polite"><p class="muted">Their bookings and earlier contacts show here once the number or booking is found.</p></div></section>
-  </div>`);
+  </div>`)) return;
   let found = { guests: [], callers: [], searched: false }, pick = null, seq = 0, timer = null, cpTouched = false;
   const guestCard = (g) => `<div class="stack">
       <div class="row spread"><h3>${esc(g.full_name)}</h3>${g.returning ? '<span class="chip green">Returning guest</span>' : ''}</div>
@@ -1054,7 +1121,7 @@ async function request(ref) {
       <div id="rmm"></div><div class="row"><button class="btn" type="submit" data-wait="0" id="rs1">${closed ? 'Add note' : 'Send'}</button>${closed ? '' : `<button class="btn ghost" type="submit" data-wait="1" id="rs2">Send and wait for ${esc(fn)}</button>`}</div>
       ${closed ? '' : `<p class="small muted" id="rsh">Send keeps it with us. Send and wait hands the turn to ${esc(fn)}: it closes by itself after the auto-close period if they do not answer.</p>`}</form></section>`;
   const guestCard = `<section class="card" aria-labelledby="gh"><div class="row spread"><h2 id="gh">${esc(r.contact_name)}</h2>${g && g.returning ? '<span class="chip green">Returning guest</span>' : ''}</div>
-    ${g ? kvList([['From', esc(fromOf(g) || 'Not given')], ['Email', esc(g.email)], ['Phone', g.phone ? `<a href="${telHref(g.phone)}">${esc(g.phone)}</a>` : 'Not given'], ['Trips with us', g.trips], ['Guest since', day(String(g.created_at).slice(0, 10))]])
+    ${g ? kvList([['From', esc(fromOf(g) || 'Not given')], ['Email', esc(g.email)], ['Phone', g.phone ? `<a href="${telHref(g.phone)}">${esc(g.phone)}</a>` : 'Not given'], ['Trips with us', g.trips], ['Guest since', day(String(g.guest_since || g.created_at).slice(0, 10))]])
       : `<p class="small muted">Not a guest yet: no account or booking under these details.</p>${kvList([['Email', esc(r.contact_email || 'Not given')], ['Phone', r.contact_phone ? `<a href="${telHref(r.contact_phone)}">${esc(r.contact_phone)}</a>` : 'Not given']])}`}
     ${sv ? kvList([['Score', sv.score + ' of 5'], ['Public review', sv.review ? `${sv.review.rating} of 5, ${day(String(sv.review.posted_at).slice(0, 10))}` : 'None'], ['Owner', esc(r.owner || 'Nobody yet')]]) : ''}
     ${g && g.bookings.length ? `<h3>Trips</h3><ul class="ticks">${g.bookings.map((b) => `<li>${esc(b.tour)}, ${day(b.start_date)} <span class="small muted">${esc(b.reference)}, ${esc(b.status.toLowerCase())}</span></li>`).join('')}</ul>` : ''}
@@ -1072,10 +1139,10 @@ async function request(ref) {
   const linkCard = r.booking ? '' : `<form class="card" id="bf" novalidate aria-labelledby="bh"><h2 id="bh">Link to a booking</h2><p class="small muted">When the guest gives their booking reference later. It should be ${esc(fn)}'s own booking.</p>
     ${field({ id: 'bref', label: 'Booking reference', hint: 'Looks like AT-4201', attrs: 'autocapitalize="characters" autocomplete="off" class="narrow"' })}
     <div id="bconf"></div><div id="bm"></div><div class="row"><button class="btn ghost" type="submit">Link booking</button></div></form>`;
-  const askCard = closed || waitingMD || sv ? '' : `<form class="card" id="ef" novalidate aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">A refund outside the terms or a remedy for the guest needs the managing director's approval. It goes to Approvals and comes back here with the decision.</p>
+  const askCard = closed || waitingMD || sv ? '' : r.refund_paid ? `<section class="card" aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">The managing director approved ${r.approval_amount ? egp(r.approval_amount) : 'this'} and the refund was paid, so it cannot go back to Approvals. Log anything more as a new request.</p></section>` : `<form class="card" id="ef" novalidate aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">A refund outside the terms or a remedy for the guest needs the managing director's approval. It goes to Approvals and comes back here with the decision.</p>
     <div class="field"><label for="ek">What for</label><select id="ek"><option value="Exception">Refund outside the terms</option><option value="Recovery">A remedy (free transfer, upgrade, voucher)</option></select></div>
     ${field({ id: 'ep', label: 'Proposal', hint: 'One line, as it will read in Approvals' })}
-    <div id="eaw">${field({ id: 'ea', label: 'Refund amount (EGP)', attrs: 'inputmode="decimal" class="narrow"' })}</div>
+    <div id="eaw">${field({ id: 'ea', label: 'Refund amount (EGP)', hint: 'Paid on top of any refund the guest already had, never more than they paid', attrs: 'inputmode="decimal" class="narrow"' })}</div>
     <div class="field"><label for="er">Why</label><textarea id="er" rows="2"></textarea><span class="err" id="er-e" hidden></span></div>
     <div id="em"></div><div class="row"><button class="btn ghost" type="submit">Send to Approvals</button></div></form>`;
   // Recovery: why it happened, and the remedy choices. Money and add-ons go through Approvals like any other escalation.
@@ -1091,7 +1158,7 @@ async function request(ref) {
         <label class="check"><input type="radio" name="rem" value="apology" checked> <span>An apology only <span class="small muted">(write it in the conversation)</span></span></label>
         <label class="check"><input type="radio" name="rem" value="call"> <span>Call ${esc(fn)} <span class="small muted">(say sorry and listen)</span></span></label>
         <label class="check"><input type="radio" name="rem" value="refund"> <span>Partial refund <span class="small muted">(needs the managing director's approval)</span></span></label>
-        <div id="mraw" hidden>${field({ id: 'mra', label: 'Refund amount (EGP)', attrs: 'inputmode="decimal" class="narrow"' })}</div>
+        <div id="mraw" hidden>${field({ id: 'mra', label: 'Refund amount (EGP)', hint: 'Paid to the guest\'s card once the managing director approves it', attrs: 'inputmode="decimal" class="narrow"' })}</div>
         <label class="check"><input type="radio" name="rem" value="addon"> <span>A free add-on on the next trip <span class="small muted">(needs the managing director's approval)</span></span></label>
         <div id="mrdw" hidden>${field({ id: 'mrd', label: 'What add-on', hint: 'For example: a free airport transfer, or a room upgrade' })}</div></fieldset>
       <div class="field" id="mrww" hidden><label for="mrw">Why the manager should approve it</label><textarea id="mrw" rows="2"></textarea><span class="err" id="mrw-e" hidden></span></div>
@@ -1105,10 +1172,10 @@ async function request(ref) {
     <div class="fact"><span>Booking</span><b>${r.booking ? esc(r.booking) : 'None linked'}</b>${r.tour ? `<span class="small muted">${esc(r.tour)}, ${day(r.start_date)}${r.during_trip ? ', running now' : ''}</span>` : ''}</div>
     <div class="fact"><span>Came in by</span><b>${esc(r.channel)}</b><span class="small muted">${when(r.created_at)}${r.call_outcome ? ', ' + esc(r.call_outcome.toLowerCase()) : ''}</span></div>
     <div class="fact"><span>First reply</span><b>${r.first_response_at ? agoBetween(r.created_at, r.first_response_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>`;
-  pane(`${head}
+  if (!pane(`${head}
   <div class="two start ticket">
   <div class="stack">${recovery}${thread}${remedy}</div>
-  <div class="stack">${guestCard}${handling}${linkCard}${askCard}</div></div>`);
+  <div class="stack">${guestCard}${handling}${linkCard}${askCard}</div></div>`)) return;
   // Reply: templates, internal note, Send vs Send and wait, and the [brackets] check.
   root.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.tpl; $('#rm').focus(); const i = $('#rm').value.indexOf('['); if (i >= 0) $('#rm').setSelectionRange(i, $('#rm').value.indexOf(']', i) + 1); }));
   const ri = $('#ri');
@@ -1220,7 +1287,7 @@ async function reviews() {
          <div data-msg></div><div class="row"><button class="btn" type="submit">Post reply</button></div><p class="small muted">Posting puts the reply on the tour page for every visitor.</p></form>`;
   const careBox = (v) => `${v.draft_status === 'Waiting' ? `<p class="note">Waiting for ${esc(mdFirst)} to post it. Sent ${when(v.draft_at)}${v.draft_by ? ' by ' + esc(v.draft_by) : ''}.</p>`
       : v.draft_status === 'Sent back' ? `<p class="note bad" role="status">${esc(mdFirst)} sent it back: “${esc(v.draft_note)}”</p>` : ''}
-    <form data-draft="${v.id}" novalidate>${area('d-' + v.id, v.draft_status === 'Waiting' ? 'Draft reply (not posted)' : 'Draft a public reply', v.draft_text, `Only ${esc(mdFirst)} posts public replies. Your draft waits for him in Reviews.`)}
+    <form data-draft="${v.id}" novalidate>${area('d-' + v.id, v.draft_status === 'Waiting' ? 'Draft reply (not posted)' : 'Draft a public reply', v.draft_text, `Only ${esc(mdFirst)} posts public replies. Your draft waits in Reviews until ${esc(mdFirst)} posts it or sends it back.`)}
       <div data-msg></div><div class="row"><button class="btn" type="submit">${v.draft_status === 'Waiting' ? 'Update the draft' : `Ask ${esc(mdFirst)} to post it`}</button></div></form>`;
   const card = (v) => `<div class="card soft" id="v-${v.id}">
     <div class="row spread"><h3>${esc(v.author_name)} ${starsOf(v.rating)}</h3>${v.replied_at ? `<span class="chip ${v.in_time ? 'green' : 'grey'}">${v.in_time ? 'Answered in time' : 'Answered late'}</span>` : `<span class="row">${v.draft_status === 'Waiting' ? '<span class="chip grey">Draft waiting</span>' : ''}${v.overdue ? '<span class="chip red">Reply overdue</span>' : `<span class="chip">Reply by ${when(v.due_at)}</span>`}</span>`}</div>
@@ -1228,9 +1295,9 @@ async function reviews() {
     <p>${esc(v.review_text)}</p>
     ${v.replied_at ? `<div class="note ok"><b>Public reply</b> <span class="small">by ${esc(v.replied_by || '')}, ${when(v.replied_at)}</span><br>${esc(v.reply_text)}</div>` : md ? mdBox(v) : careBox(v)}</div>`;
   const drafts = open.filter((v) => v.draft_status === 'Waiting').length;
-  pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Admin settings.${md && drafts ? ` ${drafts} draft${drafts === 1 ? '' : 's'} from customer care wait${drafts === 1 ? 's' : ''} for you.` : ''}</p>
+  if (!pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Admin settings.${md && drafts ? ` ${drafts} draft${drafts === 1 ? '' : 's'} from customer care wait${drafts === 1 ? 's' : ''} for you.` : ''}</p>
     <section class="card"><h2>Needs an answer (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">All caught up. New reviews show here as they come in.</p>'}</section>
-    <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
+    <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`)) return;
   const send = (sel, path, key, minMsg, busy) => root.querySelectorAll(sel).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const ta = f.querySelector('textarea'), t = ta.value.trim();
@@ -1270,7 +1337,10 @@ async function week(from) {
   const known = d.measures.filter((m) => m.on_target !== null), on = known.filter((m) => m.on_target);
   const gap = (m) => (m.better === 'low' ? m.value - m.target : m.target - m.value) / (m.target || 1);
   const worst = known.filter((m) => !m.on_target).sort((a, b) => gap(b) - gap(a))[0];
-  const low = d.trips.filter((t) => !t.meets_minimum && ['Open', 'Confirmed'].includes(t.status)).length; // still to decide
+  const low = d.trips.filter((t) => !t.meets_minimum && !t.run_below_minimum && ['Open', 'Confirmed'].includes(t.status)).length; // still to decide
+  // The side menu's "New" goes once last week's summary is open; until then this page points to it.
+  if (d.ready.seen && badges.week) { badges.week = false; paintBadges(); }
+  const readyNote = !d.ready.seen && d.ready.week !== w ? `<p class="note" role="status" id="ready"><b>Last week's summary is ready.</b> ${day(d.ready.week)} to ${day(d.ready.to)}. <a href="#/week/${d.ready.week}">Open last week's summary</a></p>` : '';
   const headline = `<div class="note ${worst || low ? '' : 'ok'}" role="status" id="headline"><b>${on.length} of ${known.length} measures on target${known.length < d.measures.length ? ` (${d.measures.length - known.length} with no figures yet)` : ''}.</b>
     ${worst ? ` Biggest issue: ${esc(sentence(worst.label))} is ${val(worst)} against a target of ${tgtOf(worst)}. <a href="${MEASURE_ACT[worst.key](w)[0]}">${MEASURE_ACT[worst.key](w)[1]}</a>.` : ''}
     ${low ? ` ${low} ${low === 1 ? 'trip is' : 'trips are'} below the minimum. <a href="#/departures?view=below">Decide in Tour management</a>.` : ''}${!worst && !low ? ' Nothing needs you this week.' : ''}</div>`;
@@ -1281,16 +1351,16 @@ async function week(from) {
     ['Median first reply', d.service.median_reply === null ? 'None yet' : d.service.median_reply + ' min', 'App, website, WhatsApp and email', { f: 'reply' }],
     ['Phone share', pctPhone === null ? 'None yet' : pctPhone + '%', `${num(d.service.phone)} of ${num(d.service.contacts)} contacts by phone`, { f: 'phone' }],
   ];
-  pane(`<div class="row spread"><h1>${d.week.is_current ? 'This week' : 'Week'}, ${day(d.week.from)} to ${day(d.week.to)}</h1>
+  if (!pane(`<div class="row spread"><h1>${d.week.is_current ? 'This week' : 'Week'}, ${day(d.week.from)} to ${day(d.week.to)}</h1>
     <nav class="row" aria-label="Week"><a class="btn ghost" href="#/week/${prev}">‹ Earlier week</a>${d.week.is_current ? '' : `<a class="btn ghost" href="#/week/${nxt}">Later week ›</a>`}<button type="button" class="btn ghost" id="print">Print or save as PDF</button></nav></div>
   <p class="muted">Worked out from bookings, trip costs, scores, reviews and requests as they stand now.</p>
-  ${headline}
+  ${readyNote}${headline}
   <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a href="#/settings">Targets are set in Admin settings</a></div>
     <ul class="kpis">${d.measures.map((m) => { const [href, act] = MEASURE_ACT[m.key] ? MEASURE_ACT[m.key](w) : []; return `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}${href ? `<a class="small" href="${href}">${act}</a>` : ''}</li>`; }).join('')}</ul></section>
   <section class="card" aria-labelledby="m2"><div class="row spread"><h2 id="m2">2. Trips this week and next: bookings and profit</h2><a href="#/departures">Open Tour management</a></div>
     <p class="small muted">Profit is the money taken minus the trip costs recorded in each trip's preparation checklist. It stays an estimate until the trip has run.</p>
     ${d.trips.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Trip</th><th scope="col">Booked against minimum</th><th scope="col" class="num">Money taken</th><th scope="col" class="num">Costs recorded</th><th scope="col" class="num">Profit</th></tr></thead><tbody>
-      ${d.trips.map((t) => `<tr><td><a href="#/departures/${t.trip_id}"><b>${esc(t.tour)}</b></a><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed <span class="chip ${t.meets_minimum ? 'green' : 'red'}">${t.meets_minimum ? 'Minimum met' : 'Below minimum'}</span></td><td class="num">${egp(t.revenue)}</td><td class="num">${egp(t.cost)}</td><td class="num"><b>${egp(t.profit)}</b></td></tr>`).join('')}
+      ${d.trips.map((t) => `<tr><td><a href="#/departures/${t.trip_id}"><b>${esc(t.tour)}</b></a><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed ${t.meets_minimum ? minChip('Minimum met') : t.run_below_minimum && t.status !== 'Cancelled' ? minChip('Running below minimum, as decided') : minChip('Below minimum')}</td><td class="num">${egp(t.revenue)}</td><td class="num">${egp(t.cost)}</td><td class="num"><b>${egp(t.profit)}</b></td></tr>`).join('')}
       <tr class="total"><td colspan="2"><b>All these trips</b></td><td class="num"><b>${egp(totals.revenue)}</b></td><td class="num"><b>${egp(totals.cost)}</b></td><td class="num"><b>${egp(totals.profit)}</b></td></tr></tbody></table></div>` : '<p class="muted">No trips run or start in these two weeks.</p>'}</section>
   <section class="card" aria-labelledby="m3"><div class="row spread"><h2 id="m3">3. Scores and reviews per tour</h2><a href="#/reviews">Open Reviews</a></div>
     <p class="small muted">Public reviews and the in-app trip score, averaged per tour, all time. Open a tour to change, reprice or retire it.</p>
@@ -1301,7 +1371,7 @@ async function week(from) {
       <h3>Most common reasons</h3><ul class="ticks">${d.service.reasons.map((x) => `<li><a href="${figHref(w, { reason: x.reason })}">${esc(x.reason)}</a>: <b>${num(x.n)}</b></li>`).join('')}</ul></div>
       <div><h3>When people contact us</h3><p class="small muted">Messages per two hours, all channels, Cairo time.${peak ? ` Busiest: ${peak.from_hour}:00 to ${peak.from_hour + 2}:00.` : ''}</p>
       <ul class="bars">${d.service.hours.map((h) => `<li><span>${String(h.from_hour).padStart(2, '0')}:00</span><span class="bar" style="width:${Math.round(100 * h.n / peak.n)}%"></span><b>${h.n}</b></li>`).join('')}</ul></div></div>` : '<p class="muted">No contacts this week.</p>'}
-    <p class="small muted">${d.waiting.reviews} review${d.waiting.reviews === 1 ? '' : 's'} waiting for an answer (<a href="#/reviews">Open Reviews</a>), ${d.waiting.approvals} approval${d.waiting.approvals === 1 ? '' : 's'} waiting for you (<a href="#/approvals">Open Approvals</a>).</p></section>`);
+    <p class="small muted">${d.waiting.reviews} review${d.waiting.reviews === 1 ? '' : 's'} waiting for an answer (<a href="#/reviews">Open Reviews</a>), ${d.waiting.approvals} approval${d.waiting.approvals === 1 ? '' : 's'} waiting for you (<a href="#/approvals">Open Approvals</a>).</p></section>`)) return;
   $('#print').addEventListener('click', () => window.print());
 }
 
@@ -1312,14 +1382,14 @@ async function queueFiltered(qs) {
   const what = u.get('reason') ? `Reason: ${u.get('reason')}` : u.get('channel') ? `Channel: ${u.get('channel')}` : FIGURES[u.get('f') || 'contacts'] || 'Requests';
   shell('queue', '<h1>Requests</h1><p class="loading">Loading</p>', 'Requests');
   const { week: wk, requests: rows } = await call('GET', '/staff/requests?' + u.toString());
-  pane(`<a class="back" href="${isMD() ? `#/week/${wk.from}` : '#/queue'}">‹ ${isMD() ? 'Back to the week' : 'Service queue'}</a>
+  if (!pane(`<a class="back" href="${isMD() ? `#/week/${wk.from}` : '#/queue'}">‹ ${isMD() ? 'Back to the week' : 'Service queue'}</a>
   <div class="row spread"><h1>${esc(what)}</h1><span class="muted">${day(wk.from)} to ${day(wk.to)}</span></div>
   <p class="muted">The requests behind this figure on the weekly summary. Open one to answer it in the service queue.</p>
   <section class="card"><div class="row spread"><h2>${rows.length} ${rows.length === 1 ? 'request' : 'requests'}</h2><a href="#/queue">Open the service queue</a></div>
     ${rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Made</th><th scope="col">Request</th><th scope="col">Channel</th><th scope="col">First reply</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td><b>${esc(r.contact_name)}</b><br><span class="small muted">${r.tour ? esc(r.tour) + ', ' + day(r.start_date) : 'No booking linked'}</span></td><td class="nowrap">${when(r.created_at)}</td>
       <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${esc(r.channel)}</td><td class="nowrap">${r.reply_minutes === null ? '<span class="muted">Not yet</span>' : agoBetween(r.created_at, r.first_response_at)}</td>
-      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No requests behind this figure.</p>'}</section>`);
+      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No requests behind this figure.</p>'}</section>`)) return;
 }
 const shift = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -1344,9 +1414,9 @@ async function database(id) {
   const t = tables.filter((x) => x.kind === 'table'), v = tables.filter((x) => x.kind === 'view');
   const tile = (x) => `<a class="card dbtile" href="${dbHref(x.name)}"><span class="row spread"><b class="mono">${esc(x.name)}</b><span class="chip ${x.rows ? '' : 'grey'}">${x.rows} row${x.rows === 1 ? '' : 's'}</span></span>
     <span class="small muted">${esc(TABLE_NOTE[x.name] || '')}</span></a>`;
-  pane(`<h1>Database</h1>${dbIntro}
+  if (!pane(`<h1>Database</h1>${dbIntro}
     <section aria-labelledby="dbt"><h2 id="dbt">Tables <span class="muted small">${t.length}</span></h2><div class="grid">${t.map(tile).join('')}</div></section>
-    ${v.length ? `<section aria-labelledby="dbv"><h2 id="dbv">Views <span class="muted small">${v.length}</span></h2><p class="small muted">Worked out from the tables each time they are read.</p><div class="grid">${v.map(tile).join('')}</div></section>` : ''}`);
+    ${v.length ? `<section aria-labelledby="dbv"><h2 id="dbv">Views <span class="muted small">${v.length}</span></h2><p class="small muted">Worked out from the tables each time they are read.</p><div class="grid">${v.map(tile).join('')}</div></section>` : ''}`)) return;
 }
 const dbCell = (c, v) => {
   if (v === null) return '<span class="muted">empty</span>';
@@ -1359,7 +1429,7 @@ const dbCell = (c, v) => {
 async function dbTable({ name, q, page }) {
   const r = await call('GET', `/staff/db/${encodeURIComponent(name)}?${new URLSearchParams({ q, page })}`);
   const t = r.table, from = r.rows.length ? (r.page - 1) * r.page_size + 1 : 0, to = from ? from + r.rows.length - 1 : 0;
-  pane(`<a class="back" href="#/database">‹ All tables</a>
+  if (!pane(`<a class="back" href="#/database">‹ All tables</a>
     <div class="row spread"><h1>${esc(t.name)}</h1><span class="chip ${t.kind === 'view' ? 'grey' : ''}">${t.kind === 'view' ? 'View' : 'Table'}</span></div>
     <p class="muted">${esc(TABLE_NOTE[t.name] || '')} View only.</p>
     <section class="card" aria-labelledby="dbr"><div class="row spread"><h2 id="dbr">Rows</h2><span class="muted small" id="dbn">${t.rows ? `${from} to ${to} of ${t.rows}` : 'None'}${q ? ` matching “${esc(q)}”` : ''}</span></div>
@@ -1372,7 +1442,7 @@ async function dbTable({ name, q, page }) {
     </section>
     <section class="card" aria-labelledby="dbc"><h2 id="dbc">Columns <span class="muted small">${t.columns.length}</span></h2>
       <div class="table-wrap"><table><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Key</th><th scope="col">Links to</th></tr></thead><tbody>
-      ${t.columns.map((c) => `<tr><td class="mono">${esc(c.name)}</td><td class="muted">${esc(c.type)}${c.masked ? ' <span class="chip grey">Not shown</span>' : ''}</td><td>${c.key ? '<span class="chip">Primary key</span>' : ''}</td><td>${c.links_to ? `<a class="mono" href="${dbHref(c.links_to)}">${esc(c.links_to)}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></section>`);
+      ${t.columns.map((c) => `<tr><td class="mono">${esc(c.name)}</td><td class="muted">${esc(c.type)}${c.masked ? ' <span class="chip grey">Not shown</span>' : ''}</td><td>${c.key ? '<span class="chip">Primary key</span>' : ''}</td><td>${c.links_to ? `<a class="mono" href="${dbHref(c.links_to)}">${esc(c.links_to)}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></section>`)) return;
   $('#dbs').addEventListener('submit', (e) => { e.preventDefault(); location.hash = dbHref(t.name, $('#dbq').value.trim()); });
 }
 
@@ -1381,10 +1451,10 @@ async function dbTable({ name, q, page }) {
 async function mine() {
   shell('me', '<h1>My settings</h1><p class="loading">Loading your profile</p>', 'My settings');
   const { staff: me } = await call('GET', '/staff/me/profile');
-  pane(`<h1>My settings</h1><p class="muted">Your profile, password and data. Rules for the whole team are in Admin settings.</p>
+  if (!pane(`<h1>My settings</h1><p class="muted">Your profile, password and data. Rules for the whole team are in Admin settings.</p>
   <div class="stack narrow-col">${mySettings(me, { languages: true,
     notes: `<section class="card" aria-labelledby="mnh"><h2 id="mnh">Notifications</h2><p class="small muted">Notifications are in the console only: new requests, approvals and reviews show in their pages when you open them. Nothing is sent by email, text or WhatsApp.</p></section>`,
-    privacy: me.health_access ? 'A copy of your staff record and what you did in the system, as a JSON file. It holds no other person\'s details, and health answers are listed by reference only.' : undefined })}</div>`);
+    privacy: me.health_access ? 'A copy of your staff record and what you did in the system, as a JSON file. It holds no other person\'s details, and health answers are listed by reference only.' : undefined })}</div>`)) return;
   wireMySettings(call, me, (st) => { const s = S.get(); S.set({ ...s, staff: { ...s.staff, full_name: st.full_name } }); const w = $('#acct .who'); if (w) { w.textContent = `${st.full_name}, ${st.role}`; w.setAttribute('aria-label', `My settings: ${st.full_name}, ${st.role}`); } });
 }
 
@@ -1413,7 +1483,7 @@ async function route() {
     else if (page === 'departures' && id) await departure(id);
     else { if (page !== 'departures') { history.replaceState(null, '', '#/departures'); routeHash = '#/departures'; } await departures(page === 'departures' ? qs : ''); }
   } catch (e) {
-    if (e.cancelled) return;
+    if (e.cancelled || stale()) return;
     if (e.status === 401) { S.set(null); return login('Your session has ended. Please sign in again.'); }
     const p = $('#pane'); if (p) p.innerHTML = notice(e.message); else root.innerHTML = `<main>${notice(e.message)}</main>`;
   }

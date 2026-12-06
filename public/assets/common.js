@@ -22,7 +22,16 @@ export async function api(method, path, body, token, signal) {
     const e = new Error('No connection. Check your internet and try again.'); e.status = 0; e.retry = true; throw e;
   }
   finally { clearTimeout(t); }
-  let data = null; try { data = await r.json(); } catch { /* empty body */ }
+  // The body can still be cut off by a page change (abort) after the headers arrived: that is a cancellation, never "no data".
+  let data = null;
+  try { data = await r.json(); }
+  catch (err) {
+    if (err && err.name === 'AbortError') {
+      if (late) { const e = new Error('This is taking longer than usual. Please try again.'); e.status = 0; e.retry = true; throw e; }
+      const e = new Error('Cancelled'); e.status = -1; e.cancelled = true; throw e;
+    }
+    /* empty body */
+  }
   if (!r.ok) { const e = new Error((data && data.error) || 'Something went wrong. Please try again.'); e.status = r.status; e.data = data; throw e; }
   return data;
 }

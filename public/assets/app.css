@@ -167,6 +167,7 @@ tr.total td { border-top: 2px solid var(--line); }
 
 table.edit td { padding: 6px 8px 6px 0; vertical-align: middle; }
 table.edit input, table.edit select { min-width: 110px; min-height: var(--tap); border: 1px solid var(--line); border-radius: var(--r-control); padding: 0 10px; font: inherit; color: var(--ink); background: var(--white); width: 100%; }
+table.edit select.item { min-width: 170px; } /* "Accommodation" fits */
 
 /* Guide app (phone first) */
 .phone main { max-width: 560px; }
@@ -458,3 +459,4 @@ dialog.picker::backdrop { background: rgba(14, 20, 33, .5); }
 .picks .choice .ct b { color: var(--ink); }
 .offer { display: grid; gap: 4px; border: 0; margin: 0; padding: 0; }
 .offer legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.consoleday { font-weight: 600; white-space: nowrap; }

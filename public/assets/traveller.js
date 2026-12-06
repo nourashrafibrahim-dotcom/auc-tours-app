@@ -257,24 +257,36 @@ async function signin(mode = 'in') {
     ${create ? field({ id: 'an', label: 'Full name', attrs: 'autocomplete="name"' }) : ''}
     ${field({ id: 'ae', label: 'Email', type: 'email', attrs: 'autocomplete="email"' })}
     ${field({ id: 'ap', label: 'Password', type: 'password', hint: create ? 'At least 8 characters' : '', attrs: `autocomplete="${create ? 'new-password' : 'current-password'}"` })}
-    ${create ? field({ id: 'aph', label: 'WhatsApp number (optional)', type: 'tel', hint: 'For trip updates and to reach your guide', attrs: 'autocomplete="tel"' }) : ''}
+    ${create ? field({ id: 'aph', label: 'WhatsApp number (optional)', type: 'tel', hint: 'So your guide or our office can call or message you during your trip', attrs: 'autocomplete="tel"' }) : ''}
+    ${create ? `<div id="claimw" hidden>${field({ id: 'abr', label: 'Booking reference', hint: 'It starts with AT- and is in your booking confirmation', attrs: 'autocapitalize="characters" autocomplete="off"' })}</div>` : ''}
     <div id="am"></div>
     <button class="btn" type="submit">${create ? 'Create account' : 'Sign in'}</button>
-    ${create ? '<p class="small muted">Booked as a guest before? Use the same email and your trips appear.</p>' : ''}
+    ${create ? '<p class="small muted">Booked as a guest before? Use the same email and one of your booking references, and your trips appear.</p>' : ''}
   </form>
-  <section class="card soft"><b>Why sign in?</b><p class="small muted">See your bookings, message us and your guide, and check in faster next time. Booked as a guest? Use the same email and your trips appear.</p></section>
+  <section class="card soft"><b>Why sign in?</b><p class="small muted">See your bookings, message us and your guide, and check in faster next time. Booked as a guest? Create an account with the same email and one of your booking references, and your trips appear.</p></section>
   <p class="center"><a href="#/" class="linkbtn">Continue without an account</a></p>`, create ? 'Create account' : 'Sign in', { title: 'Your account', back: '#/', tabs: false });
   $('#af').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#am').innerHTML = '';
     const email = $('#ae').value.trim(), pw = $('#ap').value, name = create ? $('#an').value.trim() : '';
-    const errs = { an: !create || name.length >= 2 ? '' : 'Enter your full name', ae: validEmail(email) ? '' : 'Enter an email address like name@example.com', ap: pw.length >= (create ? 8 : 1) ? '' : (create ? 'Use at least 8 characters' : 'Enter your password') };
+    const claim = create && !$('#claimw').hidden, ref = claim ? $('#abr').value.trim().toUpperCase() : '';
+    const errs = { an: !create || name.length >= 2 ? '' : 'Enter your full name', ae: validEmail(email) ? '' : 'Enter an email address like name@example.com', ap: pw.length >= (create ? 8 : 1) ? '' : (create ? 'Use at least 8 characters' : 'Enter your password'),
+      abr: !claim || /^AT-?[A-Z0-9]+$/.test(ref) ? '' : 'Enter a booking reference like AT-4201' };
     Object.entries(errs).forEach(([k, m]) => { if ($('#' + k)) setErr(k, m); });
     const bad = Object.keys(errs).find((k) => errs[k] && $('#' + k)); if (bad) { $('#' + bad).focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = create ? 'Creating your account' : 'Signing in';
     try {
-      const r = create ? await api('POST', '/account', { name, email, password: pw, phone: $('#aph').value.trim() || null }, null) : await api('POST', '/account/login', { email, password: pw }, null);
+      const r = create ? await api('POST', '/account', { name, email, password: pw, phone: $('#aph').value.trim() || null, ...(claim ? { booking_reference: ref.replace(/^AT-?/, 'AT-') } : {}) }, null) : await api('POST', '/account/login', { email, password: pw }, null);
       auth.set({ token: r.token, me: r.tourist }); localStorage.setItem('auc-seen', '1'); location.hash = to;
-    } catch (err) { $('#am').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = create ? 'Create account' : 'Sign in'; }
+    } catch (err) {
+      btn.disabled = false; btn.textContent = create ? 'Create account' : 'Sign in';
+      if (err.cancelled) return;
+      // This email booked with us before without an account: one of its booking references shows it is theirs.
+      if (create && err.data && err.data.claim === 'booking') {
+        if (claim) { setErr('abr', err.message); $('#abr').focus(); return; }
+        $('#claimw').hidden = false; $('#am').innerHTML = notice(err.message, ''); $('#abr').focus(); return;
+      }
+      $('#am').innerHTML = notice(err.message) + (create && err.status === 409 ? `<p class="small"><a href="#/signin${to !== '#/trip' ? '?to=' + encodeURIComponent(to) : ''}">Sign in with this email</a></p>` : '');
+    }
   });
 }
 
@@ -706,7 +718,7 @@ function show(b, email, flags = {}) {
   </section>
   ${pickupCard(b)}
   ${itineraryCard(b)}
-  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap" id="guide"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">Messages you the evening before with the pick-up time.</span></span>${me() ? `<a class="iconbtn" href="#/messages" aria-label="Message ${esc(b.guide.split(' ')[0])}">${I.msgs}</a>` : ''}</section>` : ''}
+  ${b.guide && b.status === 'Confirmed' && !b.trip_cancelled ? `<section class="card row nowrap" id="guide"><span class="avatar" aria-hidden="true">${esc(b.guide.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span><span class="small muted">Your guide</span><br><b>${esc(b.guide)}</b><br><span class="small muted">${b.progress ? (b.progress.finished ? 'Your guide on this trip.' : 'With you on the trip. Write in Messages if you need anything.') : 'Messages you the evening before with the pick-up time.'}</span></span>${me() ? `<a class="iconbtn" href="#/messages" aria-label="Message ${esc(b.guide.split(' ')[0])}">${I.msgs}</a>` : ''}</section>` : ''}
   ${progressCard(b)}
   ${b.messages.length ? `<section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Messages</h2><a class="inline-link" href="#/messages">All messages ${I.chev}</a></div>
     <ul class="msgs">${b.messages.slice(0, 2).map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>` : ''}
@@ -814,7 +826,7 @@ async function messages() {
       <span class="meta">${x.channel ? `<span class="via">${esc(x.channel)}</span>` : ''}<time datetime="${esc(x.at)}">${clock(x.at)}</time></span></li>`;
   }).join('');
   view(`<div class="pad stack conv">
-    <p class="small muted">We reply within ${c.reply_within_minutes} minutes. During your trip your guide answers first. Messages you send on WhatsApp or by email appear here too.</p>
+    <p class="small muted">We reply within ${c.reply_within_minutes} minutes. During your trip your guide answers first.</p>
     ${c.items.length ? `<ol class="thread" aria-label="Conversation">${rows}</ol>` : '<section class="card soft stack"><h2>No messages yet</h2><p class="small muted">Your booking confirmation, pre-trip details and replies from us appear here. Write below if you need anything.</p></section>'}
     ${c.ask ? `<section class="card solved stack" id="ask" aria-labelledby="ask-h"><h2 id="ask-h">Is this solved?</h2><p class="small muted">Request ${esc(c.ask.reference)}: ${esc(c.ask.subject)}. Tell us, and we close it or keep working on it.</p>
       <div class="row"><button class="btn" type="button" id="yes">Yes, thanks</button><button class="btn ghost" type="button" id="no">Not yet</button></div><div id="askm" aria-live="polite"></div></section>` : ''}
@@ -991,7 +1003,7 @@ async function health() {
       <div id="hpw" hidden>${field({ id: 'hp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="tel"' })}</div></fieldset>
     <fieldset><legend>Your health information</legend>
       <p class="small">It is stored as sensitive data, seen only by trained health staff, and used only to answer you and plan your trip. You can ask us to delete it at any time.</p>
-      <label class="check"><input type="checkbox" id="hc"> I agree that AUC Tours stores my health information for this purpose (<a href="#/privacy">privacy notice</a>).</label><span class="err" id="hc-e" hidden></span></fieldset>
+      <label class="check"><input type="checkbox" id="hc"><span>I agree that AUC Tours stores my health information for this purpose (<a href="#/privacy">privacy notice</a>).</span></label><span class="err" id="hc-e" hidden></span></fieldset>
     <div id="hm"></div><button class="btn" type="submit" id="hs" disabled aria-describedby="hs-r">Send to the health team</button><p class="small muted" id="hs-r">Tick the consent box to send.</p></form>
   <form class="card" id="lf" novalidate aria-labelledby="lfh"><h2 id="lfh">Check your answer</h2>
     ${field({ id: 'lr', label: 'Question reference', hint: 'It starts with HQ- and is shown when you send your question', attrs: 'autocapitalize="characters"' })}
@@ -1058,7 +1070,7 @@ async function help() {
     <section class="stack" aria-labelledby="tops"><h2 id="tops">Browse by topic</h2>
       <div class="faq">${TOPICS.map(([t, a, ic, extra]) => `<details class="hitem"><summary><span class="ti">${ic}</span>${esc(t)}</summary><p>${esc(a)}</p>${extra || ''}</details>`).join('')}</div></section>
     <section class="card stack" aria-labelledby="still"><h2 id="still">Still need help?</h2>
-      <p class="small muted">Message us any time. We reply in the app, on WhatsApp or by email, and you get a reference so you can follow it.</p>
+      <p class="small muted">Message us any time. We reply in the app, and you get a reference so you can follow it.</p>
       <a class="btn" href="${ask}">${I.msgs} Message us</a>
       <a class="btn ghost" href="tel:${CONTACT.phone.replace(/\s/g, '')}">Or call us: ${CONTACT.phone}</a><p class="small muted center">Phone line open ${CONTACT.hours}</p></section></div>`, 'Help', { title: 'Help', back: '#/' });
   const q = $('#hq');
@@ -1244,7 +1256,7 @@ async function route() {
     else if (page === 'terms') await terms();
     else if (page === 'privacy') await privacy();
     else view(`<div class="pad stack"><h1>Page not found</h1><a class="btn ghost" href="#/">Go to tours</a></div>`, 'Not found', { title: 'Not found', back: '#/' });
-  } catch (e) { if (!e.cancelled) fail(e); }
+  } catch (e) { if (!e.cancelled && !stale()) fail(e); }
 }
 app.addEventListener('click', (e) => { const j = e.target.closest('[data-jump]'); if (j) jump(j.dataset.jump); });
 addEventListener('hashchange', route);

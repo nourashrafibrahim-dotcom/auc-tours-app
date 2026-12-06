@@ -7,10 +7,23 @@ const S = { get: () => JSON.parse(sessionStorage.getItem('auc-staff') || 'null')
 let pageCtrl = new AbortController();
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token, pageCtrl.signal);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
-const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
+const MENU = [['queue', 'Service queue'], ['calls', 'Log a phone call'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
 const isReviewer = () => (S.get() || {}).staff?.role === 'Reviewer';
 const home = () => isReviewer() ? '#/database' : '#/departures';
 const menu = () => { const me = (S.get() || {}).staff || {}; if (me.role === 'Reviewer') return [['database', 'Database']]; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings'], ['database', 'Database']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
+// Side menu counts: requests without a first reply, approvals waiting (managing director), reviews to answer. Fetched again on every page.
+const BADGE = { queue: 'need a first reply', approvals: 'waiting for you', reviews: 'to answer' };
+let badges = {}, badgeBusy = false;
+const badgeHtml = (k) => badges[k] ? ` <span class="badge" data-badge="${k}"><span aria-hidden="true">${badges[k]}</span><span class="sr">, ${badges[k]} ${BADGE[k]}</span></span>` : '';
+function paintBadges() { document.querySelectorAll('.side a[data-k]').forEach((a) => { a.querySelector('.badge')?.remove(); if (badges[a.dataset.k]) a.insertAdjacentHTML('beforeend', badgeHtml(a.dataset.k)); }); }
+async function refreshBadges() {
+  const me = (S.get() || {}).staff || {};
+  if (badgeBusy || !['Managing Director', 'Customer Care'].includes(me.role)) return;
+  badgeBusy = true;
+  try { const b = await api('GET', '/staff/badges', null, (S.get() || {}).token); badges = { queue: b.queue, approvals: b.approvals, reviews: b.reviews }; paintBadges(); }
+  catch { /* the counts are a convenience: the pages themselves show the numbers */ }
+  finally { badgeBusy = false; }
+}
 
 // The hash the current route was started for; a page the user has already left must not paint over the new one.
 let routeHash = '';
@@ -20,9 +33,10 @@ function shell(cur, html, title) {
   const me = S.get().staff;
   $('#acct').innerHTML = `<a class="small who" href="#/me" aria-label="My settings: ${esc(me.full_name)}, ${esc(me.role)}" ${cur === 'me' ? 'aria-current="page"' : ''}>${esc(me.full_name)}, ${esc(me.role)}</a><button type="button" class="linkbtn" id="out">Sign out</button>`;
   $('#out').addEventListener('click', async () => { try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
-  root.innerHTML = `<main class="console"><nav class="side" aria-label="Console">${menu().map(([k, l]) => `<a href="#/${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav><section id="pane" tabindex="-1">${html}</section></main>`;
+  root.innerHTML = `<main class="console"><nav class="side" aria-label="Console">${menu().map(([k, l]) => `<a href="#/${k}" data-k="${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}${badgeHtml(k)}</a>`).join('')}</nav><section id="pane" tabindex="-1">${html}</section></main>`;
   document.title = title + ' · AUC Tours staff';
   $('#pane').focus({ preventScroll: true });
+  refreshBadges();
 }
 const pane = (html) => { if (stale()) return; $('#pane').innerHTML = html; };
 
@@ -237,22 +251,81 @@ async function departure(id) {
 }
 
 // ---------- Approvals ----------
-async function approvals() {
+// Tabs Waiting / Approved / Declined, a type filter and a sort; the detail pane shows why, the request so far and the decision.
+const AP = { tab: 'Waiting', kind: 'all', sort: 'oldest', sel: null };
+const KIND = { Exception: 'Refund exception', Recovery: 'Remedy' };
+const decidedLine = (x) => `${x.approval_status} by ${x.decided_by || 'the managing director'}${x.decided_at ? ', ' + when(x.decided_at) : ''}`;
+async function approvals(msg) {
   shell('approvals', '<h1>Approvals</h1><p class="loading">Loading</p>', 'Approvals');
-  const { approvals: a } = await call('GET', '/staff/approvals');
-  const waiting = a.filter((x) => x.approval_status === 'Waiting');
-  pane(`<h1>Approvals</h1><p class="muted">Refund exceptions and remedies need the managing director's sign-off. ${isMD() ? '' : 'You can see them here; only the managing director can decide.'}</p>
+  const { approvals: all } = await call('GET', '/staff/approvals');
+  const md = isMD();
+  const ofKind = all.filter((x) => AP.kind === 'all' || x.type === AP.kind);
+  const list = ofKind.filter((x) => x.approval_status === AP.tab)
+    .sort((x, y) => AP.sort === 'amount' ? (y.amount || 0) - (x.amount || 0) : new Date(x.created_at) - new Date(y.created_at));
+  const sel = all.find((x) => x.id === AP.sel) || list[0] || null;
+  const row = (x) => `<li class="arow ${sel && x.id === sel.id ? 'on' : ''}">
+    <div class="row spread"><span class="chip ${x.type === 'Exception' ? '' : 'grey'}">${KIND[x.type] || esc(x.type)}</span>${x.amount ? `<b>${egp(x.amount)}</b>` : ''}</div>
+    <button type="button" class="linkbtn atitle" data-sel="${x.id}" aria-pressed="${sel && x.id === sel.id}">${esc(x.subject)}</button>
+    <p class="small muted">${esc(x.guest || 'A guest')}${x.booking ? ', booking ' + esc(x.booking) : ''}. Asked by ${esc(x.raised_by || 'staff')}, ${x.approval_status === 'Waiting' ? 'waiting ' + ago(x.created_at) : esc(decidedLine(x).replace(/^\w/, (c) => c.toLowerCase()))}.</p>
+    ${md && x.approval_status === 'Waiting' ? `<div class="row"><button class="btn green small" type="button" data-id="${x.id}" data-d="Approved">Approve</button><button class="btn ghost small" type="button" data-id="${x.id}" data-d="Declined">Decline</button></div>` : ''}</li>`;
+  const detail = (x) => {
+    const facts = [['Guest', esc(x.guest || 'Not known')], ['Booking', x.booking ? `${esc(x.booking)}${x.booking_status ? ', ' + esc(x.booking_status.toLowerCase()) : ''}` : 'None linked'],
+      ['Trip', x.tour ? `${esc(x.tour)}${x.start_date ? ', ' + day(x.start_date) : ''}` : 'None linked'], ['Amount', x.amount ? egp(x.amount) : 'No money involved'],
+      ...(x.booking_total ? [['Paid for the booking', egp(x.booking_total) + (x.refunded ? `, ${egp(x.refunded)} refunded so far` : '')]] : []),
+      ...(x.score ? [['Survey score', x.score + ' of 5']] : []), ['Asked by', esc(x.raised_by || 'staff')], ['Asked', when(x.created_at)]];
+    const swap = x.approval_status === 'Approved' ? 'Declined' : 'Approved';
+    const locked = x.approval_status === 'Approved' && x.refund_paid;
+    return `<section class="card" id="adet" aria-labelledby="adh" tabindex="-1">
+      <div class="row spread"><h2 id="adh">${esc(x.subject)}</h2><span class="chip ${x.approval_status === 'Approved' ? 'green' : x.approval_status === 'Declined' ? 'grey' : ''}">${x.approval_status === 'Waiting' ? 'Waiting for a decision' : esc(x.approval_status)}</span></div>
+      <dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      <div><h3>Why</h3><p>${x.reason ? esc(x.reason) : 'No reason was written when this was sent. See the request below.'}</p>
+        ${x.type === 'Recovery' && x.amount ? '<p class="small muted">A remedy refund is not paid by the app: once approved, the request owner arranges the payment with the guest.</p>' : ''}</div>
+      <div><div class="row spread"><h3>The request so far</h3><a href="#/queue/${esc(x.reference)}">Open ${esc(x.reference)}</a></div>
+        ${x.thread.length ? `<ul class="msgs">${x.thread.map((m) => `<li><div class="row spread"><b>${esc(m.who)}</b><span class="small muted">${when(m.at)}</span></div><p>${esc(m.body)}</p></li>`).join('')}</ul>` : '<p class="muted">No messages with the guest yet.</p>'}</div>
+      <div class="stack" aria-labelledby="adecide"><h3 id="adecide">Decision</h3>
+        ${x.approval_status === 'Waiting' ? (md ? `<div class="row"><button class="btn green" type="button" data-dd="Approved">Approve</button><button class="btn ghost" type="button" data-dd="Declined">Decline</button></div><p class="small muted">After you decide, you can add a note for the team.</p>` : '<p class="muted">Waiting for the managing director.</p>')
+          : `<p>${esc(decidedLine(x))}. ${x.refund_paid ? 'The refund was paid to the guest and they have a message about it.' : 'The request owner tells the guest.'}</p>
+            ${md ? `<div class="row"><button class="btn ghost" type="button" data-dd="${swap}" data-change="1" ${locked ? 'disabled aria-describedby="alock"' : ''}>Change to ${swap.toLowerCase()}</button></div>
+              ${locked ? '<p class="small muted" id="alock">The refund was already paid when this was approved, so the decision cannot be changed to declined: that would not take the money back.</p>' : ''}` : ''}`}
+        <div id="amsg">${msg || ''}</div></div>
+      ${x.log.length ? `<div><h3>Decisions and notes</h3><ul class="msgs">${x.log.map((l) => `<li class="internal"><span class="small muted">${when(l.at)}</span><p>${esc(l.body)}</p></li>`).join('')}</ul></div>` : ''}
+      ${md && x.approval_status !== 'Waiting' ? `<form id="anf" novalidate><div class="field"><label for="an">Note to the team</label><textarea id="an" rows="2" aria-describedby="an-h"></textarea><span class="hint" id="an-h">Shows in the request for whoever handles it. The guest does not see it.</span><span class="err" id="an-e" hidden></span></div>
+        <div id="anm"></div><div class="row"><button class="btn ghost" type="submit">Send note</button></div></form>` : ''}
+    </section>`;
+  };
+  const count = (st) => ofKind.filter((x) => x.approval_status === st).length;
+  pane(`<h1>Approvals</h1><p class="muted">Refund exceptions and remedies only happen with the managing director's sign-off. ${md ? '' : 'You can see them here; only the managing director can decide.'}</p>
   <div id="msg"></div>
-  <section class="card"><h2>Waiting (${waiting.length})</h2>${waiting.length ? waiting.map((x) => `<div class="card soft">
-    <div class="row spread"><h3>${esc(x.subject)}</h3>${x.amount ? `<b>${egp(x.amount)}</b>` : ''}</div>
-    <p class="small muted">${esc(x.type)} for ${esc(x.guest || 'a guest')}${x.booking ? ', booking ' + esc(x.booking) : ''}. Raised by ${esc(x.raised_by || 'staff')}. <a href="#/queue/${esc(x.reference)}">Open the request</a></p>
-    ${isMD() ? `<div class="row"><button class="btn green" type="button" data-id="${x.id}" data-d="Approved">Approve</button><button class="btn ghost" type="button" data-id="${x.id}" data-d="Declined">Decline</button></div>` : ''}</div>`).join('') : '<p class="muted">Nothing is waiting for a decision.</p>'}</section>
-  <section class="card"><h2>Decided</h2>${a.filter((x) => x.approval_status !== 'Waiting').map((x) => `<p><span class="chip ${x.approval_status === 'Approved' ? 'green' : 'grey'}">${esc(x.approval_status)}</span> ${esc(x.subject)}, ${esc(x.guest || '')} <span class="small muted">by ${esc(x.decided_by || '')}</span></p>`).join('') || '<p class="muted">None yet.</p>'}</section>`);
-  root.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', async () => {
-    const label = b.textContent; b.disabled = true; b.textContent = b.dataset.d === 'Approved' ? 'Approving' : 'Declining';
-    try { await call('POST', '/staff/approvals/' + b.dataset.id, { decision: b.dataset.d }); await approvals(); $('#msg').innerHTML = notice(b.dataset.d === 'Approved' ? 'Approved.' : 'Declined.', 'ok'); }
-    catch (err) { $('#msg').innerHTML = notice(err.message); b.disabled = false; b.textContent = label; }
-  }));
+  <nav class="views" aria-label="Approvals">${[['Waiting', 'Waiting'], ['Approved', 'Approved'], ['Declined', 'Declined']].map(([k, l]) => `<a href="#/approvals" data-tab="${k}" ${k === AP.tab ? 'aria-current="page"' : ''}>${l} <span class="count">${count(k)}</span></a>`).join('')}</nav>
+  <div class="row tools"><div class="field"><label for="akind">Type</label><select id="akind"><option value="all">All types</option><option value="Exception" ${AP.kind === 'Exception' ? 'selected' : ''}>Refund exceptions</option><option value="Recovery" ${AP.kind === 'Recovery' ? 'selected' : ''}>Remedies</option></select></div>
+    <div class="field"><label for="asort">Sort</label><select id="asort"><option value="oldest">Oldest first</option><option value="amount" ${AP.sort === 'amount' ? 'selected' : ''}>Largest amount</option></select></div></div>
+  <div class="split">
+    <section class="card" aria-labelledby="alh"><h2 id="alh">${AP.tab === 'Waiting' ? 'Waiting' : AP.tab} (${list.length})</h2>
+      ${list.length ? `<ul class="alist">${list.map(row).join('')}</ul>` : `<p class="muted">${AP.tab === 'Waiting' ? 'Nothing is waiting for a decision.' : 'None here yet.'}</p>`}</section>
+    ${sel ? detail(sel) : '<section class="card"><p class="muted">Pick an approval to see the details.</p></section>'}
+  </div>`);
+  root.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', (e) => { e.preventDefault(); AP.tab = t.dataset.tab; AP.sel = null; approvals(); }));
+  $('#akind').addEventListener('change', () => { AP.kind = $('#akind').value; AP.sel = null; approvals(); });
+  $('#asort').addEventListener('change', () => { AP.sort = $('#asort').value; approvals(); });
+  root.querySelectorAll('[data-sel]').forEach((b) => b.addEventListener('click', async () => { AP.sel = b.dataset.sel; await approvals(); $('#adet')?.focus(); }));
+  const decide = async (b, id, decision, change) => {
+    const label = b.textContent; b.disabled = true; b.textContent = decision === 'Approved' ? 'Approving' : 'Declining';
+    try {
+      const r = await call('POST', '/staff/approvals/' + id, { decision, ...(change ? { change: true } : {}) });
+      AP.sel = id; const done = decision === 'Approved' ? 'Approved.' : 'Declined.';
+      await approvals(notice(`${done}${r.approval.refund_applied ? ' The refund is paid and the guest has a message about it.' : ''} Add a note for the team below if you like.`, 'ok'));
+      $('#an')?.focus();
+    } catch (err) { $(change || b.dataset.dd ? '#amsg' : '#msg').innerHTML = notice(err.message); b.disabled = false; b.textContent = label; }
+  };
+  root.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => decide(b, b.dataset.id, b.dataset.d, false)));
+  root.querySelectorAll('[data-dd]').forEach((b) => b.addEventListener('click', () => decide(b, sel.id, b.dataset.dd, !!b.dataset.change)));
+  const nf = $('#anf');
+  if (nf) nf.addEventListener('submit', async (e) => {
+    e.preventDefault(); const t = $('#an').value.trim(); setErr('an', t.length >= 2 ? '' : 'Write the note'); if (t.length < 2) { $('#an').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
+    try { await call('POST', `/staff/approvals/${sel.id}/note`, { note: t }); AP.sel = sel.id; await approvals(notice('Note sent to the team. It is in the request.', 'ok')); }
+    catch (err) { $('#anm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send note'; }
+  });
 }
 
 // ---------- Settings ----------
@@ -555,7 +628,7 @@ async function designEdit(code) {
 }
 
 // ---------- Health questions (health team only) ----------
-async function healthQueue() {
+async function healthQueue(ref) {
   shell('health', '<h1>Health questions</h1><p class="loading">Loading</p>', 'Health questions');
   const { questions: all } = await call('GET', '/staff/health');
   const open = all.filter((q) => !q.answered_at), done = all.filter((q) => q.answered_at);
@@ -571,6 +644,9 @@ async function healthQueue() {
   pane(`<h1>Health questions</h1><p class="muted">Sensitive data: only the health team sees this page. Answer each question within the reply time set in Admin settings.</p>
     <section class="card"><h2>Waiting (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">No open questions.</p>'}</section>
     <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
+  // Opened from the queue's Health view: go straight to that question.
+  const target = ref && document.getElementById('q-' + decodeURIComponent(ref).toUpperCase());
+  if (target) { target.setAttribute('tabindex', '-1'); target.scrollIntoView({ block: 'start' }); target.focus({ preventScroll: true }); }
   root.querySelectorAll('form[data-ref]').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const ta = f.querySelector('textarea'), a = ta.value.trim();
@@ -588,14 +664,23 @@ const VIEWS = [['open', 'All open', (r) => r.status !== 'Closed'], ['reply', 'Ne
   ['approval', 'With the manager', (r) => r.approval_status === 'Waiting'], ['mine', 'No owner yet', (r) => r.status !== 'Closed' && !r.owner], ['closed', 'Closed', (r) => r.status === 'Closed']];
 const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
 const stateChip = (r) => r.status === 'Closed' ? '<span class="chip grey">Closed</span>' : r.approval_status === 'Waiting' ? '<span class="chip">With the manager</span>'
-  : r.overdue ? '<span class="chip red">Reply overdue</span>' : r.needs_first_reply ? '<span class="chip red">New</span>' : r.waiting_on === 'Guest' ? '<span class="chip green">Waiting for guest</span>' : '<span class="chip">Guest replied</span>';
-let qview = 'open';
+  : r.overdue ? '<span class="chip red">Reply overdue</span>' : r.needs_first_reply ? '<span class="chip red">New</span>' : r.waiting_on === 'Guest' ? '<span class="chip green">Waiting for guest</span>'
+  : r.waiting_on === 'Nobody' ? '<span class="chip green">Replied</span>' : '<span class="chip">Guest replied</span>';
+const priChip = (p) => `<span class="chip ${['High', 'Urgent'].includes(p) ? 'red' : 'grey'}">${esc(p)}</span>`;
+const TYPE_LABEL = { 'Trip Request': 'Question', 'Complaint': 'Complaint', 'Exception': 'Refund exception', 'Recovery': 'Recovery' };
+const first = (n) => String(n || '').split(' ')[0];
+let qview = 'open', qsearch = '';
 async function queue() {
   shell('queue', '<h1>Service queue</h1><p class="loading">Loading</p>', 'Service queue');
-  const { requests: all, topics, channels } = await call('GET', '/staff/queue');
-  const rows = all.filter(VIEWS.find((v) => v[0] === qview)[2]);
-  pane(`<div class="row spread"><h1>Service queue</h1><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a call or message</button></div>
-  <form class="card" id="logf" novalidate aria-labelledby="logh" hidden><h2 id="logh">Log a call or message</h2><p class="small muted">For guests who phoned, wrote on WhatsApp or emailed. It joins the queue like a message from the app.</p>
+  const { requests: all, topics, channels, health } = await call('GET', '/staff/queue');
+  const views = health ? [...VIEWS.slice(0, 4), ['health', 'Health', null], ...VIEWS.slice(4)] : VIEWS;
+  if (!views.some((v) => v[0] === qview)) qview = 'open';
+  const has = (q, ...vals) => !q || vals.some((v) => String(v || '').toLowerCase().includes(q));
+  const match = (r) => has(qsearch.trim().toLowerCase(), r.reference, r.contact_name, r.contact_email, r.subject, r.booking);
+  const hmatch = (h) => has(qsearch.trim().toLowerCase(), h.reference, h.asker_name);
+  const countOf = (k, f) => k === 'health' ? health.filter((h) => !h.answered_at && hmatch(h)).length : all.filter((r) => f(r) && match(r)).length;
+  pane(`<div class="row spread"><h1>Service queue</h1><div class="row"><a class="btn ghost" href="#/calls">Log a phone call</a><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a message</button></div></div>
+  <form class="card" id="logf" novalidate aria-labelledby="logh" hidden><h2 id="logh">Log a message</h2><p class="small muted">For guests who phoned, wrote on WhatsApp or emailed. It joins the queue like a message from the app. For a phone call with a caller look-up and an outcome, use Log a phone call.</p>
     <div class="two">${field({ id: 'ln', label: 'Guest name', attrs: 'autocomplete="off"' })}${field({ id: 'le', label: 'Guest email', type: 'email', attrs: 'autocomplete="off"' })}
       <div class="field"><label for="lc">How they contacted us</label><select id="lc">${channels.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
       <div class="field"><label for="lt">What it is about</label><select id="lt">${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
@@ -603,12 +688,31 @@ async function queue() {
       <div class="field"><label for="lp">Priority</label><select id="lp"><option>Low</option><option selected>Normal</option><option>High</option><option>Urgent</option></select></div></div>
     <div class="field"><label for="lm">What the guest said</label><textarea id="lm" rows="3"></textarea><span class="err" id="lm-e" hidden></span></div>
     <div id="logm"></div><div class="row"><button class="btn" type="submit">Add to the queue</button></div></form>
-  <nav class="views" aria-label="Views">${VIEWS.map(([k, l, f]) => `<a href="#/queue" data-v="${k}" ${k === qview ? 'aria-current="page"' : ''}>${l} <span class="count">${all.filter(f).length}</span></a>`).join('')}</nav>
-  <section class="card"><div class="row spread"><h2>${VIEWS.find((v) => v[0] === qview)[1]}</h2><span class="small muted">${qview === 'closed' ? 'Last 30 days, newest first' : 'Oldest waiting first'}</span></div>
-    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Waiting</th><th scope="col">Request</th><th scope="col">Priority</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Owner</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
+  <nav class="views" aria-label="Views">${views.map(([k, l, f]) => `<a href="#/queue" data-v="${k}" ${k === qview ? 'aria-current="page"' : ''}>${l} <span class="count" data-c="${k}">${countOf(k, f)}</span></a>`).join('')}</nav>
+  <section class="card" aria-labelledby="qh"><div class="row spread"><h2 id="qh">${views.find((v) => v[0] === qview)[1]}</h2><span class="small muted">${qview === 'closed' ? 'Last 30 days, newest first' : 'Oldest waiting first'}</span></div>
+    <div class="field qsearch" role="search"><label for="qs">Search requests</label><input id="qs" type="search" value="${esc(qsearch)}" maxlength="80" aria-describedby="qs-h" autocomplete="off"><span class="hint" id="qs-h">Reference, guest name, email or subject</span></div>
+    <div id="qlist" aria-live="polite"></div></section>`);
+  const paintList = () => {
+    views.forEach(([k, , f]) => { const c = root.querySelector(`[data-c="${k}"]`); if (c) c.textContent = countOf(k, f); });
+    const q = qsearch.trim();
+    if (qview === 'health') {
+      const rows = health.filter(hmatch);
+      $('#qlist').innerHTML = rows.length ? `<p class="small muted">Only the trained health team sees these. The question itself is on the Health questions page.</p><div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Waiting</th><th scope="col">Request</th><th scope="col">Status</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
+        ${rows.map((h) => `<tr><td><b>${esc(h.asker_name)}</b><br><span class="small muted">${esc(h.reference)}</span></td><td class="nowrap">${h.answered_at ? '' : ago(h.asked_at)}</td>
+          <td>Health question, details hidden</td><td>${h.answered_at ? '<span class="chip green">Answered</span>' : new Date(h.due_at) < new Date() ? '<span class="chip red">Reply overdue</span>' : `<span class="chip">Reply by ${when(h.due_at)}</span>`}</td>
+          <td><a class="btn ghost" href="#/health/${esc(h.reference)}" aria-label="Open health question ${esc(h.reference)}">Open</a></td></tr>`).join('')}</tbody></table></div>`
+        : `<p class="muted">${q ? 'No health questions match that search.' : 'No health questions waiting.'}</p>`;
+      return;
+    }
+    const rows = all.filter(VIEWS.find((v) => v[0] === qview)[2]).filter(match);
+    $('#qlist').innerHTML = rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Waiting</th><th scope="col">Request</th><th scope="col">Priority</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Owner</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
     ${(qview === 'closed' ? [...rows].reverse() : rows).map((r) => `<tr><td><b>${esc(r.contact_name)}</b><br><span class="small muted">${r.tour ? esc(r.tour) + ', ' + day(r.start_date) : 'No booking linked'}</span></td><td class="nowrap">${r.status === 'Closed' ? '' : ago(r.last_update_at)}</td>
-      <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${r.priority === 'Normal' ? '' : `<span class="chip ${['High', 'Urgent'].includes(r.priority) ? 'red' : 'grey'}">${esc(r.priority)}</span>`}</td><td>${esc(r.type)}</td><td>${esc(r.channel)}</td><td>${esc(r.owner || '')}</td>
-      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : `<p class="muted">${qview === 'closed' ? 'No requests were closed in the last 30 days.' : 'No requests here. New messages show here as they come in.'}</p>`}</section>`);
+      <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${r.priority === 'Normal' ? '' : priChip(r.priority)}</td><td>${esc(r.type)}</td><td>${esc(r.channel)}</td><td>${esc(r.owner || '')}${r.owner_role === 'Guide' ? '<br><span class="small muted">Trip guide</span>' : ''}</td>
+      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="muted">${q ? `No requests match “${esc(q)}” in this view.` : qview === 'closed' ? 'No requests were closed in the last 30 days.' : 'No requests here. New messages show here as they come in.'}</p>`;
+  };
+  paintList();
+  $('#qs').addEventListener('input', () => { qsearch = $('#qs').value; paintList(); });
   root.querySelectorAll('[data-v]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); qview = a.dataset.v; queue(); }));
   const lb = $('#logb'), lf = $('#logf');
   lb.addEventListener('click', () => { const open = lf.hidden; lf.hidden = !open; lb.setAttribute('aria-expanded', String(open)); if (open) $('#ln').focus(); });
@@ -623,52 +727,187 @@ async function queue() {
   });
 }
 
+// ---------- Log a phone call (D-calllog): every call becomes a request ----------
+const telHref = (p) => 'tel:' + String(p || '').replace(/[^\d+]/g, '');
+const isPhone = (q) => q.replace(/\D/g, '').length >= 6 && !/[a-z@]/i.test(q);
+const fromOf = (g) => [g.home_city, g.country].filter(Boolean).join(', ');
+async function calls() {
+  shell('calls', '<h1>Log a phone call</h1><p class="loading">Loading</p>', 'Log a phone call');
+  const { topics, staff } = await call('GET', '/staff/queue');
+  const me = S.get().staff;
+  pane(`<h1>Log a phone call</h1><p class="muted">Every call becomes a request, so nothing said on the phone gets lost. A logged call counts as our first reply.</p>
+  <div class="split">
+  <form class="card" id="cf" novalidate aria-labelledby="ch"><h2 id="ch">Caller</h2>
+    ${field({ id: 'cq', label: 'Phone number or booking reference', type: 'search', hint: 'We look up the guest as you type. An email works too.', attrs: 'autocomplete="off" maxlength="80"' })}
+    <div id="cguest"></div>
+    <fieldset id="cnew" hidden><legend>Not a guest yet</legend><p class="small muted">Name, and a phone number or an email, so we can reach them again.</p>
+      <div class="two">${field({ id: 'cn', label: 'Caller\'s name', attrs: 'autocomplete="off"' })}${field({ id: 'cp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="off"' })}${field({ id: 'ce', label: 'Email (optional)', type: 'email', attrs: 'autocomplete="off"' })}</div></fieldset>
+    <div class="field"><label for="ct">What is the call about?</label><select id="ct" aria-describedby="ct-h">${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
+      <span class="hint" id="ct-h">Health questions go to the trained health team only: ask the caller to send theirs from Health questions in the AUC Tours app.</span></div>
+    <div class="field"><label for="cm">What did they say?</label><textarea id="cm" rows="4"></textarea><span class="err" id="cm-e" hidden></span></div>
+    <fieldset><legend>Outcome</legend>
+      <label class="check"><input type="radio" name="co" value="Answered" checked> Answered on the call, close it</label>
+      <label class="check"><input type="radio" name="co" value="Follow up"> <span>Needs a follow-up <span class="small muted">(stays with you)</span></span></label>
+      <label class="check"><input type="radio" name="co" value="Pass on"> Pass on to someone</label>
+      <div class="field" id="cpw" hidden><label for="cpt">Pass it to</label><select id="cpt"><option value="">Choose a person</option>${staff.filter((x) => x.id !== me.id).map((x) => `<option value="${x.id}">${esc(x.full_name)}, ${esc(x.role.toLowerCase())}</option>`).join('')}</select><span class="err" id="cpt-e" hidden></span></div>
+    </fieldset>
+    <div id="cmsg"></div>
+    <div class="row"><button class="btn" type="submit" data-next="open">Save request</button><button class="btn ghost" type="submit" data-next="another">Save and log another</button></div></form>
+  <section class="card" aria-labelledby="cdh" id="cdet"><h2 id="cdh">Caller details</h2><div id="cd" aria-live="polite"><p class="muted">Their bookings and earlier contacts show here once the number or booking is found.</p></div></section>
+  </div>`);
+  let found = { guests: [], callers: [], searched: false }, pick = null, seq = 0, timer = null, cpTouched = false;
+  const guestCard = (g) => `<div class="stack">
+      <div class="row spread"><h3>${esc(g.full_name)}</h3>${g.returning ? '<span class="chip green">Returning guest</span>' : ''}</div>
+      <dl class="kv">${[['From', esc(fromOf(g) || 'Not given')], ['Phone', g.phone ? `<a href="${telHref(g.phone)}">${esc(g.phone)}</a>` : 'Not given'], ['Email', esc(g.email)], ['Trips with us', g.trips]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      <h3>Bookings</h3>${g.bookings.length ? `<ul class="ticks">${g.bookings.map((b) => `<li><b>${esc(b.reference)}</b> ${esc(b.tour)}, ${day(b.start_date)}${b.guide ? ', guide ' + esc(b.guide) : ''} <span class="small muted">${esc(b.status)}${b.trip_status === 'Cancelled' ? ', trip cancelled' : ''}</span></li>`).join('')}</ul>` : '<p class="muted">No bookings yet.</p>'}
+      <h3>Earlier contacts</h3>${g.earlier.length ? `<ul class="ticks">${g.earlier.map((o) => `<li><a href="#/queue/${esc(o.reference)}">${esc(o.reference)}</a> ${esc(o.subject)} <span class="small muted">${esc(o.channel)}, ${when(o.created_at)}, ${esc(o.status.toLowerCase())}</span></li>`).join('')}</ul>` : '<p class="muted">None before this call.</p>'}</div>`;
+  const paint = () => {
+    const q = $('#cq').value.trim();
+    const g = found.guests.find((x) => x.id === pick) || null;
+    $('#cnew').hidden = !!g || (!found.searched && !$('#cn').value.trim());
+    if (!g && isPhone(q) && !cpTouched) $('#cp').value = q;
+    // Guest picker and booking choice go in the form; the profile goes in the side card.
+    $('#cguest').innerHTML = found.guests.length ? `<fieldset><legend>${found.guests.length > 1 ? 'Which guest is calling?' : 'Guest found'}</legend>
+        ${found.guests.map((x) => `<label class="check"><input type="radio" name="cg" value="${x.id}" ${x.id === pick ? 'checked' : ''}> <span>${esc(x.full_name)} <span class="small muted">${esc(x.email)}</span></span></label>`).join('')}
+        <label class="check"><input type="radio" name="cg" value="" ${pick ? '' : 'checked'}> Someone else on this number</label></fieldset>
+      ${g ? `<div class="field"><label for="cb">Booking this call is about</label><select id="cb"><option value="">No particular booking</option>${g.bookings.filter((b) => b.status === 'Confirmed').map((b, i) => `<option value="${esc(b.reference)}" ${i === 0 ? 'selected' : ''}>${esc(b.reference)}, ${esc(b.tour)}, ${day(b.start_date)}</option>`).join('')}</select></div>` : ''}` : '';
+    root.querySelectorAll('[name=cg]').forEach((r) => r.addEventListener('change', () => { pick = r.value || null; paint(); }));
+    const callers = found.callers.length ? `<h3>Earlier calls from this number</h3><ul class="ticks">${found.callers.map((c) => c.earlier.map((o) => `<li>${esc(c.name)}: <a href="#/queue/${esc(o.reference)}">${esc(o.reference)}</a> ${esc(o.subject)} <span class="small muted">${when(o.created_at)}</span></li>`).join('')).join('')}</ul>` : '';
+    $('#cd').innerHTML = g ? guestCard(g) + callers
+      : found.searched ? `<p class="note">${found.guests.length ? 'Pick the guest who is calling, or log it as someone else.' : /^AT-?\d/i.test(q) ? 'No booking with that reference. Check it with the caller, or log the call under their name and number.' : 'No guest with this number or email. Fill in their name below: the request is saved under the number.'}</p>${callers}`
+      : '<p class="muted">Their bookings and earlier contacts show here once the number or booking is found.</p>';
+  };
+  const lookup = async () => {
+    const q = $('#cq').value.trim(), n = ++seq;
+    if (q.length < 4) { found = { guests: [], callers: [], searched: false }; pick = null; paint(); return; }
+    try {
+      const r = await call('GET', '/staff/lookup?q=' + encodeURIComponent(q));
+      if (n !== seq) return; // an older answer arriving after a newer one
+      found = r; pick = r.guests.length === 1 ? r.guests[0].id : r.guests.some((x) => x.id === pick) ? pick : null; paint();
+    } catch (err) { if (!err.cancelled && n === seq) $('#cd').innerHTML = notice(err.message); }
+  };
+  $('#cq').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 300); });
+  $('#cp').addEventListener('input', () => { cpTouched = true; });
+  root.querySelectorAll('[name=co]').forEach((r) => r.addEventListener('change', () => { $('#cpw').hidden = r.value !== 'Pass on' || !r.checked; if (!$('#cpw').hidden) $('#cpt').focus(); }));
+  paint(); $('#cq').focus();
+  $('#cf').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#cmsg').innerHTML = '';
+    const q = $('#cq').value.trim(), g = found.guests.find((x) => x.id === pick) || null, outcome = root.querySelector('[name=co]:checked').value;
+    const v = { topic: $('#ct').value, message: $('#cm').value.trim(), outcome, pass_to: outcome === 'Pass on' ? $('#cpt').value : undefined };
+    if (g) Object.assign(v, { tourist_id: g.id, booking_reference: ($('#cb') || {}).value || undefined, phone: isPhone(q) ? q : undefined });
+    else Object.assign(v, { name: $('#cn').value.trim(), phone: $('#cp').value.trim() || undefined, email: $('#ce').value.trim() || undefined });
+    if (!g) $('#cnew').hidden = false;
+    const errs = { cm: v.message.length >= 5 ? '' : 'Write what the caller said', cpt: outcome !== 'Pass on' || v.pass_to ? '' : 'Choose who to pass it to' };
+    if (!g) Object.assign(errs, { cn: v.name.length >= 2 ? '' : 'Enter the caller\'s name', cp: v.phone && v.phone.replace(/\D/g, '').length < 6 ? 'Enter the full phone number' : !v.phone && !v.email ? 'Enter a phone number or an email' : '', ce: v.email && !validEmail(v.email) ? 'Enter a valid email' : '' });
+    Object.entries(errs).forEach(([k, m]) => setErr(k, m)); const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
+    const btn = e.submitter; const label = btn.textContent; root.querySelectorAll('#cf button[type=submit]').forEach((b) => { b.disabled = true; }); btn.textContent = 'Saving';
+    try {
+      const r = await call('POST', '/staff/calls', v);
+      if (btn.dataset.next === 'open') { location.hash = '#/queue/' + r.reference; return; }
+      $('#cf').reset(); found = { guests: [], callers: [], searched: false }; pick = null; cpTouched = false; $('#cpw').hidden = true; paint();
+      $('#cmsg').innerHTML = `<p class="note ok" role="status">Saved as <a href="#/queue/${esc(r.reference)}">${esc(r.reference)}</a>${r.outcome === 'Answered' ? ' and closed' : ''}. Ready for the next call.</p>`;
+      $('#cq').focus(); refreshBadges();
+    } catch (err) { $('#cmsg').innerHTML = notice(err.message); }
+    root.querySelectorAll('#cf button[type=submit]').forEach((b) => { b.disabled = false; }); btn.textContent = label;
+  });
+}
+
+// ---------- Request detail (D-ticket) and recovery case (D-recovery) ----------
+const STATUS_OPTS = (r) => [['Open', r.first_response_at ? 'Needs our reply' : 'New, not answered yet'], ['Replied', 'Replied'], ['Waiting', `Waiting for ${first(r.contact_name)}`], ['Closed', 'Solved, closed']];
+const statusOf = (r) => r.status === 'Closed' ? 'Closed' : r.waiting_on === 'Guest' ? 'Waiting' : r.waiting_on === 'Nobody' ? 'Replied' : 'Open';
+const kvList = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+const callBtn = (r, g, k) => { const ph = (g && g.phone) || r.contact_phone; const n = first(r.contact_name);
+  return ph ? `<a class="btn ghost" href="${telHref(ph)}" aria-label="Call ${esc(n)} on ${esc(ph)}">Call ${esc(n)}</a>` : `<button class="btn ghost" type="button" disabled aria-describedby="nocall${k}">Call ${esc(n)}</button><span class="small muted" id="nocall${k}">No phone number on file.</span>`; };
 async function request(ref) {
   shell('queue', `<a class="back" href="#/queue">‹ Service queue</a><p class="loading">Loading</p>`, ref);
   const { request: r } = await call('GET', `/staff/queue/${encodeURIComponent(ref)}`);
   const { staff } = await call('GET', '/staff/queue');
   const me = S.get().staff;
-  const closed = r.status === 'Closed';
-  pane(`<a class="back" href="#/queue">‹ Service queue</a>
-  <div class="row spread"><h1>${esc(r.reference)}: ${esc(r.subject)}</h1>${stateChip(r)}</div>
-  <div class="facts"><div class="fact"><span>Guest</span><b>${esc(r.contact_name)}</b><span class="small muted">${esc(r.contact_email)}</span></div>
-    <div class="fact"><span>Booking</span><b>${r.booking ? esc(r.booking) : 'None linked'}</b>${r.tour ? `<span class="small muted">${esc(r.tour)}, ${day(r.start_date)}${r.during_trip ? ', running now' : ''}</span>` : ''}</div>
-    <div class="fact"><span>Came in by</span><b>${esc(r.channel)}</b><span class="small muted">${when(r.created_at)}</span></div>
-    <div class="fact"><span>First reply</span><b>${r.first_response_at ? agoBetween(r.created_at, r.first_response_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>
-  <div class="two start">
-  <section class="card" aria-labelledby="th"><h2 id="th">Conversation</h2>
+  const closed = r.status === 'Closed', g = r.guest, sv = r.survey, fn = first(r.contact_name);
+  const waitingMD = r.approval_status === 'Waiting';
+  const chips = `<div class="chips">${priChip(r.priority)}<span class="chip">${esc(TYPE_LABEL[r.type] || r.type)}</span>${r.from_survey ? '<span class="chip grey">Opened by the survey</span>' : ''}${r.during_trip ? '<span class="chip navy">During trip</span>' : ''}${r.owner_role === 'Guide' ? '<span class="chip">With guide</span>' : ''}${stateChip(r)}</div>`;
+  const thread = `<section class="card" aria-labelledby="th"><h2 id="th">Conversation</h2>
     <ul class="msgs">${r.updates.map((u) => `<li class="${u.internal ? 'internal' : ''}"><div class="row spread"><b>${u.from_guest ? esc(r.contact_name) : u.automatic ? 'AUC Tours, automatic reply' : esc(u.staff || 'AUC Tours')}${u.internal ? ' <span class="chip grey">Internal note</span>' : ''}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
     <form id="rf" novalidate>
-      <div class="field"><label for="rm">${closed ? 'Internal note' : 'Reply to ' + esc(r.contact_name.split(' ')[0])}</label><textarea id="rm" rows="4"></textarea><span class="err" id="rm-e" hidden></span></div>
+      <div class="field"><label for="rm" id="rml">${closed ? 'Internal note' : 'Message to ' + esc(fn)}</label><textarea id="rm" rows="4" aria-describedby="rm-h"></textarea><span class="hint" id="rm-h">${closed ? 'Only staff see notes.' : 'Templates have [brackets]: replace them before you send.'}</span><span class="err" id="rm-e" hidden></span></div>
       ${closed ? '' : `<div class="row" role="group" aria-label="Templates"><span class="small muted">Templates:</span>${r.templates.map((t) => `<button type="button" class="btn ghost small" data-tpl="${esc(t.body)}">${esc(sentence(t.name.replace('Reply: ', '')))}</button>`).join('')}</div>
       <label class="check"><input type="checkbox" id="ri"> Internal note, not sent to the guest</label>`}
-      <div id="rmm"></div><div class="row"><button class="btn" type="submit">${closed ? 'Add note' : 'Send reply'}</button></div></form></section>
-  <div class="stack">
-  <form class="card" id="hf" novalidate aria-labelledby="hh"><h2 id="hh">Handling</h2>
-    <div class="field"><label for="ho">Owner</label><select id="ho"><option value="">Nobody yet</option>${staff.map((x) => `<option value="${x.id}" ${x.id === r.owner_id ? 'selected' : ''}>${esc(x.full_name)}${x.id === me.id ? ' (me)' : ''}</option>`).join('')}</select></div>
+      <div id="rmm"></div><div class="row"><button class="btn" type="submit" data-wait="0" id="rs1">${closed ? 'Add note' : 'Send'}</button>${closed ? '' : `<button class="btn ghost" type="submit" data-wait="1" id="rs2">Send and wait for ${esc(fn)}</button>`}</div>
+      ${closed ? '' : `<p class="small muted" id="rsh">Send keeps it with us. Send and wait hands the turn to ${esc(fn)}: it closes by itself after the auto-close period if they do not answer.</p>`}</form></section>`;
+  const guestCard = `<section class="card" aria-labelledby="gh"><div class="row spread"><h2 id="gh">${esc(r.contact_name)}</h2>${g && g.returning ? '<span class="chip green">Returning guest</span>' : ''}</div>
+    ${g ? kvList([['From', esc(fromOf(g) || 'Not given')], ['Email', esc(g.email)], ['Phone', g.phone ? `<a href="${telHref(g.phone)}">${esc(g.phone)}</a>` : 'Not given'], ['Trips with us', g.trips], ['Guest since', day(String(g.created_at).slice(0, 10))]])
+      : `<p class="small muted">Not a guest yet: no account or booking under these details.</p>${kvList([['Email', esc(r.contact_email || 'Not given')], ['Phone', r.contact_phone ? `<a href="${telHref(r.contact_phone)}">${esc(r.contact_phone)}</a>` : 'Not given']])}`}
+    ${sv ? kvList([['Score', sv.score + ' of 5'], ['Public review', sv.review ? `${sv.review.rating} of 5, ${day(String(sv.review.posted_at).slice(0, 10))}` : 'None'], ['Owner', esc(r.owner || 'Nobody yet')]]) : ''}
+    ${g && g.bookings.length ? `<h3>Trips</h3><ul class="ticks">${g.bookings.map((b) => `<li>${esc(b.tour)}, ${day(b.start_date)} <span class="small muted">${esc(b.reference)}, ${esc(b.status.toLowerCase())}</span></li>`).join('')}</ul>` : ''}
+    <h3>Earlier requests</h3>${r.other_requests.length ? `<ul class="ticks">${r.other_requests.map((o) => `<li><a href="#/queue/${esc(o.reference)}">${esc(o.reference)}</a> ${esc(o.subject)} <span class="small muted">${esc(o.status)}, ${when(o.created_at)}</span></li>`).join('')}</ul>` : '<p class="muted">None before this one.</p>'}
+    ${sv ? `<div class="row">${callBtn(r, g, 'g')}</div><p class="small muted">Public reviews are answered from Reviews.</p>` : ''}</section>`;
+  const opts = STATUS_OPTS(r);
+  const handling = `<form class="card" id="hf" novalidate aria-labelledby="hh"><h2 id="hh">Handling</h2>
+    <div class="field"><label for="ho">Owner</label><select id="ho"><option value="">Nobody yet</option>${staff.map((x) => `<option value="${x.id}" ${x.id === r.owner_id ? 'selected' : ''}>${esc(x.full_name)}${x.id === me.id ? ' (me)' : ''}</option>`).join('')}
+      ${r.guide_option ? `<option value="${r.guide_option.id}" ${r.guide_option.id === r.owner_id ? 'selected' : ''}>${esc(r.guide_option.full_name)} (trip guide)</option>` : r.owner_role === 'Guide' ? `<option value="${r.owner_id}" selected>${esc(r.owner)} (guide)</option>` : ''}</select>
+      ${r.guide_option ? '<span class="hint">The trip guide answers in the guide app. If the guide does not answer in time, it comes back to the office by itself.</span>' : ''}</div>
+    <div class="field"><label for="hs">Status</label><select id="hs" aria-describedby="hs-h">${opts.map(([v, l]) => `<option value="${v}" ${v === statusOf(r) ? 'selected' : ''} ${(v === 'Replied' || v === 'Waiting') && !r.first_response_at ? 'disabled' : ''} ${v === 'Closed' && waitingMD ? 'disabled' : ''}>${esc(l)}</option>`).join('')}</select>
+      <span class="hint" id="hs-h">${closed ? 'Closed ' + when(r.closed_at) + '.' : waitingMD ? 'Waiting for the managing director in Approvals: it can close once that is decided.' : !r.first_response_at ? 'Replied and Waiting open up after the first reply.' : `Closes when ${esc(fn)} confirms it is solved, or by itself after the auto-close period with no reply.`}</span></div>
     <div class="field"><label for="hp">Priority</label><select id="hp">${['Low', 'Normal', 'High', 'Urgent'].map((x) => `<option ${x === r.priority ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-    <p class="small muted">Status: ${closed ? 'closed ' + when(r.closed_at) : r.waiting_on === 'Guest' ? 'replied, waiting for the guest. Closes by itself after the auto-close period in Admin settings if they do not answer.' : r.approval_status === 'Waiting' ? 'waiting for the managing director in Approvals.' : 'waiting for our reply.'}</p>
-    <div id="hm"></div><div class="row"><button class="btn ghost" type="submit">Save handling</button>${closed ? '<button class="btn ghost" type="button" id="reopen">Reopen</button>' : r.approval_status === 'Waiting' ? '' : '<button class="btn ghost" type="button" id="close">Close as solved</button>'}</div></form>
-  ${closed || r.approval_status === 'Waiting' ? '' : `<form class="card" id="ef" novalidate aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">A refund outside the terms or a remedy for the guest needs the managing director's approval. It goes to Approvals and comes back here with the decision.</p>
+    <div id="hm"></div><div class="row"><button class="btn ghost" type="submit">Save handling</button>${closed ? '<button class="btn ghost" type="button" id="reopen">Reopen</button>' : waitingMD ? '' : '<button class="btn ghost" type="button" id="close">Close as solved</button>'}</div></form>`;
+  const linkCard = r.booking ? '' : `<form class="card" id="bf" novalidate aria-labelledby="bh"><h2 id="bh">Link to a booking</h2><p class="small muted">When the guest gives their booking reference later. It should be ${esc(fn)}'s own booking.</p>
+    ${field({ id: 'bref', label: 'Booking reference', hint: 'Looks like AT-4201', attrs: 'autocapitalize="characters" autocomplete="off" class="narrow"' })}
+    <div id="bconf"></div><div id="bm"></div><div class="row"><button class="btn ghost" type="submit">Link booking</button></div></form>`;
+  const askCard = closed || waitingMD || sv ? '' : `<form class="card" id="ef" novalidate aria-labelledby="eh"><h2 id="eh">Ask the manager</h2><p class="small muted">A refund outside the terms or a remedy for the guest needs the managing director's approval. It goes to Approvals and comes back here with the decision.</p>
     <div class="field"><label for="ek">What for</label><select id="ek"><option value="Exception">Refund outside the terms</option><option value="Recovery">A remedy (free transfer, upgrade, voucher)</option></select></div>
     ${field({ id: 'ep', label: 'Proposal', hint: 'One line, as it will read in Approvals' })}
     <div id="eaw">${field({ id: 'ea', label: 'Refund amount (EGP)', attrs: 'inputmode="decimal" class="narrow"' })}</div>
     <div class="field"><label for="er">Why</label><textarea id="er" rows="2"></textarea><span class="err" id="er-e" hidden></span></div>
-    <div id="em"></div><div class="row"><button class="btn ghost" type="submit">Send to Approvals</button></div></form>`}
-  ${r.other_requests.length ? `<section class="card"><h2>Earlier requests from this guest</h2><ul class="ticks">${r.other_requests.map((o) => `<li><a href="#/queue/${esc(o.reference)}">${esc(o.reference)}</a> ${esc(o.subject)} <span class="small muted">${esc(o.status)}, ${when(o.created_at)}</span></li>`).join('')}</ul></section>` : ''}
-  </div></div>`);
-  root.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.tpl; $('#rm').focus(); }));
+    <div id="em"></div><div class="row"><button class="btn ghost" type="submit">Send to Approvals</button></div></form>`;
+  // Recovery: why it happened, and the remedy choices. Money and add-ons go through Approvals like any other escalation.
+  const recovery = sv ? `<section class="card" aria-labelledby="sth"><h2 id="sth">What ${esc(fn)} told us</h2>
+      ${sv.comments ? `<blockquote class="quote">${esc(sv.comments)}</blockquote>` : '<p class="muted">No comment with the score.</p>'}
+      <p class="small muted">Survey, ${when(sv.created_at)}.${sv.review ? ` Also posted ${sv.review.rating} of 5 on the tour page on ${day(String(sv.review.posted_at).slice(0, 10))}${sv.review.replied_at ? ', answered' : ', not answered yet'}. <a href="#/reviews">Open Reviews</a>` : ' No public review.'}</p></section>
+    <section class="card" aria-labelledby="whh"><h2 id="whh">Why it happened</h2>
+      ${sv.guest_notes || sv.problems.length ? `<ul class="ticks">${sv.guest_notes ? `<li>Their booking note said “${esc(sv.guest_notes)}”.</li>` : ''}${sv.problems.map((p) => `<li>${esc(p.reported_by || 'The guide')} reported on the trip: “${esc(p.description)}”${p.resolution ? `. Solved: ${esc(p.resolution)}` : ''}</li>`).join('')}</ul>`
+        : '<p class="muted">No booking note and no problems reported by the guide on this trip. Ask the guest and the guide, and write what you find as an internal note.</p>'}</section>` : '';
+  const remedy = !sv ? '' : waitingMD ? `<section class="card" aria-labelledby="mrh"><h2 id="mrh">Make it right</h2><p>With the managing director in Approvals: ${esc(r.subject)}${r.approval_amount ? ', ' + egp(r.approval_amount) : ''}.</p><div class="row">${callBtn(r, g, 'm')}</div></section>`
+    : closed ? '' : `<form class="card" id="mf" novalidate aria-labelledby="mrh"><h2 id="mrh">Make it right</h2>
+      <fieldset><legend class="sr">Remedy</legend>
+        <label class="check"><input type="radio" name="rem" value="apology" checked> <span>An apology only <span class="small muted">(write it in the conversation)</span></span></label>
+        <label class="check"><input type="radio" name="rem" value="call"> <span>Call ${esc(fn)} <span class="small muted">(say sorry and listen)</span></span></label>
+        <label class="check"><input type="radio" name="rem" value="refund"> <span>Partial refund <span class="small muted">(needs the managing director's approval)</span></span></label>
+        <div id="mraw" hidden>${field({ id: 'mra', label: 'Refund amount (EGP)', attrs: 'inputmode="decimal" class="narrow"' })}</div>
+        <label class="check"><input type="radio" name="rem" value="addon"> <span>A free add-on on the next trip <span class="small muted">(needs the managing director's approval)</span></span></label>
+        <div id="mrdw" hidden>${field({ id: 'mrd', label: 'What add-on', hint: 'For example: a free airport transfer, or a room upgrade' })}</div></fieldset>
+      <div class="field" id="mrww" hidden><label for="mrw">Why the manager should approve it</label><textarea id="mrw" rows="2"></textarea><span class="err" id="mrw-e" hidden></span></div>
+      <div id="mrm"></div><div class="row"><button class="btn" type="submit" id="mrb">Save to the case</button>${callBtn(r, g, 'm')}</div></form>`;
+  const head = sv ? `<a class="back" href="#/queue">‹ Service queue</a>${chips}
+    <h1>Survey score ${sv.score} of 5: ${esc(r.contact_name)}</h1>
+    <p class="muted">${esc(sv.tour)}, ${day(sv.start_date)} to ${day(sv.end_date)}${sv.guide ? ', guide ' + esc(sv.guide) : ''}. Booking ${esc(sv.booking)}, request ${esc(r.reference)}.</p>`
+    : `<a class="back" href="#/queue">‹ Service queue</a>${chips}
+    <h1>${esc(r.reference)}: ${esc(r.subject)}</h1>
+    <div class="facts"><div class="fact"><span>Guest</span><b>${esc(r.contact_name)}</b><span class="small muted">${esc(r.contact_email || r.contact_phone || '')}</span></div>
+    <div class="fact"><span>Booking</span><b>${r.booking ? esc(r.booking) : 'None linked'}</b>${r.tour ? `<span class="small muted">${esc(r.tour)}, ${day(r.start_date)}${r.during_trip ? ', running now' : ''}</span>` : ''}</div>
+    <div class="fact"><span>Came in by</span><b>${esc(r.channel)}</b><span class="small muted">${when(r.created_at)}${r.call_outcome ? ', ' + esc(r.call_outcome.toLowerCase()) : ''}</span></div>
+    <div class="fact"><span>First reply</span><b>${r.first_response_at ? agoBetween(r.created_at, r.first_response_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>`;
+  pane(`${head}
+  <div class="two start ticket">
+  <div class="stack">${recovery}${thread}${remedy}</div>
+  <div class="stack">${guestCard}${handling}${linkCard}${askCard}</div></div>`);
+  // Reply: templates, internal note, Send vs Send and wait, and the [brackets] check.
+  root.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.tpl; $('#rm').focus(); const i = $('#rm').value.indexOf('['); if (i >= 0) $('#rm').setSelectionRange(i, $('#rm').value.indexOf(']', i) + 1); }));
+  const ri = $('#ri');
+  if (ri) ri.addEventListener('change', () => { $('#rml').textContent = ri.checked ? 'Note for staff only' : 'Message to ' + fn; $('#rs1').textContent = ri.checked ? 'Save note' : 'Send'; $('#rs2').hidden = ri.checked; $('#rsh').hidden = ri.checked; });
   $('#rf').addEventListener('submit', async (e) => {
-    e.preventDefault(); const m = $('#rm').value.trim(); setErr('rm', m.length >= 2 ? '' : 'Write the message'); if (m.length < 2) { $('#rm').focus(); return; }
-    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
-    try { await call('POST', `/staff/queue/${r.reference}/reply`, { message: m, internal: closed || $('#ri').checked }); await request(ref); $('#th').scrollIntoView(); }
-    catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = closed ? 'Add note' : 'Send reply'; }
+    e.preventDefault(); const m = $('#rm').value.trim(); const internal = closed || (ri && ri.checked);
+    const err = m.length < 2 ? 'Write the message' : !internal && /\[[^\]]*\]/.test(m) ? 'Replace the [brackets] first' : '';
+    setErr('rm', err); if (err) { $('#rm').focus(); const i = m.indexOf('['); if (i >= 0 && m.length >= 2) $('#rm').setSelectionRange(i, m.indexOf(']', i) + 1); return; }
+    const btn = e.submitter; const label = btn.textContent; btn.disabled = true; btn.textContent = internal ? 'Saving' : 'Sending';
+    try { await call('POST', `/staff/queue/${r.reference}/reply`, { message: m, internal, wait: btn.dataset.wait === '1' }); await request(ref); $('#th').scrollIntoView(); }
+    catch (err2) { $('#rmm').innerHTML = notice(err2.message); btn.disabled = false; btn.textContent = label; }
   });
   $('#hf').addEventListener('submit', async (e) => {
     e.preventDefault(); const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
     try {
       if ($('#ho').value !== (r.owner_id || '')) await call('POST', `/staff/queue/${r.reference}/assign`, { staff_id: $('#ho').value || null });
       if ($('#hp').value !== r.priority) await call('POST', `/staff/queue/${r.reference}/status`, { priority: $('#hp').value });
+      if ($('#hs').value !== statusOf(r)) await call('POST', `/staff/queue/${r.reference}/status`, { status: $('#hs').value });
       await request(ref); $('#hm').innerHTML = notice('Saved.', 'ok');
     } catch (err) { $('#hm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Save handling'; }
   });
@@ -684,6 +923,26 @@ async function request(ref) {
     try { await call('POST', `/staff/queue/${r.reference}/status`, { status: 'Open' }); await request(ref); $('#hm').innerHTML = notice('Reopened.', 'ok'); }
     catch (err) { $('#hm').innerHTML = notice(err.message); ro.disabled = false; ro.textContent = 'Reopen'; }
   });
+  // UC4 2a: link a booking later; another guest's booking needs a confirmation first.
+  const bf = $('#bf');
+  if (bf) bf.addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#bm').innerHTML = '';
+    const v = $('#bref').value.trim().toUpperCase(); setErr('bref', /^AT-[A-Z0-9]+$/.test(v) ? '' : 'A booking reference looks like AT-4201'); if (!/^AT-[A-Z0-9]+$/.test(v)) { $('#bref').focus(); return; }
+    const confirmed = !!($('#bok') && $('#bok').checked);
+    if ($('#bok') && !confirmed) { setErr('bok', 'Tick this once you have checked with the guest'); $('#bok').focus(); return; }
+    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Linking';
+    try { await call('POST', `/staff/queue/${r.reference}/booking`, { booking_reference: v, confirmed }); await request(ref); $('#hm').innerHTML = notice(`Linked to booking ${v}.`, 'ok'); }
+    catch (err) {
+      btn.disabled = false; btn.textContent = 'Link booking';
+      if (err.data && err.data.confirm === 'other_guest') {
+        const b = err.data.booking;
+        $('#bconf').innerHTML = `<div class="note"><b>${esc(b.reference)}</b> is ${esc(b.guest)}'s booking: ${esc(b.tour)}, ${day(b.start_date)}.</div>
+          <div class="field"><label class="check"><input type="checkbox" id="bok"> I have checked with ${esc(fn)} that this is their trip</label><span class="err" id="bok-e" hidden></span></div>`;
+        btn.textContent = 'Link anyway'; $('#bok').focus();
+      } else $('#bm').innerHTML = notice(err.message);
+    }
+  });
+  if (bf) $('#bref').addEventListener('input', () => { $('#bconf').innerHTML = ''; bf.querySelector('button[type=submit]').textContent = 'Link booking'; });
   const ef = $('#ef');
   if (ef) {
     $('#ek').addEventListener('change', () => { $('#eaw').hidden = $('#ek').value !== 'Exception'; });
@@ -693,38 +952,79 @@ async function request(ref) {
       const errs = { ep: v.proposal.length >= 3 ? '' : 'Write the proposal', ea: v.kind !== 'Exception' || +v.amount > 0 ? '' : 'Enter the refund amount', er: v.reason.length >= 5 ? '' : 'Say why the manager should approve it' };
       Object.entries(errs).forEach(([k, m]) => setErr(k, m)); const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
       const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
-      try { await call('POST', `/staff/queue/${r.reference}/escalate`, { ...v, amount: +v.amount }); await request(ref); $('#hm').innerHTML = notice('Sent to Approvals.', 'ok'); }
+      try { await call('POST', `/staff/queue/${r.reference}/escalate`, { ...v, amount: v.kind === 'Exception' ? +v.amount : null }); await request(ref); $('#hm').innerHTML = notice('Sent to Approvals.', 'ok'); }
       catch (err) { $('#em').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send to Approvals'; }
+    });
+  }
+  // Recovery remedies: an apology or a call is noted on the case; a refund or an add-on goes to Approvals.
+  const mf = $('#mf');
+  if (mf) {
+    const sync = () => { const k = mf.querySelector('[name=rem]:checked').value; $('#mraw').hidden = k !== 'refund'; $('#mrdw').hidden = k !== 'addon'; $('#mrww').hidden = !['refund', 'addon'].includes(k); $('#mrb').textContent = ['refund', 'addon'].includes(k) ? 'Send for approval' : 'Save to the case'; };
+    mf.querySelectorAll('[name=rem]').forEach((x) => x.addEventListener('change', sync));
+    mf.addEventListener('submit', async (e) => {
+      e.preventDefault(); $('#mrm').innerHTML = '';
+      const k = mf.querySelector('[name=rem]:checked').value, amount = $('#mra').value.trim(), addon = $('#mrd').value.trim(), why = $('#mrw').value.trim();
+      const errs = k === 'refund' ? { mra: +amount > 0 ? '' : 'Enter the refund amount', mrw: why.length >= 5 ? '' : 'Say why the manager should approve it' }
+        : k === 'addon' ? { mrd: addon.length >= 3 ? '' : 'Say which add-on', mrw: why.length >= 5 ? '' : 'Say why the manager should approve it' } : {};
+      Object.entries(errs).forEach(([x, m]) => setErr(x, m)); const bad = Object.keys(errs).find((x) => errs[x]); if (bad) { $('#' + bad).focus(); return; }
+      const btn = e.submitter; const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
+      try {
+        if (k === 'refund') await call('POST', `/staff/queue/${r.reference}/escalate`, { kind: 'Recovery', amount: +amount, proposal: `Partial refund of ${egp(+amount)} after a low score`, reason: why });
+        else if (k === 'addon') await call('POST', `/staff/queue/${r.reference}/escalate`, { kind: 'Recovery', proposal: `Free add-on on the next trip: ${addon}`.slice(0, 200), reason: why });
+        else await call('POST', `/staff/queue/${r.reference}/reply`, { internal: true, message: k === 'call' ? `Remedy: call ${fn} to say sorry and listen. No money or add-on.` : 'Remedy: an apology, no money or add-on.' });
+        await request(ref); $('#hm').innerHTML = notice(['refund', 'addon'].includes(k) ? 'Sent to Approvals.' : 'Saved to the case.', 'ok');
+        if (k === 'apology') { $('#rm').focus(); }
+      } catch (err) { $('#mrm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
     });
   }
 }
 const agoBetween = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
 
-// ---------- Reviews (process 6): the managing director answers public reviews ----------
+// ---------- Reviews (process 6): BR12, only the managing director posts public replies; customer care drafts them ----------
 const starsOf = (n) => `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
 async function reviews() {
   shell('reviews', '<h1>Reviews</h1><p class="loading">Loading</p>', 'Reviews');
-  const { reviews: all } = await call('GET', '/staff/reviews');
+  const { reviews: all, managing_director: mdName } = await call('GET', '/staff/reviews');
+  const mdFirst = first(mdName) || 'the managing director';
   const open = all.filter((v) => !v.replied_at), done = all.filter((v) => v.replied_at);
+  const md = isMD();
+  const area = (id, label, value, hint) => `<div class="field"><label for="${id}">${label}</label><textarea id="${id}" rows="3" ${hint ? `aria-describedby="${id}-h"` : ''}>${esc(value || '')}</textarea>${hint ? `<span class="hint" id="${id}-h">${hint}</span>` : ''}<span class="err" id="${id}-e" hidden></span></div>`;
+  const mdBox = (v) => v.draft_status === 'Waiting'
+    ? `<p class="note">Draft from ${esc(v.draft_by || 'customer care')}, ${when(v.draft_at)}. Not posted yet.</p>
+       <form data-id="${v.id}" novalidate>${area('r-' + v.id, 'Public reply (draft, you can change it)', v.draft_text)}
+         <div data-msg></div><div class="row"><button class="btn" type="submit">Post it now</button><button class="btn ghost" type="button" data-back="${v.id}" aria-expanded="false" aria-controls="sb-${v.id}">Send back for changes</button></div>
+         <p class="small muted">Posting puts the reply on the tour page for every visitor.</p></form>
+       <form data-sb="${v.id}" id="sb-${v.id}" novalidate hidden>${area('n-' + v.id, 'What should change?', '', `Goes back to ${esc(first(v.draft_by) || 'them')} with the draft.`)}
+         <div data-msg></div><div class="row"><button class="btn ghost" type="submit">Send back</button></div></form>`
+    : `${v.draft_status === 'Sent back' ? `<p class="small muted">You sent ${esc(first(v.draft_by))}'s draft back: “${esc(v.draft_note)}”</p>` : ''}
+       <form data-id="${v.id}" novalidate>${area('r-' + v.id, 'Public reply', v.draft_status === 'Sent back' ? v.draft_text : '')}
+         <div data-msg></div><div class="row"><button class="btn" type="submit">Post reply</button></div><p class="small muted">Posting puts the reply on the tour page for every visitor.</p></form>`;
+  const careBox = (v) => `${v.draft_status === 'Waiting' ? `<p class="note">Waiting for ${esc(mdFirst)} to post it. Sent ${when(v.draft_at)}${v.draft_by ? ' by ' + esc(v.draft_by) : ''}.</p>`
+      : v.draft_status === 'Sent back' ? `<p class="note bad" role="status">${esc(mdFirst)} sent it back: “${esc(v.draft_note)}”</p>` : ''}
+    <form data-draft="${v.id}" novalidate>${area('d-' + v.id, v.draft_status === 'Waiting' ? 'Draft reply (not posted)' : 'Draft a public reply', v.draft_text, `Only ${esc(mdFirst)} posts public replies. Your draft waits for him in Reviews.`)}
+      <div data-msg></div><div class="row"><button class="btn" type="submit">${v.draft_status === 'Waiting' ? 'Update the draft' : `Ask ${esc(mdFirst)} to post it`}</button></div></form>`;
   const card = (v) => `<div class="card soft" id="v-${v.id}">
-    <div class="row spread"><h3>${esc(v.author_name)} ${starsOf(v.rating)}</h3>${v.replied_at ? `<span class="chip ${v.in_time ? 'green' : 'grey'}">${v.in_time ? 'Answered in time' : 'Answered late'}</span>` : v.overdue ? '<span class="chip red">Reply overdue</span>' : `<span class="chip">Reply by ${when(v.due_at)}</span>`}</div>
+    <div class="row spread"><h3>${esc(v.author_name)} ${starsOf(v.rating)}</h3>${v.replied_at ? `<span class="chip ${v.in_time ? 'green' : 'grey'}">${v.in_time ? 'Answered in time' : 'Answered late'}</span>` : `<span class="row">${v.draft_status === 'Waiting' ? '<span class="chip grey">Draft waiting</span>' : ''}${v.overdue ? '<span class="chip red">Reply overdue</span>' : `<span class="chip">Reply by ${when(v.due_at)}</span>`}</span>`}</div>
     <p class="small muted">${esc(v.tour || 'Tour')}${v.start_date ? ', ' + day(v.start_date) : ''}${v.booking ? ', booking ' + esc(v.booking) : ''}. Posted ${when(v.posted_at)}.${v.score ? ` Private score ${v.score} of 5.` : ''}${v.request_reference ? ` <a href="#/queue/${esc(v.request_reference)}">Recovery case ${esc(v.request_reference)}</a>.` : ''}</p>
     <p>${esc(v.review_text)}</p>
-    ${v.replied_at ? `<div class="note ok"><b>Public reply</b> <span class="small">by ${esc(v.replied_by || '')}, ${when(v.replied_at)}</span><br>${esc(v.reply_text)}</div>`
-      : isMD() ? `<form data-id="${v.id}" novalidate><div class="field"><label for="r-${v.id}">Public reply</label><textarea id="r-${v.id}" rows="3"></textarea><span class="err" id="r-${v.id}-e" hidden></span></div>
-         <div data-msg></div><div class="row"><button class="btn" type="submit">Post reply</button></div><p class="small muted">Posting puts the reply on the tour page for every visitor.</p></form>`
-      : '<p class="small muted">Only the managing director posts public replies.</p>'}</div>`;
-  pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Admin settings.</p>
+    ${v.replied_at ? `<div class="note ok"><b>Public reply</b> <span class="small">by ${esc(v.replied_by || '')}, ${when(v.replied_at)}</span><br>${esc(v.reply_text)}</div>` : md ? mdBox(v) : careBox(v)}</div>`;
+  const drafts = open.filter((v) => v.draft_status === 'Waiting').length;
+  pane(`<h1>Reviews</h1><p class="muted">Every public review from the tour pages, the ones that need an answer first. The reply time is set in Admin settings.${md && drafts ? ` ${drafts} draft${drafts === 1 ? '' : 's'} from customer care wait${drafts === 1 ? 's' : ''} for you.` : ''}</p>
     <section class="card"><h2>Needs an answer (${open.length})</h2>${open.length ? open.map(card).join('') : '<p class="muted">All caught up. New reviews show here as they come in.</p>'}</section>
     <section class="card"><h2>Answered</h2>${done.length ? done.map(card).join('') : '<p class="muted">None yet.</p>'}</section>`);
-  root.querySelectorAll('form[data-id]').forEach((f) => f.addEventListener('submit', async (e) => {
+  const send = (sel, path, key, minMsg, busy) => root.querySelectorAll(sel).forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const ta = f.querySelector('textarea'), t = ta.value.trim();
-    setErr(ta.id, t.length >= 5 ? '' : 'Write the reply'); if (t.length < 5) { ta.focus(); return; }
-    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Posting';
-    try { await call('POST', `/staff/reviews/${f.dataset.id}/reply`, { reply: t }); await reviews(); $('#v-' + f.dataset.id)?.scrollIntoView(); }
-    catch (err) { f.querySelector('[data-msg]').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Post reply'; }
+    setErr(ta.id, t.length >= 5 ? '' : minMsg); if (t.length < 5) { ta.focus(); return; }
+    const id = f.dataset.id || f.dataset.draft || f.dataset.sb;
+    const btn = e.submitter; const label = btn.textContent; btn.disabled = true; btn.textContent = busy;
+    try { await call('POST', `/staff/reviews/${id}/${path}`, { [key]: t }); await reviews(); $('#v-' + id)?.scrollIntoView(); }
+    catch (err) { f.querySelector('[data-msg]').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
   }));
+  send('form[data-id]', 'reply', 'reply', 'Write the reply', 'Posting');
+  send('form[data-draft]', 'draft', 'draft', 'Write the reply', 'Sending');
+  send('form[data-sb]', 'send-back', 'note', 'Say what should change', 'Sending back');
+  root.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { const f = $('#sb-' + b.dataset.back); f.hidden = !f.hidden; b.setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) f.querySelector('textarea').focus(); }));
 }
 
 // ---------- Weekly summary (process 7, managing director) ----------
@@ -839,10 +1139,11 @@ async function route() {
     else if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);
     else if (page === 'queue') await queue();
+    else if (page === 'calls') await calls();
     else if (page === 'reviews') await reviews();
     else if (page === 'approvals') await approvals();
     else if (page === 'settings') await settings(id);
-    else if (page === 'health') await healthQueue();
+    else if (page === 'health') await healthQueue(id);
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);

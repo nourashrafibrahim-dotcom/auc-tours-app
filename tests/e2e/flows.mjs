@@ -403,7 +403,7 @@ await s.screenshot({ path: shots + '/16-queue.png', fullPage: true });
 await s.click(`a[href="#/queue/${rqRef}"]`); await s.waitForSelector('#rf');
 ok('request shows the guest message', (await s.textContent('.msgs')).includes('later date'));
 await s.click('[data-tpl] >> nth=2'); ok('template fills the reply', (await s.inputValue('#rm')).includes('Hi Test'));
-await s.fill('#rm', 'Hi Test, yes. Which date suits you? Seats are open on the 17th.'); await s.click('#rf button[type=submit]'); await s.waitForSelector('text=Waiting for guest');
+await s.fill('#rm', 'Hi Test, yes. Which date suits you? Seats are open on the 17th.'); await s.click('#rf button[data-wait="1"]'); await s.waitForSelector('text=Waiting for guest');
 ok('reply sets the owner', (await s.inputValue('#ho')) !== '');
 await s.fill('#rm', 'Called the guest, no answer.'); await s.check('#ri'); await s.click('#rf button[type=submit]'); await s.waitForSelector('.msgs li.internal');
 await s.selectOption('#hp', 'High'); await s.click('#hf button[type=submit]'); await s.waitForSelector('text=Saved.');

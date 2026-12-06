@@ -362,8 +362,7 @@ try {
   for (const s of ['#/', '#/tour/wb', '#/trip']) {
     await w.goto(base + '/' + s); await travellerReady(w); await w.waitForTimeout(250);
     const fr = await w.evaluate(() => { const r = document.querySelector('.frame').getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(innerWidth - r.right), w: Math.round(r.width) }; });
-    ok(`N-14 1440 ${s}: a centred, wider column with the tabs under the header`, Math.abs(fr.l - fr.r) <= 2 && fr.w > 600 && fr.w <= 760
-      && await w.evaluate(() => document.querySelector('#tabs').hidden || document.querySelector('#tabs').getBoundingClientRect().top < document.querySelector('#app').getBoundingClientRect().top), JSON.stringify(fr));
+    ok(`1440 ${s}: the phone-width app sits centred`, Math.abs(fr.l - fr.r) <= 2 && fr.w <= 430, JSON.stringify(fr));
     await shot(w, 'w-' + (s.replace(/[#/]+/g, '-').replace(/^-|-$/g, '') || 'explore'), false);
   }
   // Guide screens: no em dash, 44px targets

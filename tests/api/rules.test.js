@@ -17,6 +17,7 @@ const [{ id: TOUR }] = await sql`insert into tour(code, name, short_name, tour_t
   from tour where code = 'he' returning id`;
 await sql`insert into tour_itinerary_day(tour_id, sort_order, day_label, title, detail) select ${TOUR}, sort_order, day_label, title, detail from tour_itinerary_day where tour_id = (select id from tour where code = 'he')`;
 await sql`insert into tour_inclusion(tour_id, included, sort_order, item) select ${TOUR}, included, sort_order, item from tour_inclusion where tour_id = (select id from tour where code = 'he')`;
+await sql`insert into tour_inclusion(tour_id, included, sort_order, item) values (${TOUR}, true, 99, 'Guide')`; // a published tour lists what is included
 // A departure of that tour starting in `days` days, with `n` paid guests (each its own booking).
 let seq = 0;
 async function departure(days, n, status = 'Open', len = 3) {

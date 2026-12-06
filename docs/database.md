@@ -64,3 +64,18 @@ Matches the published prototype: 3 tours, 12 departures with the same seats left
 - `register_tourist(name, email, password, phone)` creates the account and returns the tourist id. Rules: at least 8 characters, a non-empty name, email stored in lower case. An email that already has a password is refused ("An account with this email already exists. Sign in instead."). A guest who booked before without an account keeps the same tourist row, so their earlier bookings appear in the account.
 - `check_tourist_password(email, password)` returns the tourist id or null; `set_tourist_password(id, password)` changes it with the same length rule.
 - Deleting a tourist removes their sessions (foreign key on delete cascade).
+
+## Review fixes (migration 20261206140000, step 29)
+
+- `register_tourist(name, email, password, phone, booking_reference)`: an email that booked before without an account needs one of its booking references to become an account (the same proof My trip uses). Without it the error has the hint `claim`, and the API answers 409 with `claim: 'booking'`. The four-argument form goes through the same check.
+- `confirm_trips()` also gives the go-ahead to a departure the managing director decided to run below its minimum (`run_below_minimum`), including decisions made before go-aheads existed; the migration confirms those still Open. An Open departure whose start date has come shows in Tour management as "Started without a go-ahead: decide now".
+- `trip_not_retired` lets `move_departure()` create the new date of a booked departure of a retired tour (session flag `auc.moving_departure`); nothing else can add a date to a retired tour.
+- `pay_approval(request)` pays an approved refund exception or remedy with an amount: it adds the amount to the refund of the guest's live booking (a Moved booking is followed to its new date), never more than was paid, sets Part refunded or Refunded, writes the `xrefund` message and marks `approval_refund_paid`. A request with a paid refund cannot be sent to Approvals again. Revenue everywhere is what was paid minus what was refunded, for confirmed and cancelled bookings.
+- `send_surveys()` sends one reminder (`survey2`) when a finished trip is not scored three days after the survey message.
+- `staff.summary_seen_week` and `summary_ready_week()`: last week's summary is ready from Monday 08:00 Cairo; the managing director's "This week" menu item shows New until it is opened.
+- `trip.safety_status` (OK, Watch, Unsafe), `safety_note`, `safety_at`, `safety_by`: the weather and safety check before departure. It records the check only; the console suggests the at-risk notice (Watch) or cancelling (Unsafe).
+- Sample data: the two seeded approvals (RQ-7301 refund exception, RQ-7302 recovery) are High priority, in `scripts/gen_seed.py` and on databases that already have them.
+
+### Scheduler note (migration 20261206090000)
+
+The pg_cron block in `20261206090000_rule_fixes.sql` runs `create extension pg_cron` whenever the extension is available. On Supabase that works. On another Postgres where pg_cron is installed but not in `shared_preload_libraries`, that statement fails and stops the whole file. That file is not edited (it has already run on Supabase); on such a server, remove the block before running it, and schedule `select run_timed_rules()` some other way. Pages still run the timed rules when they open. Check once on Supabase that the job exists: `select * from cron.job where jobname = 'auc-timed-rules'`.

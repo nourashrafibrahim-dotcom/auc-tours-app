@@ -80,7 +80,7 @@ export const mySettings = (me, o = {}) => `
     <p class="small muted">${esc(me.full_name)}, ${esc(me.role)}</p>
     <div class="two">
     ${field({ id: 'mn', label: 'Full name', value: me.full_name, attrs: 'autocomplete="name"' })}
-    <div class="field"><label for="me-mail">Work email</label><input id="me-mail" value="${esc(me.email)}" disabled aria-describedby="me-mail-h"><span class="hint" id="me-mail-h">Your sign-in. The managing director changes it if needed.</span></div>
+    <div class="field"><label for="me-mail">Work email</label><input id="me-mail" value="${esc(me.email)}" disabled aria-describedby="me-mail-h"><span class="hint" id="me-mail-h">Your sign-in. ${me.role === 'Managing Director' ? 'Change it in Admin settings, Staff and roles.' : 'The managing director changes it if needed.'}</span></div>
     ${field({ id: 'mp', label: 'Phone (optional)', type: 'tel', value: me.phone || '', attrs: 'autocomplete="tel"' })}
     ${o.languages ? field({ id: 'ml', label: 'Languages (optional)', value: me.languages || '', hint: 'For example Arabic, English, German' }) : ''}</div>
     <p class="small note" id="mdirty" hidden>Not saved yet. Your changes apply when you save.</p>

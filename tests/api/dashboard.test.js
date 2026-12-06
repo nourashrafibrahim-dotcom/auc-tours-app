@@ -98,7 +98,7 @@ test('the figures add up, by hand and by SQL', async () => {
   assert.deepEqual([by.wb.departures, by.wb.guests, by.wb.fill, by.wb.revenue, by.wb.cost, by.wb.profit, by.wb.margin, by.wb.score, by.wb.scores, by.wb.cancelled], [1, 3, 30, 33250, 7500.5, 25749.5, 77, 4.5, 2, 1]);
   assert.deepEqual([by.he.departures, by.he.guests, by.he.fill, by.he.revenue, by.he.cost, by.he.profit, by.he.margin, by.he.score, by.he.scores, by.he.cancelled], [1, 2, 25, 84000, 30000, 54000, 64, 2, 1, 0]);
   assert.deepEqual([by.si.departures, by.si.departures_cancelled, by.si.revenue, by.si.profit, by.si.cancelled, by.si.fill], [0, 1, 0, 0, 1, null]);
-  assert.deepEqual(r.body.ranking, { best: ['he'], worst: ['si'] });
+  assert.deepEqual(r.body.ranking, { by: 'profit', best: ['he'], worst: ['si'] }); // every departure that ran has its costs
   // By week (Monday weeks): White & Black in the first, Safaga and Siwa in the second.
   assert.deepEqual(r.body.series.map((w) => [w.week, w.revenue, w.profit, w.guests]), [[FROM, 33250, 25749.5, 3], [plus(FROM, 7), 84000, 54000, 2]]);
 
@@ -124,7 +124,7 @@ test('the figures add up, by hand and by SQL', async () => {
   // A range with nothing in it.
   const e = await call('GET', '/api/staff/dashboard', null, md, { from: D('07-01'), to: D('07-31') });
   assert.equal(e.body.kpis.current.departures, 0); assert.equal(e.body.kpis.current.revenue, 0); assert.equal(e.body.kpis.current.fill, null); assert.equal(e.body.kpis.current.score, null);
-  assert.ok(e.body.series.every((w) => w.revenue === 0)); assert.deepEqual(e.body.ranking, { best: [], worst: [] });
+  assert.ok(e.body.series.every((w) => w.revenue === 0)); assert.deepEqual([e.body.ranking.best, e.body.ranking.worst], [[], []]);
 });
 
 test('departures at risk: below the minimum and starting within 30 days', async () => {

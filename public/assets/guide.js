@@ -145,9 +145,14 @@ function planHtml(stops, o = {}) {
     const isDone = (st) => st.id in pend ? pend[st.id] : !!st.done_at;
     const done = g.stops.filter(isDone).length, all = done === g.stops.length, isToday = o.dayNow && g.n === o.dayNow;
     const open = o.openAll || (o.editable ? !all || isToday : g.n === 1 || groups.length <= 3);
+    // The day label only when it says more than the group heading ("Days 2 to 4" under "Day 2"), never "Day 1" twice (N-15).
+    const sub = (st) => [st.day_label && st.day_label !== g.k ? esc(st.day_label) : '', st.detail ? esc(st.detail) : ''].filter(Boolean).join(', ');
+    // Read only (a trip not running yet): a plain list, no checkboxes and no "0 of 3 done" (N-15). A finished trip keeps its done times.
+    if (!o.editable) return `<details class="gday" ${open ? 'open' : ''}><summary><span class="gday-t"><b>${esc(g.k)}</b></span><span class="small muted">${o.showDone ? `${done} of ${g.stops.length} done` : `${g.stops.length} stop${g.stops.length === 1 ? '' : 's'}`}</span></summary>
+      <ul class="planlist">${g.stops.map((st) => `<li><b>${esc(st.title)}</b>${sub(st) || (o.showDone && st.done_at) ? `<span class="small muted">${[sub(st), o.showDone && st.done_at ? `Done ${when(st.done_at)}` : ''].filter(Boolean).join('. ')}</span>` : ''}</li>`).join('')}</ul></details>`;
     return `<details class="gday" ${open ? 'open' : ''}><summary><span class="gday-t"><b>${esc(g.k)}</b>${isToday ? '<span class="chip">Today</span>' : ''}</span><span class="small muted">${done} of ${g.stops.length} done</span></summary>
-      <ul class="ticklist">${g.stops.map((st) => { const p = st.id in pend; const on = isDone(st); return `<li${p ? ' class="pending"' : ''}><label class="check"><input type="checkbox" data-stop="${st.id}" ${on ? 'checked' : ''} ${o.editable ? '' : 'disabled'} aria-describedby="sd-${st.id}">
-        <span><b>${esc(st.title)}</b><span class="small muted" id="sd-${st.id}">${esc(st.day_label)}${st.detail ? ', ' + esc(st.detail) : ''}${st.done_at && !p ? `. Done ${when(st.done_at)}` : ''}${p ? '. Saved on this phone, sends when you are back online' : ''}</span>
+      <ul class="ticklist">${g.stops.map((st) => { const p = st.id in pend; const on = isDone(st); const line = [sub(st), st.done_at && !p ? `Done ${when(st.done_at)}` : '', p ? 'Saved on this phone, sends when you are back online' : ''].filter(Boolean).join('. '); return `<li${p ? ' class="pending"' : ''}><label class="check"><input type="checkbox" data-stop="${st.id}" ${on ? 'checked' : ''} aria-describedby="sd-${st.id}">
+        <span><b>${esc(st.title)}</b><span class="small muted" id="sd-${st.id}">${line}</span>
         ${p ? '<span class="chip pend">Waiting to send</span>' : ''}</span></label></li>`; }).join('')}</ul></details>`;
   }).join('');
 }
@@ -187,8 +192,10 @@ function paintToday() {
   const head = finished ? 'Trip finished' : t.running ? `Day ${t.day_number} of ${t.days}` : 'No trip today';
   const chip = finished ? '<span class="chip green">Finished</span>' : last ? '<span class="chip">Last day</span>' : t.running ? '<span class="chip">Running</span>' : `<span class="chip grey">Next: ${esc(day(t.start_date))}</span>`;
   const tr = T.transport || [];
-  const pend = Object.keys(pendingTicks()).length;
+  const pt = pendingTicks(), pend = Object.keys(pt).length;
   const live = t.running && !finished;
+  // Ticks waiting to send count as done here too, the same as in each day's count (audit N-16).
+  const doneNow = live ? T.stops.filter((st) => (st.id in pt ? pt[st.id] : !!st.done_at)).length : T.done;
   gnav('today');
   view(`<div class="row spread"><h1>${head}</h1>${chip}</div>
   <p class="muted">${live ? 'Your trip today: tick the milestones, reply to guests and tell the office about problems.' : t.running ? 'This trip is finished. Thank you for guiding it.' : `Your next trip: ${esc(t.tour_name)}, ${day(t.start_date)}. Check the plan and guests before you leave.`}</p>
@@ -206,9 +213,9 @@ function paintToday() {
   ${live ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip ${open.length ? 'red' : 'green'}">${open.length ? `${open.length} need${open.length === 1 ? 's' : ''} you` : 'None waiting'}</span></div>
     ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b><span class="small muted">${reqState(r)}</span></div>
       <p>${esc(r.last_message || r.subject)}</p><div class="row"><a class="btn ${needsMe(r) ? '' : 'ghost'}" href="#/request/${esc(r.reference)}">${needsMe(r) ? 'Answer' : 'Open'}</a>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Guests on this trip message you first. A request you do not answer within ' + T.escalate_minutes + ' minutes moves to the office.</p>'}</section>` : ''}
-  <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh" tabindex="-1">Milestones</h2><span class="row tight"><span class="chip ${T.done === T.stops.length && T.stops.length ? 'green' : ''}">${T.done} of ${T.stops.length} done</span>${pend ? `<span class="chip pend">${pend} waiting to send</span>` : ''}</span></div>
+  <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh" tabindex="-1">Milestones</h2><span class="row tight"><span class="chip ${doneNow === T.stops.length && T.stops.length ? 'green' : ''}">${doneNow} of ${T.stops.length} done</span>${pend ? `<span class="chip pend">${pend} waiting to send</span>` : ''}</span></div>
     <p class="muted">${finished ? 'Trip finished. The milestones are kept as they were marked.' : t.running ? 'Tick each stop when it is done. Guests and the office see it straight away.' : 'The plan for this trip, day by day.'}</p>
-    <div id="ml">${planHtml(T.stops, { editable: live, dayNow: t.running ? t.day_number : null })}</div><div id="mm"></div></section>
+    <div id="ml">${planHtml(T.stops, { editable: live, showDone: finished, dayNow: t.running ? t.day_number : null })}</div><div id="mm"></div></section>
   ${live ? `<form class="card" id="pf" novalidate aria-labelledby="ph"><h2 id="ph" tabindex="-1">Report a problem</h2><p class="muted">Something gone wrong on the road? The office sees it on the trip straight away and calls you if needed.</p>
     <div class="field"><label for="pd">What happened?</label><textarea id="pd" rows="3"></textarea><span class="err" id="pd-e" hidden></span></div>
     <div id="pm"></div><div class="row"><button class="btn" type="submit">Send to the office</button></div>
@@ -236,7 +243,7 @@ function paintToday() {
 
 // ---------- My trips: every trip of mine from today on, today first (G-02), each with its plan and guests ----------
 async function trips() {
-  account('today');
+  account('trips');
   view('<p class="loading">Loading your trips</p>', 'My trips');
   const r = await load('/guide/today'); T = r.data;
   const list = T.upcoming || [];
@@ -256,7 +263,7 @@ async function trips() {
     $('#tcount').textContent = v ? `${n} of ${list.length} trips` : ''; }; q.addEventListener('input', run); }
 }
 async function tripView(id) {
-  account('today');
+  account('trips'); // no bottom-bar tab is "current" on another trip's page (N-15)
   view('<p class="loading">Loading the trip</p>', 'Trip');
   const r = await load('/guide/trips/' + encodeURIComponent(id)); const { trip: t, guests, stops, transport } = r.data;
   if (t.running && t.status !== 'Completed') { location.hash = '#/'; return; }
@@ -269,7 +276,7 @@ async function tripView(id) {
     <div class="facts"><div class="fact"><span>Dates</span><b>${day(t.start_date)} to ${day(t.end_date)}</b></div><div class="fact"><span>Guests</span><b>${n}</b></div>${pick ? `<div class="fact"><span>First pick-up</span><b>${esc(pick)}</b></div>` : ''}</div>
     ${transportHtml(transport || [])}</section>
   <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Plan</h2><span class="chip grey">${stops.length} stops</span></div>
-    <div id="ml">${planHtml(stops, { editable: false })}</div></section>
+    <div id="ml">${planHtml(stops, { editable: false, showDone: t.status === 'Completed' })}</div></section>
   <section class="card" aria-labelledby="gh"><h2 id="gh">Guests and needs</h2>${guestsHtml(guests, pick)}</section>`, t.tour_name);
 }
 

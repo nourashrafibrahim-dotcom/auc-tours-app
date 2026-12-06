@@ -29,7 +29,7 @@ try {
   const menu = await s.$$eval('.side a', (as) => as.map((a) => a.dataset.k));
   ok('Dashboard is the first menu entry, before This week', menu[0] === 'dashboard' && menu[1] === 'week', menu.join(','));
   ok('Dashboard is the current page in the menu', (await s.getAttribute('.side a[data-k="dashboard"]', 'aria-current')) === 'page');
-  ok('eight key figures with a change in words', (await s.locator('.dash-kpi').count()) === 8 && (await s.locator('.dash-kpi .delta').allTextContents()).every((t) => /Up|Down|No change|No earlier figures/.test(t)));
+  ok('eight key figures with a change in words', (await s.locator('.dash-kpi').count()) === 8 && (await s.locator('.dash-kpi .delta').allTextContents()).every((t) => /Up|Down|No change|No earlier figures|Not known yet|Some costs missing/.test(t)));
   ok('last 90 days is the default range', (await s.getAttribute('#pre-90', 'aria-pressed')) === 'true');
   const rev90 = await tileValue(s, 'Revenue kept');
   ok('revenue kept is shown in EGP', /^EGP [\d,]+/.test(rev90), rev90);
@@ -37,7 +37,31 @@ try {
   ok('chart: columns drawn', (await s.locator('#trend path.col.rev').count()) > 0);
   ok('departures at risk listed with links', (await s.locator('.dash-risk li a[href^="#/departures/"]').count()) >= 1);
   ok('tours table with a link per tour', (await s.locator('#tourtable tbody th a[href^="#/design/"]').count()) >= 3);
-  ok('best and lowest profit marked in words', (await s.locator('#tourtable .chip').allTextContents()).join('|') === 'Best profit|Lowest profit');
+  // N-05: the fixture records no trip costs for these departures, so nothing claims a profit or a 100% margin.
+  ok('N-05: no trip costs, so ranked by revenue and marked in words', (await s.locator('#tourtable .chip').allTextContents()).join('|') === 'Most revenue|Least revenue'
+    && (await s.textContent('#rankby')).includes('By revenue kept') && (await s.textContent('#rankby')).includes('profit cannot be compared'));
+  ok('N-05: Profit tile says costs are not recorded, no margin', (await tileValue(s, 'Profit')) === 'Costs not recorded' && !(await s.textContent('[data-dash]')).includes('100% margin'));
+  ok('N-05: no green "Up from none": no earlier figures, neutrally', !(await s.textContent('.dash-kpis')).includes('from none') && (await s.locator('.dash-kpi .delta.flat', { hasText: 'No earlier figures' }).count()) >= 1
+    && (await s.locator('.dash-kpi .delta.good', { hasText: 'No earlier figures' }).count()) === 0);
+  const costCells = await s.$$eval('#tourtable tbody tr', (rs) => rs.map((r) => [r.children[1].textContent.trim(), r.children[5].textContent.trim(), r.children[6].textContent.trim(), r.children[7].textContent.trim()]));
+  ok('N-05: empty costs read the same everywhere: "Not recorded", or "None" with no departures', costCells.every(([dep, cost, profit, margin]) => dep === '0' ? cost === 'None' && profit === 'None' : cost === 'Not recorded' && profit === 'Not known' && margin === 'Not known') && !costCells.some((c) => c[1] === 'EGP 0'), JSON.stringify(costCells));
+  ok('N-05: chart shows revenue only and says why', (await s.locator('#trend path.col.pro').count()) === 0 && (await s.textContent('section[aria-labelledby="dk-t"]')).includes('No trip costs are recorded'));
+  // N-06: 44px targets on the range buttons and the sort buttons.
+  ok('N-06: date-range and sort buttons are at least 44 px', await s.evaluate(() => [...document.querySelectorAll('.segbtn, .sortbtn')].every((b) => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; })));
+  ok('N-06: card links are 44 px tall', await s.evaluate(() => [...document.querySelectorAll('[data-dash] a.act')].every((a) => a.getBoundingClientRect().height >= 44)));
+  // Hassan's monthly tracking: a Month by month table, and the chart by month.
+  ok('monthly: a Month by month table with a row per month and a total', (await s.locator('#monthtable tbody tr[data-month]').count()) >= 3 && (await s.textContent('#monthtable')).includes('All '));
+  await s.click('#by-month'); await s.waitForFunction(() => location.hash.includes('by=month')); await settled(s);
+  ok('monthly: the chart groups by month, kept in the address', (await s.getAttribute('#by-month', 'aria-pressed')) === 'true' && (await s.textContent('#dk-t')) === 'Revenue by month' && (await s.getAttribute('#trend', 'aria-label')).includes('by month'));
+  await s.focus('#trend'); await s.keyboard.press('End');
+  ok('monthly: arrow keys read a month', /^[A-Z][a-z]+ \d{4}: revenue kept/.test(await s.textContent('#trendlive')), await s.textContent('#trendlive'));
+  await s.click('#pre-month'); await s.waitForFunction(() => location.hash.includes('p=month')); await settled(s);
+  ok('monthly: This month starts on the 1st', /^1 [A-Z]/.test(await s.textContent('#drange')) && (await s.locator('#monthtable tbody tr[data-month]').count()) === 1);
+  await s.click('#pre-12m'); await s.waitForFunction(() => location.hash.includes('p=12m')); await settled(s);
+  ok('monthly: Last 12 months lists 12 months, by month still on', (await s.locator('#monthtable tbody tr[data-month]').count()) === 12 && (await s.getAttribute('#by-month', 'aria-pressed')) === 'true');
+  await s.screenshot({ path: shots + '/dash1b-monthly-1440.png', fullPage: true });
+  await s.click('#by-week'); await s.waitForFunction(() => !location.hash.includes('by=month')); await settled(s);
+  await s.click('#pre-90'); await s.waitForFunction(() => location.hash.includes('p=90')); await settled(s);
   ok('guest scores chart', (await s.locator('.dash-bars .fill').count()) >= 1 && (await s.getAttribute('.dash-bars', 'aria-label')).includes('out of 5'));
   await s.screenshot({ path: shots + '/dash1-landing-1440.png', fullPage: true });
 
@@ -54,7 +78,7 @@ try {
 
   // ---------- Sorting ----------
   const names = () => s.$$eval('#tourtable tbody th a', (as) => as.map((a) => a.textContent));
-  ok('sorted by profit, highest first', (await s.getAttribute('th:has(#sort-profit)', 'aria-sort')) === 'descending');
+  ok('sorted by revenue (no costs recorded), highest first', (await s.getAttribute('th:has(#sort-revenue)', 'aria-sort')) === 'descending');
   await s.click('#sort-tour');
   const byName = await names();
   ok('sort by tour name, A to Z', (await s.getAttribute('th:has(#sort-tour)', 'aria-sort')) === 'ascending' && byName.join() === [...byName].sort((a, b) => a.localeCompare(b)).join(), byName.join());

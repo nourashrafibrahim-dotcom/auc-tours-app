@@ -136,7 +136,7 @@ try {
   await m.click('#acctb'); await m.click('#acctm a[href="#/me"]'); await m.waitForSelector('#mpf');
   ok('md: My settings from the account menu', (await m.textContent('#pane h1')) === 'My settings' && await hasLede(m));
   await m.click('.side a[data-k="queue"]'); await m.waitForSelector('#q-q');
-  ok('service queue: Log a phone call is a main button in its header', (await m.getAttribute('#pane a[href="#/calls"]', 'class')) === 'btn');
+  ok('service queue: Log a call or message shows once, in the top bar (N-08)', (await m.locator('#pane a[href="#/calls"]').count()) === 0 && (await m.locator('#logcall:visible').count()) === 1);
 
   // ---------- Managing director at 1024: starts as icons, no horizontal scroll ----------
   const m2 = await newPage(1024, 768);

@@ -212,9 +212,9 @@ function filterState(f) {
   return st;
 }
 const filterBar = (f, st) => `<div class="fbar" role="search" aria-label="${esc(f.aria || 'Search and filter')}">
-  <div class="field fsearch"><label for="${f.id}-q">${esc(f.label)}</label><input id="${f.id}-q" type="search" value="${esc(st.q)}" maxlength="80" autocomplete="off" aria-describedby="${f.id}-qh" aria-controls="${f.id}-list"><span class="hint" id="${f.id}-qh">${esc(f.hint)}</span></div>
+  <div class="field fsearch"><label for="${f.id}-q">${esc(f.label)}</label><span class="hint" id="${f.id}-qh">${esc(f.hint)}</span><input id="${f.id}-q" type="search" value="${esc(st.q)}" maxlength="80" autocomplete="off" aria-describedby="${f.id}-qh" aria-controls="${f.id}-list"></div>
   ${(f.selects || []).map((x) => `<div class="field"><label for="${x.id || f.id + '-' + x.k}">${esc(x.label)}</label><select id="${x.id || f.id + '-' + x.k}" data-fk="${x.k}" aria-controls="${f.id}-list">${x.options.map(([v, l]) => `<option value="${esc(v)}" ${v === st[x.k] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
-  ${(f.dates || []).map((x) => `<div class="field"><label for="${f.id}-${x.k}">${esc(x.label)}</label><input id="${f.id}-${x.k}" type="date" data-fk="${x.k}" value="${esc(st[x.k])}" class="narrowdate"></div>`).join('')}
+  ${(f.dates || []).length ? `<div class="fdates">${f.dates.map((x) => `<div class="field"><label for="${f.id}-${x.k}">${esc(x.label)}</label><input id="${f.id}-${x.k}" type="date" data-fk="${x.k}" value="${esc(st[x.k])}" class="narrowdate${st[x.k] ? '' : ' empty'}"></div>`).join('')}</div>` : ''}
   ${(f.chips || []).length ? `<fieldset class="fchips"><legend class="sr">Show only</legend>${f.chips.map((x) => `<label class="fchip"><input type="checkbox" data-fk="${x.k}" ${st[x.k] ? 'checked' : ''}><span>${esc(x.label)}</span></label>`).join('')}</fieldset>` : ''}
   <div class="fend"><span class="fcount" id="${f.id}-n" role="status" aria-live="polite"></span><button type="button" class="btn ghost small" id="${f.id}-clr" data-fclear hidden>Clear filters</button></div></div>`;
 const filtersOn = (f, st) => !!st.q.trim() || (f.selects || []).some((x) => st[x.k] !== (x.options[0] || [''])[0]) || (f.dates || []).some((x) => st[x.k]) || (f.chips || []).some((x) => st[x.k]);
@@ -227,14 +227,14 @@ function wireFilters(f, st, paint) {
     const [n, total] = paint(st);
     const on = filtersOn(f, st);
     const c = $(`#${f.id}-n`); if (c) c.textContent = on ? `${n} of ${total} ${total === 1 ? f.noun[0] : f.noun[1]}` : `${total} ${total === 1 ? f.noun[0] : f.noun[1]}`;
-    const b = $(`#${f.id}-clr`); if (b) b.hidden = !on;
+    const b = $(`#${f.id}-clr`); if (b) b.hidden = !on || !!box.querySelector('.empty [data-fclear]'); // one Clear filters at a time (audit N-22): the empty list has its own
     // The item open beside the list (a guide, a template) stays open while the filters change.
     setQs({ open: qsNow().get('open') || '', ...(f.keep ? f.keep() : {}), q: st.q.trim(), ...Object.fromEntries((f.selects || []).map((x) => [x.k, st[x.k] === (x.options[0] || [''])[0] ? '' : st[x.k]])),
       ...Object.fromEntries((f.dates || []).map((x) => [x.k, st[x.k]])), ...Object.fromEntries((f.chips || []).map((x) => [x.k, st[x.k]])) });
   };
   const q = $(`#${f.id}-q`);
   if (q) q.addEventListener('input', () => { st.q = q.value; draw(); });
-  box.querySelectorAll('.fbar [data-fk]').forEach((el) => el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'change', () => { st[el.dataset.fk] = el.type === 'checkbox' ? el.checked : el.value; draw(); }));
+  box.querySelectorAll('.fbar [data-fk]').forEach((el) => el.addEventListener('change', () => { st[el.dataset.fk] = el.type === 'checkbox' ? el.checked : el.value; if (el.type === 'date') el.classList.toggle('empty', !el.value); draw(); }));
   box.addEventListener('click', (e) => {
     if (!e.target.closest('[data-fclear]')) return;
     st.q = ''; (f.selects || []).forEach((x) => { st[x.k] = (x.options[0] || [''])[0]; }); (f.dates || []).forEach((x) => { st[x.k] = ''; }); (f.chips || []).forEach((x) => { st[x.k] = false; });
@@ -290,7 +290,8 @@ function login(msg) {
 // ---------- Tour management ----------
 const minChip = (m) => !m ? '' : `<span class="chip ${m === 'Minimum met' ? 'green' : m.startsWith('Below') || m.startsWith('Started') ? 'red' : m.startsWith('Running') ? '' : 'grey'}">${esc(m)}</span>`;
 // Preparation column: "Ready" once every standard item is booked, otherwise how many are booked.
-const prepChip = (x) => x.prep_ready ? '<span class="chip green">Ready</span>' : `<span class="chip grey nowrap">${x.prep_done} of ${x.prep_items + x.prep_missing} booked</span>`;
+// Suppliers booked, never read as seats (audit N-10).
+const prepChip = (x) => x.prep_ready ? '<span class="chip green">Ready</span>' : `<span class="chip grey nowrap">Suppliers ${x.prep_done} of ${x.prep_items + x.prep_missing}</span>`;
 // The alerts strip (D-tours): what needs the office, each with a button to its departure.
 const ALERT = {
   problem: (a) => ['red', 'Guide problem', `${esc(a.tour)}, ${day(a.start_date)}: ${esc(a.reported_by || 'the guide')} reported "${esc(a.description)}"`, 'Review'],
@@ -358,7 +359,7 @@ async function departures() {
   const base = (x) => st.status === 'all' || (st.status ? x.status === st.status : !['Cancelled', 'Completed'].includes(x.status));
   const rowOf = (x) => `<tr><td class="nowrap">${day(x.start_date)}<br>${depChip(x.status)}</td><td>${esc(x.tour)}${x.risk_at ? '<br><span class="chip">At risk: guests told</span>' : ''}</td><td class="nowrap">${x.booked} of ${x.capacity}</td>
       <td>${x.guide ? esc(x.guide) : x.status === 'Cancelled' ? '<span class="muted">None</span>' : '<span class="chip">Needs a guide</span>'}${canPickGuide(x) ? `<br><button type="button" class="linkbtn" data-pick="${x.trip_id}" aria-label="${x.guide ? 'Change guide for' : 'Assign a guide to'} ${esc(x.tour)}, ${day(x.start_date)}">${x.guide ? 'Change' : 'Assign guide'}</button>` : ''}</td>
-      <td>${x.status === 'Running' ? '<span class="chip">Running</span>' : x.status === 'Open' && x.start_date <= today() ? minChip('Started without a go-ahead') : ['Cancelled', 'Completed'].includes(x.status) ? '' : minChip(x.minimum)}</td><td>${['Cancelled'].includes(x.status) ? '' : prepChip(x)}</td>
+      <td>${x.status === 'Running' ? '<span class="chip">Running</span>' : x.status === 'Open' && x.start_date <= today() ? minChip('Started without a go-ahead') : ['Cancelled', 'Completed'].includes(x.status) ? '' : minChip(x.minimum)}</td><td>${['Cancelled', 'Running', 'Completed'].includes(x.status) ? '' : prepChip(x)}</td>
       <td class="acts"><a class="btn ghost small" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`;
   if (!pane(`${pageHead('Tour management', 'Departures, guides, the minimum check and each trip\'s preparation in one place. Tours and prices are set in <a href="#/design">Tour design</a>.',
     `<button type="button" class="btn" id="addb" aria-expanded="false" aria-controls="addf">${icon('plus')}Add a departure</button>`)}
@@ -523,9 +524,9 @@ function safetyCard(d) {
   return `<form class="card" id="sff" novalidate aria-labelledby="sfh"><div class="row spread"><h2 id="sfh">Weather and safety check</h2>${s ? `<span class="chip ${s[0]}">${s[1]}</span>` : '<span class="chip grey">Not checked yet</span>'}</div>
     <p class="muted">Check the forecast and any road or safety warning for the trip's dates. Recording it does not change the trip or tell guests.</p>
     ${s ? `<div class="note ${d.safety_status === 'OK' ? 'ok' : d.safety_status === 'Unsafe' ? 'bad' : ''}" role="status"><b>${s[1]}, checked ${when(d.safety_at)}${d.safety_by ? ' by ' + esc(d.safety_by) : ''}</b>${d.safety_note ? `<br>${esc(d.safety_note)}` : ''}${safetyNext(d) ? `<br><span class="small">${esc(safetyNext(d))}</span>` : ''}</div>` : ''}
-    <fieldset class="offer"><legend>${s ? 'Record a new check' : 'Result'}</legend>${Object.entries(SAFETY).map(([k, [, l, hint]]) => `<label class="check"><input type="radio" name="sfs" value="${k}" ${k === (d.safety_status || 'OK') ? 'checked' : ''}><span><b>${l}</b><br><span class="small muted">${hint}</span></span></label>`).join('')}</fieldset>
+    <fieldset class="offer"><legend>${s ? 'Record a new check' : 'Result'}</legend>${Object.entries(SAFETY).map(([k, [, l, hint]]) => `<label class="check"><input type="radio" name="sfs" value="${k}" aria-describedby="sfr"><span><b>${l}</b><br><span class="small muted">${hint}</span></span></label>`).join('')}</fieldset>
     ${area({ id: 'sfn', label: 'What the forecast or warning says', rows: 2, hint: 'Needed for Watch and Unsafe. Up to 400 characters.', attrs: 'maxlength="400"' })}
-    <div id="sfm"></div><div class="row"><button class="btn ghost" type="submit">Save check</button></div></form>`;
+    <div id="sfm"></div><div class="row"><button class="btn ghost" type="submit" id="sfsave" disabled aria-describedby="sfr">Save check</button><span class="small muted" id="sfr">Choose a result to save the check.</span></div></form>`;
 }
 const OFFER_TEXT = { any: 'a new date or a full refund', next: 'the next date with seats or a full refund', none: 'a full refund' };
 function cancelledCard(d, choices) {
@@ -593,7 +594,7 @@ async function departure(id) {
   if (!cancelled && !past && !ready) todo.push(['prep', `Finish the preparation checklist${missing.length ? `: add ${missing.join(', ')}` : ''}`]);
   const flag = { go: todo.some((t) => t[0] === 'go'), guide: todo.some((t) => t[0] === 'guide'), prep: todo.some((t) => t[0] === 'prep') };
   const want = qsNow().get('tab'), tab = DEP_TABS.some(([k]) => k === want) ? want : 'overview';
-  const tabLabel = (k, l) => `${l}${k === 'guests' ? ` <span class="count">${guests.length}</span>` : flag[k] ? '<span class="tflag" aria-hidden="true"></span><span class="sr"> (needs attention)</span>' : ''}`;
+  const tabLabel = (k, l) => `${l}${k === 'guests' ? ` <span class="count">${guests.length} ${guests.length === 1 ? 'booking' : 'bookings'}</span>` : flag[k] ? '<span class="tflag" aria-hidden="true"></span><span class="sr"> (needs attention)</span>' : ''}`;
   const panel = (k, html) => `<div role="tabpanel" id="tp-${k}" aria-labelledby="tb-${k}" class="stack" ${k === tab ? '' : 'hidden'} tabindex="-1">${html}</div>`;
   const guestsHtml = `<section class="card" aria-labelledby="gsh"><div class="row spread"><h2 id="gsh">Guests</h2><span class="small muted">${guests.length} ${guests.length === 1 ? 'booking' : 'bookings'}, ${d.booked} ${d.booked === 1 ? 'traveller' : 'travellers'}</span></div>
     ${guests.length > 8 ? `<div class="field fsearch"><label for="gsq">Search guests</label><input id="gsq" type="search" autocomplete="off" aria-describedby="gsq-h" aria-controls="gstable"><span class="hint" id="gsq-h">Name or booking reference</span></div><p class="small muted" id="gsn" role="status" aria-live="polite"></p>` : ''}
@@ -610,7 +611,7 @@ async function departure(id) {
   if (!pane(`<a class="back" href="#/departures">‹ All departures</a>
   <div class="row spread phead"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1>${depChip(d.status)}</div>
   <p class="muted">${esc((DEP_STATUS[d.status] || [])[2] || '')}. Everything for this departure: the go-ahead, safety, guide, guests and preparation.</p>
-  <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Minimum</span><b>${d.min_travellers}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
+  <div class="facts"><div class="fact"><span>Travellers booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Minimum travellers</span><b>${d.min_travellers}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${p.some((x) => x.cost !== null && x.cost !== undefined) ? egp(cost) : 'Not recorded'}</b></div></div>
   <div class="ptabs" role="tablist" aria-label="Departure">${tabs.map(([k, l]) => `<button type="button" role="tab" id="tb-${k}" data-tab="${k}" aria-controls="tp-${k}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${tabLabel(k, l)}</button>`).join('')}</div>
   ${panel('overview', overview)}${tabs.some(([k]) => k === 'go') ? panel('go', go) : ''}${tabs.some(([k]) => k === 'guide') ? panel('guide', guideHtml) : ''}
   ${panel('guests', guestsHtml)}${panel('prep', prepCard(p, ready, suppliers, cancelled || past, missing))}`)) return;
@@ -663,8 +664,11 @@ async function departure(id) {
     $('#cxk').addEventListener('click', () => { cf.hidden = true; delete cf.dataset.sure; $('#cxm').innerHTML = ''; $('#cxo').hidden = false; $('#cxo').focus(); });
   }
   const sff = $('#sff');
+  // No result is preselected: Save stays off until someone chooses one (N-03).
+  if (sff) sff.querySelectorAll('input[name="sfs"]').forEach((x) => x.addEventListener('change', () => { $('#sfsave').disabled = false; $('#sfr').hidden = true; }));
   if (sff) sff.addEventListener('submit', async (e) => {
-    e.preventDefault(); const st = sff.querySelector('input[name="sfs"]:checked').value, note = $('#sfn').value.trim();
+    e.preventDefault(); const picked = sff.querySelector('input[name="sfs"]:checked'); if (!picked) { $('#sfr').hidden = false; return; }
+    const st = picked.value, note = $('#sfn').value.trim();
     const err = st !== 'OK' && note.length < 5 ? 'Say what the forecast or warning is' : ''; setErr('sfn', err); if (err) { $('#sfn').focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
     try { await call('POST', `/staff/departures/${id}/safety`, { status: st, note }); await departure(id); $('#sfm').innerHTML = notice('Check saved.', 'ok'); $('#sfh').scrollIntoView({ block: 'start' }); }
@@ -756,7 +760,7 @@ async function approvals(msg, fromUrl) {
   const row = (x, sel) => `<li class="arow ${sel && x.id === sel.id ? 'on' : ''}">
     <div class="row spread"><span class="chip ${x.type === 'Exception' ? '' : 'grey'}">${KIND[x.type] || esc(x.type)}</span>${x.amount ? `<b>${egp(x.amount)}</b>` : ''}</div>
     <button type="button" class="linkbtn atitle" data-sel="${x.id}" aria-pressed="${!!(sel && x.id === sel.id)}">${esc(x.subject)}</button>
-    <p class="small muted">${esc(x.guest || 'A guest')}${x.booking ? ', booking ' + esc(x.booking) : ''}, ${esc(x.reference)}. Asked by ${esc(x.raised_by || 'staff')}, ${x.approval_status === 'Waiting' ? 'waiting ' + ago(x.created_at) : esc(decidedLine(x).replace(/^\w/, (c) => c.toLowerCase()))}.</p>
+    <p class="small muted">${esc(x.guest || 'A guest')}${x.booking ? ', booking ' + esc(x.booking) : ''}, ${esc(x.reference)}. Asked by ${esc(x.raised_by || 'staff')}, ${x.approval_status === 'Waiting' ? 'waiting ' + agoLong(x.created_at) : esc(decidedLine(x).replace(/^\w/, (c) => c.toLowerCase()))}.</p>
     ${md && x.approval_status === 'Waiting' ? `<div class="row"><button class="btn green small" type="button" data-id="${x.id}" data-d="Approved">Approve</button><button class="btn ghost small" type="button" data-id="${x.id}" data-d="Declined">Decline</button></div>` : ''}</li>`;
   const detail = (x) => {
     const facts = [['Guest', esc(x.guest || 'Not known')], ['Booking', x.booking ? `${esc(x.booking)}${x.booking_status ? ', ' + esc(x.booking_status.toLowerCase()) : ''}` : 'None linked'],
@@ -1178,6 +1182,7 @@ async function designList() {
     <div class="row spread"><span class="chip ${cl}">${stt}</span><span class="small muted">${t.tour_type === 'Health' ? 'Health trip' : 'Desert safari'}</span></div>
     <h2>${esc(t.name)}</h2>
     <div class="facts"><div class="fact"><span>Price</span><b>${egp(t.price_per_person)}</b></div><div class="fact"><span>Length</span><b>${t.duration_days} ${t.duration_days === 1 ? 'day' : 'days'}</b></div><div class="fact"><span>Group</span><b>${t.min_travellers} to ${t.max_capacity}</b></div></div>
+    ${t.fixes && t.fixes.length && !t.retired ? `<p class="note small ${t.published ? 'bad' : ''}" data-fixes><b>${t.published ? 'In Explore but incomplete' : 'Before publishing'}:</b> ${esc(capFirst(t.fixes.length > 1 ? t.fixes.slice(0, -1).join(', ') + ' and ' + t.fixes[t.fixes.length - 1] : t.fixes[0]))}.</p>` : ''}
     <p class="small muted">${esc(t.destination)}. ${t.stops} itinerary ${t.stops === 1 ? 'stop' : 'stops'}. ${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure' : 'departures'}${t.retired ? ' still run' : ''}` : 'No upcoming departures'}.${t.retired ? ` Retired ${day(String(t.retired_at).slice(0, 10))}.` : ''}</p>
     <div class="speciality"><span class="small muted">Guides who know ${esc(t.destination)}</span>
       ${t.guides.length ? `<ul class="ticks small">${t.guides.map((g) => `<li><b>${esc(g.name)}</b>${g.languages ? `, ${esc(g.languages)}` : ''}</li>`).join('')}</ul>`
@@ -1256,10 +1261,10 @@ async function designEdit(code) {
     <p class="small muted">Each row is one stop. Guides tick them off during the trip and travellers follow along in My trip. The last stop is the return, on the last day.</p>
     <ol class="itins" id="rows">${t.itinerary.map((r, i) => itinRow(r, i, md)).join('')}</ol>
     ${md ? '<div class="row"><button type="button" class="btn ghost" id="addrow">Add a row</button></div>' : ''}</section>
-  <section class="card" aria-labelledby="b5"><h2 id="b5">Included and not included</h2><div class="two">
+  <section class="card" aria-labelledby="b5"><h2 id="b5">5. Included and not included</h2><div class="two">
     ${area({ id: 'tin', label: 'Included', value: t.included.join('\n'), hint: 'One item per line', rows: 5, attrs: dis })}
     ${area({ id: 'tex', label: 'Not included', value: t.not_included.join('\n'), hint: 'One item per line', rows: 5, attrs: dis })}</div></section>
-  <section class="card" aria-labelledby="b6"><h2 id="b6">5. Check and publish</h2><div id="cks"></div></section>
+  <section class="card" aria-labelledby="b6"><h2 id="b6">6. Check and publish</h2><div id="cks"></div></section>
   ${md ? `<div class="card savebar"><div id="tm"></div><div class="row"><button class="btn" type="submit" id="save">${isNew ? 'Create draft' : t.published ? 'Save and update Explore' : 'Save changes'}</button>
     ${isNew ? '' : `<button class="btn ghost" type="button" id="pub" data-on="${t.published ? 'false' : 'true'}">${t.published ? 'Unpublish, keep as draft' : 'Publish to Explore'}</button>`}
     <button class="btn ghost" type="button" id="undo" disabled aria-describedby="dirty">Cancel, keep it as it was</button><span class="small muted" id="dirty" role="status">No unsaved changes</span></div>
@@ -1442,6 +1447,8 @@ const VIEWS = [['open', 'All open', (r) => r.status !== 'Closed'], ['new', 'New'
   ['complaints', 'Complaints', (r) => r.status !== 'Closed' && r.type === 'Complaint'], ['trip', 'During a trip', (r) => r.status !== 'Closed' && r.during_trip],
   ['approval', 'With the manager', (r) => r.approval_status === 'Waiting'], ['mine', 'No owner yet', (r) => r.status !== 'Closed' && !r.owner], ['closed', 'Closed', (r) => r.status === 'Closed']];
 const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+// In a sentence, in words (audit N-20): "waiting 2 days", not "2 d.".
+const agoLong = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)), [n, u] = m < 60 ? [m, 'minute'] : m < 1440 ? [Math.round(m / 60), 'hour'] : [Math.round(m / 1440), 'day']; return `${n} ${u}${n === 1 ? '' : 's'}`; };
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
 // Whose turn it is, worded by the API in one place (audit S-03): "Guest replied" only when the guest wrote last.
 const TURN_CL = { Closed: 'grey', 'With the manager': '', 'Waiting for the guest': 'green', Replied: 'green', New: 'red', 'Guest replied': '', 'Guide replied, still open': 'navy', 'Replied, still open': 'grey' };
@@ -1479,8 +1486,8 @@ async function queue() {
     && (!st.tour || (st.tour === 'none' ? !r.tour : r.tour === st.tour));
   const hmatch = (h) => has(st.q, h.reference, h.asker_name);
   const countOf = (k, f) => k === 'health' ? health.filter((h) => !h.answered_at && hmatch(h)).length : all.filter((r) => f(r) && match(r)).length;
-  if (!pane(`${pageHead('Service queue', 'Every guest request in one place, oldest waiting first. Open one to reply, change its status or pass it on.',
-    `<a class="btn" href="#/calls">${icon('phone')}Log a call or message</a>`)}
+  // "Log a call or message" sits in the top bar only (audit N-08: not twice on this page).
+  if (!pane(`${pageHead('Service queue', 'Every guest request in one place, oldest waiting first. Open one to reply, change its status or pass it on.')}
   ${cover && cover.plans.length ? `<div class="note" id="coverq"><b>Extra cover planned this week (${day(cover.week)} to ${day(cover.to)}):</b>
     <ul class="ticks">${cover.plans.map((c) => `<li>${hh(c.from_hour)} to ${hh(c.to_hour)}, the busiest time for messages${c.note ? `. ${esc(first(c.created_by) || 'The managing director')} says: “${esc(c.note)}”` : ''}</li>`).join('')}</ul></div>` : ''}
   <nav class="views" aria-label="Views">${views.map(([k, l]) => `<a href="#/queue" data-v="${k}" ${k === qview ? 'aria-current="page"' : ''}>${l} <span class="count" data-c="${k}"></span></a>`).join('')}</nav>
@@ -1624,11 +1631,16 @@ async function calls() {
 
 
 // ---------- Request detail (D-ticket) and recovery case (D-recovery) ----------
-const STATUS_OPTS = (r) => [['Open', r.first_response_at ? 'Needs our reply' : 'New, not answered yet'], ['Replied', 'Replied'], ['Waiting', `Waiting for ${first(r.contact_name)}`], ['Closed', 'Solved, closed']];
+// The Open option reads the same as the state chip (audit N-04): "Guide replied, still open", "With the manager"...
+const openLabel = (r) => !r.first_response_at ? 'New, not answered yet' : r.status !== 'Closed' && r.waiting_on === 'Staff' && r.turn && r.turn !== 'New' ? r.turn : 'Needs our reply';
+// Whose turn it is now, in words, above the Status select.
+const nowWith = (r, fn) => r.moved_to_health_at ? 'the health team' : r.status === 'Closed' ? 'nobody, it is closed' : r.approval_status === 'Waiting' ? 'the managing director, in Approvals'
+  : r.waiting_on === 'Guest' ? fn : r.owner_role === 'Guide' ? (r.turn === 'Guide replied, still open' ? 'the trip guide, who replied and kept it open' : 'the trip guide') : r.waiting_on === 'Nobody' ? 'nobody, replied' : 'the office';
+const STATUS_OPTS = (r) => [['Open', openLabel(r)], ['Replied', 'Replied'], ['Waiting', `Waiting for ${first(r.contact_name)}`], ['Closed', 'Solved, closed']];
 const statusOf = (r) => r.status === 'Closed' ? 'Closed' : r.waiting_on === 'Guest' ? 'Waiting' : r.waiting_on === 'Nobody' ? 'Replied' : 'Open';
 const kvList = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 const callBtn = (r, g, k) => { const ph = (g && g.phone) || r.contact_phone; const n = first(r.contact_name);
-  return ph ? `<a class="btn ghost" href="${telHref(ph)}" aria-label="Call ${esc(n)} on ${esc(ph)}">Call ${esc(n)}</a>` : `<button class="btn ghost" type="button" disabled aria-describedby="nocall${k}">Call ${esc(n)}</button><span class="small muted" id="nocall${k}">No phone number on file.</span>`; };
+  return ph ? `<a class="btn ghost" href="${telHref(ph)}" aria-label="Call ${esc(n)} on ${esc(ph)}">Call ${esc(n)}</a>` : `<button class="btn ghost" type="button" disabled aria-describedby="nocall${k}">Call ${esc(n)}</button><span class="small muted" id="nocall${k}">No phone number on file.</span><button class="btn ghost" type="button" data-write>Write to ${esc(n)} instead</button>`; };
 async function request(ref) {
   shell('queue', `<a class="back" href="#/queue">‹ Service queue</a><p class="loading">Loading</p>`, ref);
   const { request: r } = await call('GET', `/staff/queue/${encodeURIComponent(ref)}`);
@@ -1661,6 +1673,7 @@ async function request(ref) {
     <div class="field"><label for="ho">Owner</label><select id="ho"><option value="">Nobody yet</option>${staff.map((x) => `<option value="${x.id}" ${x.id === r.owner_id ? 'selected' : ''}>${esc(x.full_name)}${x.id === me.id ? ' (me)' : ''}</option>`).join('')}
       ${r.guide_option ? `<option value="${r.guide_option.id}" ${r.guide_option.id === r.owner_id ? 'selected' : ''}>${esc(r.guide_option.full_name)} (trip guide)</option>` : r.owner_role === 'Guide' ? `<option value="${r.owner_id}" selected>${esc(r.owner)} (guide)</option>` : ''}</select>
       ${r.guide_option ? `<span class="hint">${r.owner_role === 'Guide' && r.status !== 'Closed' ? esc(guideLine(r)) + ' ' : ''}The trip guide answers in the guide app. If the guide does not answer in time, it comes back to the office by itself.</span>` : ''}</div>
+    <p class="small" id="hnow"><b>Now with:</b> ${esc(nowWith(r, fn))}</p>
     <div class="field"><label for="hs">Status</label><select id="hs" aria-describedby="hs-h" ${moved ? 'disabled' : ''}>${opts.map(([v, l]) => `<option value="${v}" ${v === statusOf(r) ? 'selected' : ''} ${(v === 'Replied' || v === 'Waiting') && !r.first_response_at ? 'disabled' : ''} ${v === 'Closed' && waitingMD ? 'disabled' : ''}>${esc(l)}</option>`).join('')}</select>
       <span class="hint" id="hs-h">${moved ? 'Closed when it moved to the health team. It cannot be reopened.' : closed ? 'Closed ' + when(r.closed_at) + '.' : waitingMD ? 'Waiting for the managing director in Approvals: it can close once that is decided.' : !r.first_response_at ? 'Replied and Waiting open up after the first reply.' : `Closes when ${esc(fn)} confirms it is solved, or by itself after the auto-close period with no reply.`}</span></div>
     <div class="field"><label for="hp">Priority</label><select id="hp">${['Low', 'Normal', 'High', 'Urgent'].map((x) => `<option ${x === r.priority ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
@@ -1738,6 +1751,8 @@ async function request(ref) {
   root.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.tpl; $('#rm').focus(); const i = $('#rm').value.indexOf('['); if (i >= 0) $('#rm').setSelectionRange(i, $('#rm').value.indexOf(']', i) + 1); }));
   const ri = $('#ri');
   if (ri) ri.addEventListener('change', () => { $('#rml').textContent = ri.checked ? 'Note for staff only' : 'Message to ' + fn; $('#rs1').textContent = ri.checked ? 'Save note' : 'Send'; $('#rs2').hidden = ri.checked; $('#rsh').hidden = ri.checked; });
+  // No phone number: "Write to ... instead" goes to the reply box (audit N-19).
+  $('#pane').querySelectorAll('[data-write]').forEach((b) => b.addEventListener('click', () => { const m = $('#rm'); if (m) { m.scrollIntoView({ block: 'center' }); m.focus(); } }));
   $('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); const m = $('#rm').value.trim(); const internal = closed || (ri && ri.checked);
     const err = m.length < 2 ? 'Write the message' : !internal && /\[[^\]]*\]/.test(m) ? 'Replace the [brackets] first' : '';
@@ -1941,17 +1956,20 @@ async function week(from) {
   shell('week', '<h1>This week</h1><p class="loading">Working it out</p>', 'This week');
   const d = await call('GET', '/staff/summary' + (from ? '?week=' + from : ''));
   const w = d.week.from, prev = shift(w, -7), nxt = shift(w, 7);
-  const val = (m) => m.value === null ? 'None yet' : m.unit === '%' ? m.value + '%' : m.unit === 'min' ? m.value + ' min' : m.value + ' of 5';
+  const val = (m) => m.value === null ? 'None yet' : m.unit === '%' ? m.value + '%' : m.unit === 'min' ? m.value + ' min' : Number(m.value).toFixed(1) + ' of 5'; // one decimal, as on the dashboard
   const tgtOf = (m) => m.unit === '%' ? m.target + '% or more' : m.unit === 'min' ? m.target + ' min or less' : m.target + ' or more';
   const tgt = (m) => `Target: ${tgtOf(m)}. ${m.detail}.`;
   const num = (n) => Number(n || 0).toLocaleString('en-US');
+  const uncosted = d.trips.filter((t) => !t.costed && t.status !== 'Cancelled').length; // profit is not known for these (audit N-05)
   const totals = d.trips.reduce((a, t) => ({ revenue: a.revenue + t.revenue, cost: a.cost + t.cost, profit: a.profit + t.profit }), { revenue: 0, cost: 0, profit: 0 });
   const peak = d.service.hours.reduce((a, h) => (!a || h.n > a.n ? h : a), null);
   // Headline: how many measures are on target, and the one furthest off.
   const known = d.measures.filter((m) => m.on_target !== null), on = known.filter((m) => m.on_target);
   const gap = (m) => (m.better === 'low' ? m.value - m.target : m.target - m.value) / (m.target || 1);
   const worst = known.filter((m) => !m.on_target).sort((a, b) => gap(b) - gap(a))[0];
-  const low = d.trips.filter((t) => !t.meets_minimum && !t.run_below_minimum && ['Open', 'Confirmed'].includes(t.status)).length; // still to decide
+  // A trip under way (or over) is past deciding (audit N-07): it reads "Running now" or "Ran", never "Below minimum".
+  const phase = (t) => t.status === 'Cancelled' ? null : t.status === 'Completed' || t.end_date < today() ? 'Ran' : t.status === 'Running' || t.start_date <= today() ? 'Running now' : null;
+  const low = d.trips.filter((t) => !t.meets_minimum && !t.run_below_minimum && ['Open', 'Confirmed'].includes(t.status) && !phase(t)).length; // still to decide
   // The side menu's "New" goes once last week's summary is open; until then this page points to it.
   if (d.ready.seen && badges.week) { badges.week = false; paintBadges(); }
   const readyNote = !d.ready.seen && d.ready.week !== w ? `<p class="note" role="status" id="ready"><b>Last week's summary is ready.</b> ${day(d.ready.week)} to ${day(d.ready.to)}. <a href="#/week/${d.ready.week}">Open last week's summary</a></p>` : '';
@@ -1969,18 +1987,18 @@ async function week(from) {
     <nav class="row" aria-label="Week"><a class="btn ghost" href="#/week/${prev}">‹ Earlier week</a>${d.week.is_current ? '' : `<a class="btn ghost" href="#/week/${nxt}">Later week ›</a>`}<button type="button" class="btn ghost" id="print">Print or save as PDF</button></nav></div>
   <p class="muted">Worked out from bookings, trip costs, scores, reviews and requests as they stand now.</p>
   ${readyNote}${headline}
-  <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a href="#/settings">Targets are set in Admin settings</a></div>
-    <ul class="kpis">${d.measures.map((m) => { const [href, act] = MEASURE_ACT[m.key] ? MEASURE_ACT[m.key](w) : []; return `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}${href ? `<a class="small" href="${href}">${act}</a>` : ''}</li>`; }).join('')}</ul></section>
-  <section class="card" aria-labelledby="m2"><div class="row spread"><h2 id="m2">2. Trips this week and next: bookings and profit</h2><a href="#/departures">Open Tour management</a></div>
+  <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a class="act" href="#/settings">Targets are set in Admin settings</a></div>
+    <ul class="kpis">${d.measures.map((m) => { const [href, act] = MEASURE_ACT[m.key] ? MEASURE_ACT[m.key](w) : []; return `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}${href ? `<a class="small act" href="${href}">${act}</a>` : ''}</li>`; }).join('')}</ul></section>
+  <section class="card" aria-labelledby="m2"><div class="row spread"><h2 id="m2">2. Trips this week and next: bookings and profit</h2><a class="act" href="#/departures">Open Tour management</a></div>
     <p class="small muted">Profit is the money taken minus the trip costs recorded in each trip's preparation checklist. It stays an estimate until the trip has run.</p>
     ${d.trips.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Trip</th><th scope="col">Booked against minimum</th><th scope="col" class="num">Money taken</th><th scope="col" class="num">Costs recorded</th><th scope="col" class="num">Profit</th></tr></thead><tbody>
-      ${d.trips.map((t) => `<tr><td><a href="#/departures/${t.trip_id}"><b>${esc(t.tour)}</b></a><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed ${t.meets_minimum ? minChip('Minimum met') : t.run_below_minimum && t.status !== 'Cancelled' ? minChip('Running below minimum, as decided') : minChip('Below minimum')}</td><td class="num">${egp(t.revenue)}</td><td class="num">${egp(t.cost)}</td><td class="num"><b>${egp(t.profit)}</b></td></tr>`).join('')}
-      <tr class="total"><td colspan="2"><b>All these trips</b></td><td class="num"><b>${egp(totals.revenue)}</b></td><td class="num"><b>${egp(totals.cost)}</b></td><td class="num"><b>${egp(totals.profit)}</b></td></tr></tbody></table></div>` : '<p class="muted">No trips run or start in these two weeks.</p>'}</section>
-  <section class="card" aria-labelledby="m3"><div class="row spread"><h2 id="m3">3. Scores and reviews per tour</h2><a href="#/reviews">Open Reviews</a></div>
+      ${d.trips.map((t) => `<tr><td><a href="#/departures/${t.trip_id}"><b>${esc(t.tour)}</b></a><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed ${phase(t) ? `<span class="chip ${phase(t) === 'Ran' ? 'grey' : 'navy'}">${phase(t)}</span>` : t.meets_minimum ? minChip('Minimum met') : t.run_below_minimum && t.status !== 'Cancelled' ? minChip('Running below minimum, as decided') : minChip('Below minimum')}</td><td class="num">${egp(t.revenue)}</td><td class="num">${t.costed ? egp(t.cost) : '<span class="muted">Not recorded</span>'}</td><td class="num">${t.costed ? `<b>${egp(t.profit)}</b>` : '<span class="muted">Not known</span>'}</td></tr>`).join('')}
+      <tr class="total"><td colspan="2"><b>All these trips</b></td><td class="num"><b>${egp(totals.revenue)}</b></td><td class="num"><b>${egp(totals.cost)}</b></td><td class="num">${uncosted ? `<b>${egp(totals.profit)}</b><br><span class="small muted">${uncosted} trip${uncosted === 1 ? '' : 's'} without costs, so too high</span>` : `<b>${egp(totals.profit)}</b>`}</td></tr></tbody></table></div>` : '<p class="muted">No trips run or start in these two weeks.</p>'}</section>
+  <section class="card" aria-labelledby="m3"><div class="row spread"><h2 id="m3">3. Scores and reviews per tour</h2><a class="act" href="#/reviews">Open Reviews</a></div>
     <p class="small muted">Public reviews and the in-app trip score, averaged per tour, all time. Open a tour to change, reprice or retire it.</p>
     <ul class="kpis">${d.per_tour.map((t) => `<li class="kpi"><a class="small" href="#/design/${esc(t.code)}" aria-label="${esc(t.tour)} in Tour design">${esc(t.tour)}</a><b>${t.score === null ? 'No scores yet' : t.score + ' of 5'}</b><span class="small">${t.scores} score${t.scores === 1 ? '' : 's'}, ${t.reviews} public review${t.reviews === 1 ? '' : 's'}${t.rating === null ? '' : ' at ' + t.rating + ' of 5'}</span></li>`).join('')}</ul></section>
-  <section class="card" aria-labelledby="m4"><div class="row spread"><h2 id="m4">4. Customer service</h2><a href="#/queue">Open the service queue</a></div>
-    <ul class="kpis" id="stiles">${tiles.map(([l, v, sub, q]) => `<li class="kpi"><span class="small muted">${l}</span><b>${v}</b><span class="small">${sub}</span><a class="small" href="${figHref(w, q)}" aria-label="See the requests: ${esc(l)}">See the requests</a></li>`).join('')}</ul>
+  <section class="card" aria-labelledby="m4"><div class="row spread"><h2 id="m4">4. Customer service</h2><a class="act" href="#/queue">Open the service queue</a></div>
+    <ul class="kpis" id="stiles">${tiles.map(([l, v, sub, q]) => `<li class="kpi"><span class="small muted">${l}</span><b>${v}</b><span class="small">${sub}</span><a class="small act" href="${figHref(w, q)}" aria-label="See the requests: ${esc(l)}">See the requests</a></li>`).join('')}</ul>
     ${d.service.contacts ? `<div class="two start"><div><h3>How people contacted us</h3><ul class="ticks">${d.service.channels.map((c) => `<li><a href="${figHref(w, { channel: c.channel })}">${esc(c.channel)}</a>: <b>${num(c.n)}</b></li>`).join('')}</ul>
       <h3>Most common reasons</h3><ul class="ticks">${d.service.reasons.map((x) => `<li><a href="${figHref(w, { reason: x.reason })}">${esc(x.reason)}</a>: <b>${num(x.n)}</b></li>`).join('')}</ul></div>
       <div><h3>When people contact us</h3><p class="small muted">Messages per two hours, all channels, Cairo time.${peak ? ` Busiest: ${peak.from_hour}:00 to ${peak.from_hour + 2}:00.` : ''}</p>

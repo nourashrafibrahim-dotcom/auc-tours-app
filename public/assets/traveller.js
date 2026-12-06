@@ -80,6 +80,19 @@ const myEmail = () => (me() || {}).email || (saved.get() || {}).email || '';
 let RULES = null;
 const rules = async () => RULES || (RULES = Object.fromEntries((await api('GET', '/settings', undefined, undefined)).settings.map((x) => [x.name, x.value])));
 const policyLine = (r) => r && r.full_refund_days != null ? `Free cancellation until ${r.full_refund_days} days before. After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that.` : 'The refund depends on how close to the trip you cancel.';
+// The cancellation terms for one date (audit N-02), worked out by the API from the live settings: "Free cancellation"
+// only while that date's free window is still open, otherwise the refund that applies now. Never a blanket claim.
+const termsKind = (ct) => !ct ? null : ct.refund_percent_now >= 100 ? 'free' : ct.refund_percent_now > 0 ? 'partial' : 'none';
+const termsChip = (ct) => ({ free: () => `<span class="chip green">${I.check}Free cancellation until ${day(ct.free_until_day)}</span>`,
+  partial: () => `<span class="chip grey">${ct.partial_percent}% back if you cancel</span>`, none: () => '<span class="chip grey">No refund if you cancel</span>' }[termsKind(ct)] || (() => ''))();
+// [headline, detail] for a date's terms.
+const termsText = (ct) => {
+  const k = termsKind(ct); if (!k) return null;
+  const free = `${ct.free_until_time} on ${day(ct.free_until_day)}`, part = `${ct.partial_until_time} on ${day(ct.partial_until_day)}`;
+  if (k === 'free') return [`Free cancellation until ${free}`, `Cancel by then for a full refund. After that, ${ct.partial_percent}% back until ${part}, nothing after that.`];
+  if (k === 'partial') return [`This date is within ${ct.full_refund_days} days: ${ct.partial_percent}% back if you cancel`, `The free cancellation time has passed. Cancel before ${part} to get ${ct.partial_percent}% back. After that there is no refund.`];
+  return ['No refund if you cancel', `This date starts within ${ct.partial_refund_hours} hours, so cancelling it gets no refund.`];
+};
 const kind = (t) => t.tour_type === 'Health' ? 'Health trip' : 'Desert safari';
 const nights = (t) => t.tour_type === 'Health' ? `${t.duration_days} days` : t.duration_days > 1 ? `${t.duration_days - 1} night${t.duration_days === 2 ? '' : 's'}` : '1 day';
 
@@ -364,7 +377,7 @@ async function explore() {
         <span class="kind">${kind(t)}</span>
         <span class="tname">${esc(t.name)}</span>
         <span class="small muted">${nights(t)}${t.pickup_note ? ' · ' + esc(t.pickup_note) : ''}</span>
-        <span class="chips">${dep ? `<span class="chip">${dep.seats_left} seats left</span>` : '<span class="chip grey">No dates yet</span>'}${r.full_refund_days ? `<span class="chip green">${I.check}Free cancellation</span>` : ''}${t.review_count ? `<span class="chip gold">${stars(t.rating)} ${t.rating}</span>` : ''}</span>
+        <span class="chips">${dep ? `<span class="chip">${dep.seats_left} seats left</span>` : '<span class="chip grey">No dates yet</span>'}${dep ? termsChip(dep.cancel_terms) : ''}${t.review_count ? `<span class="chip gold">${stars(t.rating)} ${t.rating}</span>` : ''}</span>
         <span class="row spread"><span class="small muted">${dep ? `${dateFrom ? 'On your dates' : 'Next'}: ${day(dep.start_date)}` : 'Dates coming soon'}</span><span><b class="pr">${egp(t.price_per_person)}</b> <span class="small muted">per person</span></span></span>
       </a></li>`).join('')
       : `<li class="card soft"><b>${dateFrom && !q ? 'No tours on these dates.' : `No tours match "${esc(tourQuery)}"${dateFrom ? ' on these dates' : ''}.`}</b><span class="small muted">${dateFrom ? 'Try other dates, ' : 'Try a place like Siwa or Safaga, '}or <a href="#/ask?topic=Question about a trip">ask us</a>.</span></li>`;
@@ -430,7 +443,7 @@ async function tour(code) {
         aria-label="${day(d.start_date)}, ${d.seats_left ? d.seats_left + ' seats left' : 'full'}"><span>${day(d.start_date).split(' ')[0]}</span><b>${day(d.start_date).split(' ').slice(1).join(' ')}</b><span>${d.seats_left ? d.seats_left + ' seats left' : 'Full'}</span></button>`).join('')}</div>`
       : '<p class="card soft">New tour: dates are coming soon. <a href="#/ask?topic=Question about a trip">Ask us to hear first when they open.</a></p>'}
   </section>
-  <section class="pad"><div class="card soft row nowrap" id="policy"><span class="tick">${I.check}</span><span><b>${r.full_refund_days ? `Free cancellation until ${r.full_refund_days} days before` : 'Cancellation terms'}</b><br><span class="small muted">${r.full_refund_days ? `After that, ${r.partial_refund_percent}% back until ${r.partial_refund_hours} hours before, nothing after that. You see this again before you pay.` : policyLine(r)}</span></span></div></section>
+  <section class="pad"><div class="card soft row nowrap" id="policy" aria-live="polite"><span class="tick">${I.check}</span><span><b>Cancellation terms</b><br><span class="small muted">${policyLine(r)} Pick a date to see what applies to it. You see this again before you pay.</span></span></div></section>
   <section class="pad stack" aria-labelledby="i"><h2 id="i">Itinerary</h2>
     ${itinHtml(t.itinerary)}</section>
   ${t.included.length ? `<section class="pad stack" aria-labelledby="inc"><h2 id="inc">What's included</h2><ul class="ticks">${t.included.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
@@ -458,10 +471,15 @@ async function tour(code) {
     b.setAttribute('aria-checked', 'true');
     const a = $('#book'); a.disabled = false; a.dataset.go = moveRef ? `#/trip/${moveRef}?move=${b.dataset.trip}` : `#/book/${code}/${b.dataset.trip}`;
     $('#bk-h').textContent = b.getAttribute('aria-label').split(',')[0];
+    const tt = termsText((t.departures.find((d) => d.trip_id === b.dataset.trip) || {}).cancel_terms);
+    if (tt) $('#policy').outerHTML = policyCard(tt, b.getAttribute('aria-label').split(',')[0]);
   }));
   $('#book').addEventListener('click', (e) => { if (e.currentTarget.dataset.go) location.hash = e.currentTarget.dataset.go; });
   tips('tour');
 }
+
+// The terms for the chosen date: a green tick while cancellation is free, a plain note once it is not.
+const policyCard = ([h, d], date) => { const free = h.startsWith('Free'); return `<div class="card ${free ? 'soft' : 'note'} row nowrap" id="policy" aria-live="polite">${free ? `<span class="tick">${I.check}</span>` : ''}<span><b>${esc(h)}</b><br><span class="small ${free ? 'muted' : ''}">${date ? `For ${esc(date)}. ` : ''}${esc(d)}</span></span></div>`; };
 
 // The plan under one heading per day (Day 1, Day 2...), not "Day 1" on every row.
 const byDay = (list) => { const g = []; list.forEach((x) => { const last = g[g.length - 1]; if (!last || last.d !== x.day_label) g.push({ d: x.day_label, items: [x] }); else last.items.push(x); }); return g; };
@@ -509,7 +527,8 @@ async function checkout(code, tripId) {
       <div><span><span id="nx">1</span> × ${egp(t.price_per_person)} per person</span><span id="sub">${egp(t.price_per_person)}</span></div>
       <div><span class="muted">Taxes and fees</span><span>Included</span></div>
       <div class="total"><span>Total</span><span id="tot">${egp(t.price_per_person)}</span></div></div></section>
-    <div class="card soft row nowrap"><span class="tick">${I.check}</span><span class="small"><b>${policyLine(r)}</b> If we cancel or move your trip, you choose a new date or a full refund. <a href="#/terms">Read the full booking terms</a></span></div>
+    ${(() => { const tt = termsText(dep.cancel_terms); const free = !tt || tt[0].startsWith('Free');
+      return `<section class="card ${free ? 'soft' : 'note'} row nowrap" id="policy" aria-labelledby="polh">${free ? `<span class="tick">${I.check}</span>` : ''}<span class="small"><b id="polh">${esc(tt ? tt[0] : policyLine(r))}</b><br>${tt ? esc(tt[1]) + ' ' : ''}If we cancel or move your trip, you choose a new date or a full refund. <a href="#/terms">Read the full booking terms</a></span></section>`; })()}
     <div id="msg"></div>
     <div class="actbar"><button class="btn wide" type="submit">Continue to payment</button></div>
   </form></div>`, 'Book your tour', { title: 'Book your tour', back: '#/tour/' + code, tabs: false });
@@ -569,7 +588,7 @@ async function pay(ref) {
       <div class="note small" id="cvinfo" hidden><b>The security code</b> is the 3 digits printed on the back of your card, next to the signature strip. On American Express cards it is the 4 digits on the front, above the card number. It is only used to check the card and is not kept.</div>
       ${field({ id: 'nm', label: 'Name on card', attrs: 'autocomplete="cc-name"' })}
       <p class="small muted row nowrap"><span class="tick">${I.lock}</span><span>Paid securely. AUC Tours never sees your full card number.</span></p></fieldset>
-    <fieldset><label class="check"><input type="checkbox" id="agree"> <span>I have read the <a href="#/terms">cancellation and refund terms</a>: ${policyLine(r)} If we cancel or move your trip, you choose a new date or a full refund.</span></label><span class="err" id="agree-e" hidden></span></fieldset>
+    <fieldset><label class="check"><input type="checkbox" id="agree"> <span>I have read the <a href="#/terms">cancellation and refund terms</a>: ${b.cancel_terms ? esc(termsText(b.cancel_terms).join('. ')) + '.' : policyLine(r)} If we cancel or move your trip, you choose a new date or a full refund.</span></label><span class="err" id="agree-e" hidden></span></fieldset>
     <div id="msg"></div>
     <div class="actbar"><div><span class="small muted">Total for ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span><br><b class="pr">${egp(b.total_amount)}</b></div><button class="btn" type="submit">${I.lock} Pay ${egp(b.total_amount)}</button></div>
   </form></div>`, 'Payment', { title: 'Book your tour', back: '#/tour/' + b.tour_code, tabs: false });
@@ -709,7 +728,7 @@ function pickupCard(b) {
   if (!['Confirmed', 'Held'].includes(b.status) || b.trip_cancelled) return '';
   if (started(b)) return b.pickup_location ? `<section class="card" aria-labelledby="ph"><h2 id="ph">Pick-up</h2><p>${esc(b.pickup_location)}</p></section>` : '';
   return `<form class="card" id="pf" aria-labelledby="ph" novalidate><h2 id="ph">Pick-up</h2>
-    ${field({ id: 'pu', label, value: b.pickup_location || '', hint: b.pickup_location ? 'Change it any time before the trip starts' : 'Not given yet. Add it so your guide knows where to meet you.' })}
+    ${field({ id: 'pu', label, value: b.pickup_location || '', hint: b.pickup_location ? 'Change it any time before the trip starts' : b.tour_type === 'Health' ? 'Not given yet. Add your flight so we meet you when you land.' : 'Not given yet. Add it so your guide knows where to meet you.' })}
     <div id="pum"></div><div class="row"><button class="btn ghost" type="submit">Save pick-up</button></div></form>`;
 }
 function cancelledTripCard(b) {
@@ -802,7 +821,7 @@ function helpCard(b) {
       : 'Pick a topic and we open a request with your booking attached. We reply in the app within minutes during the day.';
   return `<section class="card" aria-labelledby="hh"><h2 id="hh">Need help?</h2><p class="small muted">${line}</p>
     <ul class="menu">${items.map(([l, t]) => `<li><a href="#/ask?topic=${encodeURIComponent(t)}&ref=${esc(b.reference)}">${esc(l)}${I.chev}</a></li>`).join('')}
-    ${b.tour_type === 'Health' ? `<li><a href="#/health">Ask a health question${I.chev}</a></li>` : ''}</ul></section>`;
+    ${b.tour_type === 'Health' && !healthCard(b) ? `<li><a href="#/health">Ask a health question${I.chev}</a></li>` : ''}</ul></section>`; // once per page (audit N-13): the Health details card has its own
 }
 // The guest's requests about this booking, with a mark when we have replied since they last looked (T-03).
 const reqChip = (x) => x.status === 'Closed' ? ['Closed', 'grey'] : kept.unread(x.reference, x.last_reply_at) ? ['New reply', 'red'] : x.last_reply_at && x.waiting_on === 'Guest' ? ['Replied', 'green'] : ['Waiting for our reply', ''];
@@ -1251,7 +1270,8 @@ async function ask(ref) {
   const preName = acct ? acct.full_name : (bk && bk.lead_name) || kept.name(bref) || (kept.trips()[0] || {}).name || '';
   const rqMail = (kept.reqs().find((x) => x.ref === (ref || '').toUpperCase()) || {}).email;
   const following = !!ref && !acct; // opened from Messages or My trip for one request: that request comes first
-  const msgForm = `<form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">${following ? 'Send a new message' : 'Message us'}</h2>
+  // One title per screen (audit N-12): the page's h1 names the form, so the card has no second "Message us".
+  const msgForm = `<form class="card" id="rf" novalidate aria-label="Your message to AUC Tours">
     <fieldset><legend>Your message</legend>
       <div class="field"><label for="rt">What is it about?</label><select id="rt"><option value="">Choose one</option>${REQ_TOPICS.map((x) => `<option ${q.get('topic') === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><span class="err" id="rt-e" hidden></span></div>
       <div class="field"><label for="rm">Your message</label><textarea id="rm" rows="5"></textarea><span class="err" id="rm-e" hidden></span></div></fieldset>
@@ -1261,15 +1281,22 @@ async function ask(ref) {
       ${field({ id: 'rb', label: 'Booking reference (optional)', value: q.get('ref') || s.ref || '', hint: 'If your message is about a booking, add its AT- reference', attrs: 'autocapitalize="characters"' })}</fieldset>
     <div id="rmsg"></div><button class="btn" type="submit">Send message</button>
     <p class="small muted">Health questions go to our health team instead: <a href="#/health">ask a health question</a>.</p></form>`;
-  const followForm = acct ? '' : `<form class="card" id="ff" novalidate aria-labelledby="ffh"><h2 id="ffh">${following ? 'Conversation' : 'Follow a request'}</h2>
+  // Following one request: the conversation comes first with the answer box under it; the lookup form stays folded away
+  // once the request is loaded ("Find another request"), and a new message is a link, not a second form (audit N-12).
+  const canAuto = !!((ref && (rqMail || s.email)) || (s.rq && s.email));
+  const followForm = acct ? '' : `<form class="card" id="ff" novalidate aria-labelledby="ffh" ${following && canAuto ? 'hidden' : ''}><h2 id="ffh">${following ? 'Find a request' : 'Follow a request'}</h2>
     <p class="small muted">Requests sent from this device open by themselves. From another device, use the RQ- reference and your email.</p>
     ${field({ id: 'fr', label: 'Request reference', value: ref || s.rq || '', hint: 'It starts with RQ- and is shown when you send a message', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'fe', label: 'Email you used', type: 'email', value: rqMail || s.email || '', attrs: 'autocomplete="email"' })}
-    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div><div id="fres" class="stack"></div></form>`;
+    <div id="fm"></div><div class="row"><button class="btn ghost" type="submit">Show request</button></div>${following ? '' : '<div id="fres" class="stack"></div>'}</form>`;
+  const followPage = `<section class="card" id="conv" aria-label="Conversation"><div id="fres" class="stack">${canAuto ? '<p class="loading">Loading your request</p>' : '<p class="muted">Enter the reference and email below to open the request.</p>'}</div></section>
+    ${followForm}
+    <div class="row" id="fmore"><button type="button" class="inline-link linkplain" id="fother" aria-controls="ff" aria-expanded="${!canAuto}" ${canAuto ? '' : 'hidden'}>Find another request</button><a class="inline-link" href="#/ask">${I.msgs} Send a new message</a></div>`;
   view(`<div class="pad stack"><h1>${following ? 'Your request' : 'Message us'}</h1>
-  <p class="muted" id="askline">${following ? 'Our replies and yours, in order. Answer below, or tell us when it is solved.' : guideFirst ? `You are on your trip, so your guide ${guideFirst} answers first. If it is not solved within ${esc15} minutes, our office takes over with everything you wrote.` : `Message us about a booking, a trip or anything else. We reply here within ${minutes} minutes during the day, and you get a reference so you can follow it.`}</p>
-  <div class="two start">${following ? followForm + msgForm : msgForm + followForm}</div></div>`, following ? 'Your request' : 'Message us', { title: following ? 'Your request' : 'Message us', back: following ? '#/messages' : bref ? '#/trip/' + encodeURIComponent(bref) : '#/help' });
-  $('#rf').addEventListener('submit', async (e) => {
+  <p class="muted" id="askline">${following ? 'Our replies and yours, in order. Answer under the conversation, or tell us when it is solved.' : guideFirst ? `You are on your trip, so your guide ${guideFirst} answers first. If it is not solved within ${esc15} minutes, our office takes over with everything you wrote.` : `Message us about a booking, a trip or anything else. We reply here within ${minutes} minutes during the day, and you get a reference so you can follow it.`}</p>
+  ${following ? followPage : `<div class="two start">${msgForm + followForm}</div>`}</div>`, following ? 'Your request' : 'Message us', { title: following ? 'Messages' : bref ? 'My trip' : 'Help', back: following ? '#/messages' : bref ? '#/trip/' + encodeURIComponent(bref) : '#/help' });
+  if (following) $('#fother').addEventListener('click', (e) => { const f = $('#ff'), open = f.hidden; f.hidden = !open; e.currentTarget.setAttribute('aria-expanded', String(open)); if (open) $('#fr').focus(); });
+  if ($('#rf')) $('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#rmsg').innerHTML = '';
     const v = { topic: $('#rt').value, message: $('#rm').value.trim(), name: $('#rn').value.trim(), email: $('#re').value.trim(), booking_reference: $('#rb').value.trim().toUpperCase() };
     const errs = { rt: v.topic ? '' : 'Choose what your message is about', rm: v.message.length >= 5 ? '' : 'Write your message', rn: v.name.length >= 2 ? '' : 'Enter your name',
@@ -1295,14 +1322,18 @@ async function follow() {
   setErr('fr', ref ? '' : 'Enter your request reference'); setErr('fe', validEmail(em) ? '' : 'Enter the email you used');
   if (!ref || !validEmail(em)) { $(ref ? '#fe' : '#fr').focus(); return; }
   const btn = $('#ff button[type=submit]'); btn.disabled = true; btn.textContent = 'Finding';
-  try { const { request: r } = await api('GET', `/requests/${encodeURIComponent(ref)}?email=${encodeURIComponent(em)}`); kept.req(r.reference, em); kept.read(r.reference); showRequest(r, em); }
-  catch (err) { $('#fres').innerHTML = ''; $('#fm').innerHTML = notice(err.status === 404 ? 'We could not find a request with that reference and email. Check both and try again.' : err.message); }
+  try {
+    const { request: r } = await api('GET', `/requests/${encodeURIComponent(ref)}?email=${encodeURIComponent(em)}`); kept.req(r.reference, em); kept.read(r.reference); showRequest(r, em);
+    // On the request page the lookup folds away once the request is open.
+    if ($('#conv')) { $('#ff').hidden = true; const o = $('#fother'); o.hidden = false; o.setAttribute('aria-expanded', 'false'); }
+  } catch (err) { if ($('#conv')) { $('#ff').hidden = false; $('#fres').innerHTML = '<p class="muted">Enter the reference and email below to open the request.</p>'; } else $('#fres').innerHTML = ''; $('#fm').innerHTML = notice(err.status === 404 ? 'We could not find a request with that reference and email. Check both and try again.' : err.message); }
   btn.disabled = false; btn.textContent = 'Show request';
 }
 function showRequest(r, em) {
   const who = r.handled_by === 'Guide' ? `your guide ${r.guide}` : 'our team';
   const state = r.status === 'Closed' ? ['Closed', 'grey'] : r.waiting_on === 'Guest' ? ['Replied, your turn', 'green'] : r.first_response_at ? [`With ${r.handled_by === 'Guide' ? 'your guide' : 'our team'}`, ''] : [`Waiting for ${r.handled_by === 'Guide' ? 'your guide' : 'our reply'}`, ''];
-  $('#fres').innerHTML = `<section aria-labelledby="rqh"><div class="row spread"><h3 id="rqh">${esc(r.reference)}: ${esc(r.subject)}</h3><span class="chip ${state[1]}">${state[0]}</span></div>
+  const hx = $('#conv') ? 'h2' : 'h3'; // its own card on the request page, under the page title
+  $('#fres').innerHTML = `<section aria-labelledby="rqh" class="stack"><div class="row spread"><${hx} id="rqh">${esc(r.reference)}: ${esc(r.subject)}</${hx}><span class="chip ${state[1]}">${state[0]}</span></div>
     ${r.booking ? `<p class="small muted">About booking ${esc(r.booking)}${r.tour ? ', ' + esc(r.tour) + ' on ' + day(r.start_date) : ''}.${r.status !== 'Closed' && r.handled_by === 'Guide' ? ` During your trip ${who} answers first.` : ''}</p>` : ''}
     <ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? 'You' : esc(u.staff || 'AUC Tours')}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p>${u.link && u.link.startsWith('#/') ? `<a class="btn small" href="${esc(u.link)}">${u.link.startsWith('#/health') ? 'Ask the health team' : 'Open'} ${I.chev}</a>` : ''}</li>`).join('')}</ul>
     ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/ask">Send a new message</a> if you need anything else.</p>`

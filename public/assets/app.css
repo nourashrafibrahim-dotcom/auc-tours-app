@@ -50,6 +50,9 @@ main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 48px; display: grid
 .btn:hover { filter: brightness(1.12); }
 .btn[disabled] { background: var(--off); cursor: not-allowed; filter: none; }
 .btn.ghost { background: transparent; color: var(--navy); border: 1px solid var(--line); }
+/* Hover keeps the ghost button's border (audit N-17: brightness made it vanish, so one chip looked unlike the others). */
+.btn.ghost:hover { filter: none; background: var(--page); }
+.btn.ghost[disabled] { background: var(--page); color: var(--mute); border-color: var(--line); cursor: not-allowed; }
 .btn.danger { background: var(--red); }
 .btn.green { background: var(--green); }
 .back { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); font-weight: 600; text-decoration: none; }
@@ -177,7 +180,7 @@ tr.total td { border-top: 2px solid var(--line); }
 .dash-custom { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
 .dash-custom .field { min-width: 160px; }
 .dseg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--white); padding: 3px; gap: 2px; }
-.segbtn { min-height: 38px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; font: 600 14px var(--body); color: var(--ink); cursor: pointer; }
+.segbtn { min-height: var(--tap); min-width: var(--tap); padding: 0 14px; border: 0; border-radius: 8px; background: transparent; font: 600 14px var(--body); color: var(--ink); cursor: pointer; }
 .segbtn:hover { background: var(--page); }
 .segbtn[aria-pressed="true"] { background: var(--navy); color: var(--white); }
 .dash-kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
@@ -215,7 +218,7 @@ tr.total td { border-top: 2px solid var(--line); }
 .dash-table tbody th .chip { font-size: 12px; padding: 1px 8px; white-space: nowrap; }
 .dash-table tr.best th, .dash-table tr.worst th { box-shadow: inset 3px 0 0 var(--green); }
 .dash-table tr.worst th { box-shadow: inset 3px 0 0 var(--red); }
-.sortbtn { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); padding: 0 2px; border: 0; background: none; font: 600 13px var(--body); color: var(--mute); cursor: pointer; white-space: nowrap; }
+.sortbtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--tap); min-width: var(--tap); padding: 0 2px; border: 0; background: none; font: 600 13px var(--body); color: var(--mute); cursor: pointer; white-space: nowrap; }
 th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color: var(--navy); }
 .sortbtn .arr { font-size: 10px; color: var(--off); } th[aria-sort$="ending"] .sortbtn .arr { color: var(--navy); }
 .dash-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -232,6 +235,9 @@ th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color:
 .dash-risk li .chip { justify-self: start; }
 .dash-rank li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .dash-rank li:first-child { border-top: 0; }
+/* A link that is an action of its card (card headings, tiles): a full 44px target, not a 22px line of text. */
+a.act { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 4px; margin: 0 -4px; }
+.kpi a.act, .dash-risk ~ a.act { justify-self: start; }
 @media (max-width: 1200px) { .dash-table, .dash-table tbody th { font-size: 13px; } .dash-table th, .dash-table td { padding: 8px 4px; } .dash-table tbody th { min-width: 118px; } th[aria-sort="none"] .sortbtn .arr { display: none; } .sortbtn { font-size: 12px; } }
 @media (max-width: 760px) { .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dash-grid.even { grid-template-columns: minmax(0, 1fr); } }
 
@@ -246,6 +252,10 @@ table.edit select.item { min-width: 170px; } /* "Accommodation" fits */
 .ticklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .ticklist li { border-top: 1px solid var(--line); padding: 6px 0; }
 .ticklist li:first-child { border-top: 0; }
+/* A read-only plan (a trip not running yet): plain rows, no checkboxes. */
+.planlist { list-style: none; margin: 0; padding: 0; display: grid; }
+.planlist li { display: grid; gap: 2px; border-top: 1px solid var(--line); padding: 10px 0; }
+.planlist li:first-child { border-top: 0; }
 .ticklist .check span span { display: block; }
 .btn.small { padding: 0 12px; font-size: 14px; }
 td.nowrap { white-space: nowrap; }
@@ -290,6 +300,18 @@ td.nowrap { white-space: nowrap; }
 .tabs { position: sticky; bottom: 0; z-index: 3; display: flex; background: var(--card); border-top: 1px solid var(--line); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .tabs a { position: relative; flex: 1; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--mute); text-decoration: none; font-size: 13px; font-weight: 500; }
 .tabs a[aria-current="page"] { color: var(--navy); font-weight: 700; }
+/* On a laptop (audit N-14): a wider column with the tabs as a bar under the header, so it reads as a site, not a stretched phone. */
+@media (min-width: 1024px) {
+  .app .frame { max-width: 760px; box-shadow: 0 0 0 1px var(--line); }
+  .app .top { order: 0; } .app .tabs { order: 1; } .app main { order: 2; }
+  .app .tabs { position: static; justify-content: center; gap: 4px; border-top: 0; border-bottom: 1px solid var(--line); padding: 0 16px; }
+  .app .tabs a { flex: 0 0 auto; flex-direction: row; gap: 8px; min-height: 52px; padding: 0 18px; font-size: 15px; }
+  .app .tabs a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--orange); }
+  .app .tabs a.dot::after { top: 12px; left: auto; right: 6px; }
+  .app .composer { bottom: 0; }
+  .app main { padding-top: 12px; }
+  .app .tlist { grid-template-columns: repeat(2, minmax(0, 1fr)); } .app .tlist > li.card { grid-column: 1 / -1; }
+}
 
 /* Action bar at the foot of a screen */
 .actbar { position: sticky; bottom: 0; z-index: 2; background: var(--card); border-top: 1px solid var(--line); margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -479,7 +501,7 @@ table.dbrows td, table.dbrows th { white-space: nowrap; }
 .stack.tight { gap: 4px; }
 .row.tags { gap: 6px; }
 /* Service desk: side menu counts, request header chips, approvals list and detail, call log, recovery quote */
-.side a .badge { margin-left: auto; min-width: 24px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--orange); color: var(--white); font-size: 13px; font-weight: 700; text-align: center; }
+.side a .badge { margin-left: auto; min-width: 24px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--brick); color: var(--white); font-size: 13px; font-weight: 700; text-align: center; }
 .side a[aria-current="page"] .badge { background: var(--white); color: var(--navy); }
 .chip.navy { background: var(--navy); color: var(--white); }
 .split { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; }
@@ -508,7 +530,7 @@ table.dbrows td, table.dbrows th { white-space: nowrap; }
 .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .checklist li { display: flex; gap: 10px; align-items: flex-start; }
 .checklist .mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: var(--white); background: var(--green); }
-.checklist li.bad .mark { background: var(--orange); }
+.checklist li.bad .mark { background: var(--brick); }
 .checklist li.bad { color: var(--brick); }
 
 /* Tour management: alerts strip, guide picker */
@@ -663,6 +685,9 @@ table.resizable td { overflow-wrap: anywhere; }
 .fbar .field.fsearch { flex: 1 1 240px; max-width: 360px; }
 .fbar .field select[disabled] { background: var(--page); color: var(--mute); }
 .fbar .narrowdate { min-width: 150px; }
+/* The two dates of a range stay side by side (audit N-11); an empty one shows the browser's format greyed, as a placeholder. */
+.fbar .fdates { display: flex; gap: 12px 14px; flex: 0 0 auto; align-items: flex-end; }
+.fbar .narrowdate.empty { color: var(--mute); }
 .fchips { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-end; }
 .fchip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--white); font: 600 14px var(--body); color: var(--ink); cursor: pointer; }
 .fchip input { width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
@@ -760,3 +785,6 @@ details.plan[open] > summary::after, .gday[open] > summary::after { transform: r
 .app .menu .chip { white-space: nowrap; }
 .app .pad .tlist { padding: 0; }
 .trip-card .chip { white-space: nowrap; flex: none; }
+.dash-table tr.total { font-size: inherit; }
+.dash-table tr.total th, .dash-table tr.total td { border-top: 2px solid var(--line); font-weight: 700; }
+.row.nowrap.sortrow { align-items: center; }

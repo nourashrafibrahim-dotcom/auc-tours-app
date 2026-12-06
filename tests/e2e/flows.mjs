@@ -409,9 +409,9 @@ await p.fill('#hq', ''); ok('clearing search restores everything', (await p.loca
 await s.goto(base + '/staff.html#/queue'); await s.reload(); await s.waitForSelector('.views'); // customer care may already be on the queue
 ok('queue lists the new request as New', (await s.textContent('#pane')).includes(rqRef.replace('RQ-', '')) || (await s.locator(`a[href="#/queue/${rqRef}"]`).count()) === 1);
 await s.click('.views >> text=Needs a reply'); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply');
-// Messages are logged on the one "Log a call or message" page now (audit S-19), linked from the queue.
+// Messages are logged on the one "Log a call or message" page now (audit S-19), from the top bar (once on the page, N-08).
 await s.screenshot({ path: shots + '/16-queue.png', fullPage: true });
-await s.click('#pane a[href="#/calls"]'); await s.waitForSelector('#cf'); ok('log form opens', await s.isVisible('#cc'));
+await s.click('#logcall'); await s.waitForSelector('#cf'); ok('log form opens', await s.isVisible('#cc'));
 await s.click('#cf button[data-next="open"]'); ok('log form validates', await s.isVisible('#cm-e'));
 await s.goBack(); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply'); ok('log form closes', (await s.locator('#cf').count()) === 0);
 await s.click(`a[href="#/queue/${rqRef}"]`); await s.waitForSelector('#rf');

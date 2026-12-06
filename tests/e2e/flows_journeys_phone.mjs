@@ -75,6 +75,14 @@ try {
   await h.fill('#q', '');
   await h.click('.filter[data-f="health"]'); ok('filter: health trips only', (await h.locator('.tcard').count()) === 1);
   await h.click('.filter[data-f="all"]');
+  // N-02: each card shows the real terms of its shown date, from the API's cancel_terms (live settings), never a blanket claim.
+  const apiTours = (await call('GET', '/tours')).body.tours;
+  const chipFor = (ct) => !ct ? '' : ct.refund_percent_now >= 100 ? 'Free cancellation until' : ct.refund_percent_now > 0 ? `${ct.partial_percent}% back if you cancel` : 'No refund if you cancel';
+  const cards = await h.$$eval('.tcard', (els) => els.map((e) => [e.getAttribute('href').split('/').pop(), e.textContent]));
+  ok('N-02: Explore cards show each date\'s own cancellation terms', cards.length === 3 && cards.every(([code, txt]) => { const t = apiTours.find((x) => x.code === code); const want = chipFor(t.next_departure && t.next_departure.cancel_terms); return want ? txt.includes(want) : !txt.includes('cancel'); })
+    && cards.every(([code, txt]) => !/Free cancellation(?! until)/.test(txt)), JSON.stringify(cards.map(([c, t]) => [c, (t.match(/(Free cancellation[^\d]*\d+ \w+|\d+% back if you cancel|No refund if you cancel)/) || [''])[0]])));
+  const wbTerms = apiTours.find((x) => x.code === 'wb').next_departure.cancel_terms;
+  ok('N-02: "Free cancellation" only while that date\'s free window is open', apiTours.every((t) => !t.next_departure || (t.next_departure.cancel_terms.refund_percent_now === 100) === (new Date(t.next_departure.cancel_terms.free_until) >= Date.now())));
   ok('explore: no horizontal scroll, 44px targets', await noScroll(h) && (await smallTargets(h, '#app')).length === 0, (await smallTargets(h, '#app')).join(' | '));
   await shot(h, 't03-explore');
   await h.click('.tcard[href="#/tour/wb"]'); await h.waitForSelector('#book'); await skipTips(h);
@@ -90,10 +98,15 @@ try {
   ok('checkout: a safari has no health box, and points to a private health question', (await h.locator('#hd').count()) === 0 && (await h.locator('#lead a[href="#/health"]').count()) === 1);
   const tall = await h.evaluate(() => [...document.querySelectorAll('#f a')].map((a) => Math.round(a.getBoundingClientRect().height)));
   ok('T-10: links on checkout are 44px tall', tall.every((x) => x >= 44), tall.join(','));
+  // N-02: the terms for the chosen date are on the checkout, before payment.
+  const pol = await h.textContent('#policy');
+  ok('N-02: checkout shows the chosen date\'s cancellation terms before payment', wbTerms.refund_percent_now >= 100 ? pol.includes(`Free cancellation until ${wbTerms.free_until_time}`) : pol.includes(`${wbTerms.partial_percent}% back if you cancel`) || pol.includes('No refund'), pol.slice(0, 120));
+  ok('N-02: the terms sit before "Continue to payment"', await h.evaluate(() => !!(document.querySelector('#policy').compareDocumentPosition(document.querySelector('#f button[type=submit]')) & Node.DOCUMENT_POSITION_FOLLOWING)));
   const HMAIL = `hannah.${U}@example.com`;
   await h.fill('#tn0', 'Hannah Becker'); await h.fill('#em', HMAIL); await h.selectOption('#cc', '+49'); await h.fill('#ph', '151 2345 6789');
   await shot(h, 't05-checkout');
   await h.click('#f button[type=submit]'); await h.waitForSelector('#cn');
+  ok('N-02: the payment terms box names this booking\'s terms', (await h.textContent('label:has(#agree)')).includes(wbTerms.refund_percent_now >= 100 ? 'Free cancellation until' : `${wbTerms.partial_percent}% back`));
   await h.fill('#cn', '4242 4242 4242 4242'); await h.fill('#ex', '1230'); await h.fill('#cv', '123'); await h.fill('#nm', 'Hannah Becker'); await h.check('#agree');
   await shot(h, 't06-pay');
   await h.click('#f button[type=submit]'); await h.waitForSelector('text=Payment received');
@@ -115,6 +128,7 @@ try {
   await h.click('#hh ~ .menu a:has-text("Ask about my pick-up time")'); await h.waitForSelector('#rf');
   ok('T-02: name filled in from the booking', (await h.inputValue('#rn')) === 'Hannah Becker' && (await h.inputValue('#rb')) === href && (await h.inputValue('#re')) === HMAIL);
   ok('T-02: before the trip, the office replies', (await h.textContent('#askline')).includes('We reply here within'));
+  ok('N-12: "Message us" is the page title once, not three times', (await h.evaluate(() => [...document.querySelectorAll('h1, h2, .top-title')].filter((e) => e.textContent.trim() === 'Message us').length)) === 1);
   await h.fill('#rm', 'What time is the hotel pick-up on the first morning?');
   await h.click('#rf button[type=submit]'); await h.waitForSelector('#rfo');
   const hrq = ((await h.textContent('#rf .note')).match(/RQ-\d+/) || [''])[0];
@@ -132,6 +146,14 @@ try {
   await shot(h, 't10-messages-new-reply');
   await h.click(`section[aria-labelledby="yrh"] .menu a[href="#/ask/${hrq}"]`); await h.waitForSelector('#fres .msgs');
   ok('T-03: the reply opens without typing the reference', (await h.textContent('#fres')).includes('7:00 from your hotel lobby') && (await h.textContent('#app h1')) === 'Your request');
+  // N-12: one title, the conversation first with the answer box under it, the lookup folded away, no second message form.
+  ok('N-12: one "Your request" title (the top bar says Messages)', (await h.textContent('#top .top-title')) === 'Messages' && (await h.evaluate(() => [...document.querySelectorAll('h1, h2, .top-title')].filter((e) => e.textContent.trim() === 'Your request').length)) === 1);
+  ok('N-12: the conversation comes first, the answer box under it', await h.evaluate(() => { const c = document.querySelector('#conv'), a = document.querySelector('#fa'); return !!c && c.contains(a) && c.querySelector('.msgs').compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING; }));
+  ok('N-12: the lookup form is hidden once the request is loaded, and no new-message form', await h.isHidden('#ff') && (await h.locator('#rf').count()) === 0 && await h.isVisible('#fother') && await h.isVisible('#fmore a[href="#/ask"]'));
+  const tallH = await h.evaluate(() => document.documentElement.scrollHeight);
+  ok('N-12: the request page is short (under 1,300 px on a phone)', tallH < 1300, String(tallH));
+  await h.click('#fother'); ok('N-12: "Find another request" opens the lookup', await h.isVisible('#ff') && (await h.getAttribute('#fother', 'aria-expanded')) === 'true' && await h.evaluate(() => document.activeElement.id === 'fr'));
+  await h.click('#fother');
   await shot(h, 't11-request');
   await h.click('#fsolved'); await h.waitForSelector('text=This request is now closed');
   await h.click('#tabs [data-nav="messages"]'); await h.waitForSelector('#yrh');
@@ -180,11 +202,18 @@ try {
   await k.fill('#tq', '');
   await shot(k, 'g02-trips');
   await k.click('li[data-q] >> nth=1'); await k.waitForSelector('#ml');
-  ok('G-02: an upcoming trip opens read-only with plan and guests', (await k.$$eval('#ml input', (els) => els.length === 8 && els.every((e) => e.disabled))) && (await k.textContent('#gh')) === 'Guests and needs' && (await k.textContent('.chip')).match(/In \d+ days|Tomorrow/) !== null);
+  ok('N-15: a read-only plan has no checkboxes and no "done" counts', (await k.locator('#ml input').count()) === 0 && (await k.locator('#ml .planlist li').count()) === 8 && !(await k.textContent('#ml')).includes('done'));
+  ok('N-15: no repeated "Day 1," under the Day 1 heading', !/Day \d+,/.test(await k.textContent('#ml')));
+  ok('N-15: no bottom-bar tab is current on another trip\'s page', (await k.locator('#gnav [aria-current="page"]').count()) === 0);
+  ok('G-02: an upcoming trip opens read-only with plan and guests', (await k.locator('#ml .planlist li').count()) === 8 && (await k.textContent('#gh')) === 'Guests and needs' && (await k.textContent('.chip')).match(/In \d+ days|Tomorrow/) !== null);
   await shot(k, 'g03-trip-later');
   // Receive and resolve: the request with references (G-08), 5/10/20 minute replies (G-05), keep open
   await k.goto(base + '/guide.html#/request/' + late); await k.waitForSelector('#rf');
   ok('G-08: request and booking references shown', (await k.textContent('#refs')).includes(late) && (await k.textContent('#refs')).includes(road.reference));
+  // N-17: the three quick replies look the same, also under the pointer.
+  await k.hover('[data-q="On my way, 20 minutes"]');
+  const borders = await k.$$eval('#quick [data-q]', (els) => els.map((e) => getComputedStyle(e).borderTopColor + '|' + getComputedStyle(e).filter));
+  ok('N-17: the 20 min chip keeps its border on hover, like 5 and 10 min', new Set(borders).size === 1 && !borders[0].includes('brightness'), borders.join(' / '));
   await k.click('[data-q="On my way, 20 minutes"]');
   ok('G-05: quick reply with 20 minutes', (await k.inputValue('#rm')) === 'On my way, 20 minutes' && (await k.locator('#quick [data-q]').count()) === 3);
   await k.fill('#rm', 'The driver has a flat tyre. New pick-up 8:30, I will be there myself.');
@@ -202,7 +231,7 @@ try {
   await k.evaluate(() => navigator.serviceWorker.ready);
   await kc.setOffline(true);
   await k.check('#ml input >> nth=0'); await k.waitForSelector('li.pending');
-  ok('G-04: a tick without signal is marked waiting and counted apart', (await k.textContent('li.pending')).includes('Waiting to send') && (await k.textContent('section[aria-labelledby="mh"] .row')).includes('0 of 8 done') && (await k.textContent('section[aria-labelledby="mh"] .row')).includes('1 waiting to send'));
+  ok('G-04: a tick without signal is marked waiting and counted apart', (await k.textContent('li.pending')).includes('Waiting to send') && (await k.textContent('section[aria-labelledby="mh"] .row')).includes('1 of 8 done') /* N-16: counted the same as in its day */ && (await k.textContent('section[aria-labelledby="mh"] .row')).includes('1 waiting to send'));
   ok('karim: the header says 1 update is waiting', (await k.textContent('#sync')).includes('1 waiting'));
   await shot(k, 'g05-offline-tick');
   await k.reload(); await k.waitForSelector('#ml', { timeout: 15000 }).catch(() => {});
@@ -273,6 +302,8 @@ try {
   await x.fill('#cn', '4242 4242 4242 4242'); await x.fill('#ex', '1230'); await x.fill('#cv', '123'); await x.fill('#nm', 'Klaus Meyer'); await x.check('#agree');
   await x.click('#f button[type=submit]'); await x.waitForSelector('text=Payment received'); await skipTips(x);
   const kref = ((await x.textContent('#res')).match(/AT-\d+/) || [''])[0];
+  ok('N-13: "Ask a health question" appears once on My trip', (await x.locator('#res a[href="#/health"]').count()) === 1, String(await x.locator('#res a[href="#/health"]').count()));
+  ok('N-13: an airport pick-up asks for the flight, not where to meet', (await x.textContent('#pf')).includes('flight') && !(await x.textContent('#pf')).includes('knows where to meet you'));
   ok('T-05: My trip says the health details are shared, privately', (await x.textContent('#hdh')).includes('Health details') && (await x.textContent('section[aria-labelledby="hdh"]')).includes('Shared'));
   const sealed = psql(`select count(*) from health_question h join booking b on b.id = h.booking_id where b.reference = '${kref}' and h.topic = 'Medical details for my booking' and position('methotrexate'::bytea in h.question_encrypted) = 0`);
   ok('T-05: stored as a health question for the booking, encrypted', sealed === '1', sealed);
@@ -331,7 +362,8 @@ try {
   for (const s of ['#/', '#/tour/wb', '#/trip']) {
     await w.goto(base + '/' + s); await travellerReady(w); await w.waitForTimeout(250);
     const fr = await w.evaluate(() => { const r = document.querySelector('.frame').getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(innerWidth - r.right), w: Math.round(r.width) }; });
-    ok(`1440 ${s}: the app is a centred phone-width frame`, Math.abs(fr.l - fr.r) <= 2 && fr.w < 700, JSON.stringify(fr));
+    ok(`N-14 1440 ${s}: a centred, wider column with the tabs under the header`, Math.abs(fr.l - fr.r) <= 2 && fr.w > 600 && fr.w <= 760
+      && await w.evaluate(() => document.querySelector('#tabs').hidden || document.querySelector('#tabs').getBoundingClientRect().top < document.querySelector('#app').getBoundingClientRect().top), JSON.stringify(fr));
     await shot(w, 'w-' + (s.replace(/[#/]+/g, '-').replace(/^-|-$/g, '') || 'explore'), false);
   }
   // Guide screens: no em dash, 44px targets

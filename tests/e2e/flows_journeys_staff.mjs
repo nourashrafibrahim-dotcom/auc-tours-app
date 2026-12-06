@@ -53,7 +53,7 @@ async function listCheck(pg, name, hash, id) {
   await pg.fill(`#${id}-q`, 'zzqx nothing matches');
   await pg.waitForFunction((i) => /^0 of /.test(document.querySelector(`#${i}-n`).textContent), id);
   ok(`${name}: the search is kept in the address`, (await qsGet(pg, 'q')) === 'zzqx nothing matches');
-  ok(`${name}: an empty result says so, with Clear filters`, await pg.isVisible('#pane .empty [data-fclear]') && await pg.isVisible(`#${id}-clr`));
+  ok(`${name}: an empty result says so, with one Clear filters (N-22)`, await pg.isVisible('#pane .empty [data-fclear]') && await pg.isHidden(`#${id}-clr`) && (await pg.locator('#pane [data-fclear]:visible').count()) === 1);
   // Reloading the address keeps the filter (so Back from an opened item returns to it).
   await pg.reload(); await pg.waitForSelector(`#${id}-q`); await pg.waitForFunction((i) => /^0 of /.test(document.querySelector(`#${i}-n`)?.textContent || ''), id);
   ok(`${name}: opening the address again restores the search`, (await pg.inputValue(`#${id}-q`)) === 'zzqx nothing matches');
@@ -96,7 +96,7 @@ try {
   const qsel = await c.$$eval('#pane .fbar select', (s) => s.map((x) => document.querySelector(`label[for="${x.id}"]`).textContent.trim()));
   ok('S-06 queue filters: priority, type, channel, owner, tour and sort', ['Priority', 'Type', 'Channel', 'Owner', 'Tour', 'Sort'].every((l) => qsel.some((x) => x.startsWith(l))), qsel.join(','));
   ok('queue: page frame (title, description, headed cards)', Object.values(await frame(c)).every(Boolean), JSON.stringify(await frame(c)));
-  ok('S-19 the queue action is "Log a call or message", top right', (await c.textContent('#pane .phead')).includes('Log a call or message'));
+  ok('S-19/N-08 "Log a call or message" once, top right in the top bar', (await c.textContent('#logcall')).includes('Log a call or message') && (await c.locator('a[href="#/calls"]:visible').count()) === 1);
   await shot(c, 'lina-01-queue');
   // The view and a filter are kept in the address; Back from a request returns to them.
   await c.click('.views a[data-v="new"]'); await c.waitForFunction(() => location.hash.includes('view=new'));
@@ -293,6 +293,67 @@ try {
     ok('S-23 Back returns to the list', ht.url().includes('#/health') && !/HQ-/.test(ht.url()));
   } else ok('S-23 a health question to open', false, `ask: ${ask.status}`);
   await ht.close();
+  // ======================= Independent recheck of 6 Dec (ux_recheck_6Dec.md, N-xx) =======================
+  const lum = (rgb) => { const [r, g, b] = rgb.match(/\d+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const rx = await newPage();
+  await signIn(rx, 'hassan.omar@auctours.example', MD_PW);
+  // N-01: rail badges pass WCAG AA (4.5:1) for their small bold text, expanded and collapsed.
+  const badgeRatios = await rx.evaluate(() => [...document.querySelectorAll('.side a:not([aria-current]) .badge')].map((b) => { const s = getComputedStyle(b); return [s.color, s.backgroundColor]; }));
+  ok('N-01 rail badges are at least 4.5:1', badgeRatios.length >= 2 && badgeRatios.every(([f, bg]) => ratio(f, bg) >= 4.5), badgeRatios.map(([f, bg]) => ratio(f, bg).toFixed(2)).join(','));
+  // N-07: the running trip reads "Running now", one decimal for scores, 44px card links.
+  await go(rx, '#/week', '#headline');
+  const runRow = await rx.evaluate(() => [...document.querySelectorAll('#pane table tbody tr')].find((r) => r.textContent.includes('Sat 5 Dec'))?.textContent || '');
+  ok('N-07 the running trip says "Running now", not "Below minimum"', runRow.includes('Running now') && !runRow.includes('Below minimum'), runRow.slice(0, 120));
+  ok('N-07 scores with one decimal', !/\d\.\d\d of 5/.test(await rx.textContent('#pane')));
+  ok('N-07 card links on the week page are 44 px tall', await rx.evaluate(() => [...document.querySelectorAll('#pane .card > .row.spread > a, #pane .kpi a')].every((a) => a.getBoundingClientRect().height >= 44)));
+  ok('N-05 week: trips without costs say "Not recorded", never EGP 0 as a cost', (await rx.textContent('#pane table')).includes('Not recorded'));
+  await shot(rx, 'recheck-week');
+  // N-09 / N-10 / N-11: departures list and page.
+  await go(rx, '#/departures', '#deptable tbody tr');
+  const prepCol = await rx.$$eval('#deptable tbody tr', (rs) => rs.map((r) => r.textContent));
+  ok('N-10 preparation reads "Suppliers n of m", never "booked"', prepCol.some((t) => /Suppliers \d+ of \d+/.test(t)) && !prepCol.some((t) => /\d of \d booked/.test(t)));
+  ok('N-10 the running trip has no supplier chip', !/Suppliers/.test(prepCol.find((t) => t.includes('Sat 5 Dec')) || 'Suppliers'));
+  const fb = await rx.evaluate(() => { const ins = [...document.querySelectorAll('.fbar input[type=search], .fbar select, .fbar input[type=date]')].filter((e) => e.getBoundingClientRect().top < 9999); const d = [...document.querySelectorAll('.fbar input[type=date]')].map((e) => e.getBoundingClientRect().top);
+    const row1 = ins.filter((e) => Math.abs(e.getBoundingClientRect().top - ins[0].getBoundingClientRect().top) < 30); return { sameBottom: row1.every((e) => Math.abs(e.getBoundingClientRect().bottom - row1[0].getBoundingClientRect().bottom) < 2), datesTogether: d.length === 2 && d[0] === d[1] }; });
+  ok('N-11 filter fields line up at the bottom, and the date pair stays together', fb.sameBottom && fb.datesTogether, JSON.stringify(fb));
+  const depId = psql("select t.id from trip t join tour o on o.id = t.tour_id where o.code = 'wb' and t.start_date = '2026-12-10'");
+  await go(rx, `#/departures/${depId}?tab=go`, '#sff');
+  ok('N-09 the header says travellers, the Guests tab says bookings', (await rx.textContent('#pane .facts')).includes('Travellers booked') && /\d+ bookings?/.test(await rx.textContent('#tb-guests')));
+  // N-03: no safety result chosen for you; Save waits for a choice and says why.
+  ok('N-03 no safety result is preselected', (await rx.locator('#sff input[name="sfs"]:checked').count()) === 0);
+  ok('N-03 Save check is disabled until a result is chosen, with the reason', await rx.isDisabled('#sfsave') && (await rx.textContent('#sfr')).includes('Choose a result'));
+  await rx.check('#sff input[name="sfs"][value="OK"]');
+  ok('N-03 choosing a result enables Save', await rx.isEnabled('#sfsave') && await rx.isHidden('#sfr'));
+  await rx.click('#sfsave'); await rx.waitForSelector('#sfm .note.ok');
+  ok('N-03 the chosen result is saved', (await rx.textContent('#sff')).includes('checked') && (await rx.locator('#sff input[name="sfs"]:checked').count()) === 0);
+  await shot(rx, 'recheck-safety');
+  // N-20: waiting time in words on Approvals.
+  await go(rx, '#/approvals', '.arow');
+  ok('N-20 approvals say "waiting n days/hours", not "2 d."', /waiting \d+ (minute|hour|day)s?\./.test(await rx.textContent('#pane')) && !/waiting \d+ (d|h|min)\./.test(await rx.textContent('#pane')));
+  // N-21: numbered sections in Tour design, and a live tour with a failing check is flagged in the list.
+  await go(rx, '#/design', '#ds-list article');
+  const heCard = await rx.evaluate(() => [...document.querySelectorAll('#ds-list article')].find((a) => a.textContent.includes('Safaga'))?.textContent || '');
+  ok('N-21 a published tour missing its inclusions is flagged in the list', heCard.includes('In Explore but incomplete') && heCard.includes('List what is included'), heCard.slice(0, 160));
+  await go(rx, '#/design/he', '#b5');
+  ok('N-21 every Tour design section is numbered (5 is inclusions, 6 Check and publish)', (await rx.textContent('#b5')).startsWith('5.') && (await rx.textContent('#b6')).startsWith('6.'));
+  // N-18: the managing director is not told to ask the managing director.
+  await go(rx, '#/me', '#mpf');
+  ok('N-18 the MD changes his work email in Admin settings', (await rx.textContent('#me-mail-h')).includes('Admin settings') && !(await rx.textContent('#me-mail-h')).includes('managing director changes'));
+  await rx.close();
+  // Customer care: N-04 (Status reads like the chip), N-19 (no dead Call button).
+  const rc = await newPage();
+  await signIn(rc, 'lina.emad@auctours.example', CC_PW);
+  await go(rc, `#/queue/${kref}`, '#hs');
+  const sel = await rc.evaluate(() => document.querySelector('#hs').selectedOptions[0].textContent);
+  ok('N-04 guide replied: the Status select reads like the chip, with "Now with"', sel === 'Guide replied, still open' && (await rc.textContent('#pane .chips')).includes('Guide replied, still open') && (await rc.textContent('#hnow')).includes('trip guide'), sel);
+  await go(rc, '#/queue/RQ-7301', '#hs');
+  const sel2 = await rc.evaluate(() => document.querySelector('#hs').selectedOptions[0].textContent);
+  ok('N-04 with the manager: the Status select says so too', sel2 === 'With the manager' && (await rc.textContent('#hnow')).includes('managing director'), sel2);
+  ok('N-19 no phone: Call is disabled (looks it) and "Write to ... instead" is offered', await rc.isDisabled('#mrh ~ .row button[disabled], section[aria-labelledby="mrh"] button[disabled]') && await rc.evaluate(() => { const b = document.querySelector('section[aria-labelledby="mrh"] button[disabled], #mf button[disabled]'); return getComputedStyle(b).cursor === 'not-allowed'; }));
+  await rc.click('[data-write]'); ok('N-19 "Write to ... instead" goes to the reply box', await rc.evaluate(() => document.activeElement.id === 'rm'));
+  await shot(rc, 'recheck-recovery');
+  await rc.close();
 } catch (e) { ok('flow ran to the end', false, e.message.split('\n')[0] + ' at ' + ((e.stack || '').match(/flows_journeys_staff\.mjs:\d+/) || [''])[0]); }
 ok('no browser dialogs', dialogs.length === 0, dialogs.join(' | '));
 ok('no page script errors', errors.length === 0, errors.join(' | '));

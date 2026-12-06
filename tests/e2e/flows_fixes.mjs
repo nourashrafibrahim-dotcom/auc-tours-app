@@ -165,7 +165,7 @@ try {
   const g = await newPage(390, 844);
   await g.goto(base + '/guide.html'); await g.waitForSelector('#em'); await g.fill('#em', 'karim.mansour@auctours.example'); await g.fill('#pw', GD_PW); await g.click('button[type=submit]'); await g.waitForSelector('#ml');
   ok('guide: trip finished', (await g.textContent('h1')) === 'Trip finished' && (await g.textContent('.card:has(#mh) > p.muted')).includes('Trip finished'));
-  ok('guide: milestones read-only', await g.$$eval('#ml input', (els) => els.length > 0 && els.every((e) => e.disabled)));
+  ok('guide: milestones read-only (a plain list, no checkboxes: N-15)', (await g.locator('#ml input').count()) === 0 && (await g.locator('#ml .planlist li').count()) > 0);
   ok('guide: no Report a problem', (await g.locator('#pf').count()) === 0);
   ok('guide: requests without actions', (await g.locator('#rh').count()) === 1 && (await g.locator('a[href^="#/request/"]').count()) === 0);
   await g.screenshot({ path: shots + '/f12-guide-finished.png', fullPage: true });

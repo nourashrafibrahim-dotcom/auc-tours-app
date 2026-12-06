@@ -19,14 +19,15 @@ test('guest writes, staff replies, guest answers and marks it solved', async () 
   const ref = r.body.reference;
   assert.equal((await call('GET', `/api/requests/${ref}`, null, null, { email: 'other@example.com' })).status, 404);
   r = await call('GET', `/api/requests/${ref.toLowerCase()}`, null, null, { email: guest.email });
-  assert.equal(r.body.request.status, 'Open'); assert.equal(r.body.request.booking, 'AT-4182'); assert.equal(r.body.request.updates.length, 1);
+  assert.equal(r.body.request.status, 'Open'); assert.equal(r.body.request.booking, 'AT-4182'); assert.equal(r.body.request.updates.length, 2);
+  assert.match(r.body.request.updates[1].body, new RegExp(`Your reference is ${ref}`), 'BR6: automatic acknowledgement is stored');
   assert.equal((await call('POST', `/api/requests/${ref}/solved`, { email: guest.email })).status, 409, 'cannot close before a reply');
 
   assert.equal((await call('GET', '/api/staff/queue', null, null)).status, 401, 'the queue needs a staff sign-in');
   const lina = await tok('lina.emad@auctours.example');
   r = await call('GET', '/api/staff/queue', null, lina);
   assert.equal(r.status, 200); const row = r.body.requests.find((x) => x.reference === ref);
-  assert.equal(row.type, 'Complaint'); assert.equal(row.needs_first_reply, true); assert.equal(row.overdue, false); assert.equal(row.tour, 'White & Black Desert');
+  assert.equal(row.type, 'Complaint'); assert.equal(row.priority, 'High', 'BR6: complaints are high priority'); assert.equal(row.needs_first_reply, true); assert.equal(row.overdue, false); assert.equal(row.tour, 'White & Black Desert');
   assert.ok(r.body.requests.findIndex((x) => x.reference === 'RQ-7301') < r.body.requests.findIndex((x) => x.reference === ref), 'oldest waiting first');
 
   r = await call('GET', `/api/staff/queue/${ref}`, null, lina);
@@ -39,7 +40,7 @@ test('guest writes, staff replies, guest answers and marks it solved', async () 
   assert.ok(r.body.request.first_response_at);
 
   r = await call('GET', `/api/requests/${ref}`, null, null, { email: guest.email });
-  assert.equal(r.body.request.updates.length, 2, 'guest does not see the internal note'); assert.equal(r.body.request.updates[1].staff, 'Lina Emad');
+  assert.equal(r.body.request.updates.length, 3, 'guest does not see the internal note'); assert.equal(r.body.request.updates[2].staff, 'Lina Emad');
   r = await call('POST', `/api/requests/${ref}/reply`, { email: guest.email, message: 'Thanks, he is here.' });
   assert.equal(r.body.request.waiting_on, 'Staff');
   r = await call('POST', `/api/requests/${ref}/solved`, { email: guest.email });

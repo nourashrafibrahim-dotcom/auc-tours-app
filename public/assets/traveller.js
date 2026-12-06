@@ -634,6 +634,7 @@ function pickScore(form) {
 function itineraryCard(b) {
   if (!b.itinerary || !b.itinerary.length || b.progress || ['Cancelled', 'Moved'].includes(b.status) || b.trip_cancelled) return '';
   return `<section class="card" aria-labelledby="ith"><h2 id="ith">Your itinerary</h2>
+    ${b.itinerary_updated_at ? `<p class="small muted">Updated by AUC Tours on ${day(String(b.itinerary_updated_at).slice(0, 10))}</p>` : ''}
     <ol class="steps">${b.itinerary.map((s) => `<li><span class="muted">${esc(s.day_label)}</span><div><b>${esc(s.title)}</b><span class="muted">${esc(s.detail || '')}</span></div></li>`).join('')}</ol></section>`;
 }
 // What to bring, per tour (texts from the prototype); a new tour falls back to its type.

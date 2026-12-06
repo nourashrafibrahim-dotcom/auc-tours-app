@@ -127,7 +127,7 @@ async function request(ref) {
   view(`<a class="back" href="#/">‹ Today</a>
   <div class="row spread"><h1>${esc(r.contact_name)}</h1>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : `<span class="chip ${mine ? '' : 'green'}">${mine ? 'Needs your reply' : 'Waiting for the guest'}</span>`}</div>
   <p class="muted">${esc(r.subject)}${r.pickup_location ? ' · ' + esc(r.pickup_location) : ''}${r.phone ? ` · <a href="tel:${esc(r.phone.replace(/\\s/g, ''))}">Call ${esc(r.contact_name.split(' ')[0])}</a>` : ''}</p>
-  <section class="card"><ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? esc(r.contact_name.split(' ')[0]) : 'You'}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul></section>
+  <section class="card"><ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? esc(r.contact_name.split(' ')[0]) : u.automatic ? 'AUC Tours, automatic reply' : 'You'}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul></section>
   <form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">Reply</h2>
     ${mine ? `<p class="small muted">If it is not solved in ${T ? T.escalate_minutes : 15} minutes, it moves to the office automatically.</p>` : ''}
     <div class="row" id="quick">${QUICK.map((q) => `<button type="button" class="btn ghost small" data-q="${esc(q)}">${esc(q.replace('{n} minutes', '…'))}</button>`).join('')}</div>

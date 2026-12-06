@@ -89,8 +89,9 @@ function minimumCard(d, alternatives) {
     <p>${d.booked} booked, ${d.min_travellers} needed. The trip is under way${d.booked < d.min_travellers ? ' below its minimum, as decided' : ''}.</p></section>`;
   const below = d.booked < d.min_travellers;
   const state = d.minimum || (below ? 'Below minimum' : 'Minimum met');
-  const text = state === 'Minimum met' ? `${d.booked} booked, ${d.min_travellers} needed. The trip goes ahead.`
-    : state === 'Running below minimum' ? `${d.booked} booked, ${d.min_travellers} needed. The managing director decided to run it anyway.`
+  const ga = d.go_ahead_at ? ` Go-ahead ${d.go_ahead_by ? 'by ' + esc(d.go_ahead_by) : 'given automatically on the check date'}, ${day(String(d.go_ahead_at).slice(0, 10))}.` : '';
+  const text = state === 'Minimum met' ? `${d.booked} booked, ${d.min_travellers} needed. ${d.status === 'Confirmed' ? 'The trip goes ahead.' + ga : `It gets its go-ahead on ${day(d.check_date)}, the check date.`}`
+    : state === 'Running below minimum' ? `${d.booked} booked, ${d.min_travellers} needed. The managing director decided to run it anyway.${ga}`
     : state === 'Waiting for check date' ? `${d.booked} booked, ${d.min_travellers} needed. Checked on ${day(d.check_date)}; if still below, the managing director decides whether to run it or cancel.`
     : `${d.booked} booked, ${d.min_travellers} needed. The check date has passed: run it anyway, or cancel and offer guests a new date or a full refund.`;
   const decide = state === 'Below minimum: decide';
@@ -111,11 +112,11 @@ function cancelledCard(d, choices) {
     ${choices.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Travellers</th><th scope="col">Choice</th></tr></thead><tbody>
       ${choices.map((c) => `<tr><td>${esc(c.lead)}<br><span class="small muted">${esc(c.reference)}</span></td><td>${c.num_travellers}</td><td>${c.status === 'Moved' ? `<span class="chip green">Moved to ${day(c.moved_to)}</span>` : c.status === 'Cancelled' ? `<span class="chip grey">Refunded ${egp(c.refund_amount)}</span>` : '<span class="chip">Not chosen yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No paid bookings were affected.</p>'}</section>`;
 }
-function prepCard(p, ready, suppliers, locked) {
+function prepCard(p, ready, suppliers, locked, missing = []) {
   if (locked) return `<section class="card"><h2>Preparation checklist</h2>${p.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Cost</th><th scope="col">Status</th></tr></thead><tbody>
     ${p.map((x) => `<tr><td>${esc(x.item_type)}</td><td>${esc(x.supplier || '')}</td><td>${esc(x.booking_reference || '')}</td><td>${x.cost === null ? '' : egp(x.cost)}</td><td>${esc(x.status)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing was recorded.</p>'}</section>`;
   return `<form class="card" id="pf" novalidate aria-labelledby="pph"><div class="row spread"><h2 id="pph">Preparation checklist</h2><span class="chip ${ready ? 'green' : ''}">${ready ? 'Ready' : 'Not ready yet'}</span></div>
-    <p class="muted">Record the supplier, booking reference and cost for each item. The trip is ready when all three are recorded for every item.${suppliers.length ? '' : ' No suppliers are set up for this destination yet.'}</p>
+    <p class="muted">Record the supplier, booking reference and cost for each item. The trip is ready when all three are recorded for every item.${missing.length ? ` Still to add: ${esc(missing.join(', '))}.` : ''}${suppliers.length ? '' : ' No suppliers are set up for this destination yet.'}</p>
     <div class="table-wrap"><table class="edit"><thead><tr><th scope="col">Item</th><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Cost, EGP</th><th scope="col">Status</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody id="pbody"></tbody></table></div>
     <div id="pm"></div><div class="row"><button class="btn" type="submit">Save checklist</button><button class="btn ghost" type="button" id="padd">Add an item</button></div></form>`;
 }
@@ -156,7 +157,7 @@ function liveCard(d, progress, problems, requests, step_in) {
 }
 async function departure(id) {
   shell('departures', '<p class="loading">Loading departure</p>', 'Departure');
-  const { departure: d, guests, preparation: p, ready, suppliers, alternatives, choices, pretrip: pre, guides, progress, problems, requests, step_in } = await call('GET', '/staff/departures/' + id);
+  const { departure: d, guests, preparation: p, ready, missing, suppliers, alternatives, choices, pretrip: pre, guides, progress, problems, requests, step_in } = await call('GET', '/staff/departures/' + id);
   const cost = p.reduce((n, x) => n + (x.cost || 0), 0);
   const cancelled = d.status === 'Cancelled', past = d.end_date < today();
   const chip = cancelled ? 'grey' : d.status === 'Confirmed' ? 'green' : d.status === 'Running' ? '' : 'grey';
@@ -169,7 +170,7 @@ async function departure(id) {
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up and notes</th></tr></thead><tbody>
     ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}${g.guest_notes ? `<br><span class="small muted">Note: ${esc(g.guest_notes)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
   ${cancelled ? '' : pretripCard(d, pre)}
-  ${prepCard(p, ready, suppliers, cancelled || past)}`);
+  ${prepCard(p, ready, suppliers, cancelled || past, missing)}`);
   $('#pane').querySelectorAll('form[data-problem]').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault(); const inp = f.querySelector('input'); const v = inp.value.trim();
     setErr(inp.id, v.length < 2 ? 'Say what the office did' : ''); if (v.length < 2) { inp.focus(); return; }
@@ -636,7 +637,7 @@ async function request(ref) {
     <div class="fact"><span>First reply</span><b>${r.first_response_at ? agoBetween(r.created_at, r.first_response_at) === '0 min' ? 'Right away' : 'After ' + agoBetween(r.created_at, r.first_response_at) : r.overdue ? 'Overdue' : 'Due ' + when(r.reply_due_at)}</b></div></div>
   <div class="two start">
   <section class="card" aria-labelledby="th"><h2 id="th">Conversation</h2>
-    <ul class="msgs">${r.updates.map((u) => `<li class="${u.internal ? 'internal' : ''}"><div class="row spread"><b>${u.from_guest ? esc(r.contact_name) : esc(u.staff || 'AUC Tours')}${u.internal ? ' <span class="chip grey">Internal note</span>' : ''}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
+    <ul class="msgs">${r.updates.map((u) => `<li class="${u.internal ? 'internal' : ''}"><div class="row spread"><b>${u.from_guest ? esc(r.contact_name) : u.automatic ? 'AUC Tours, automatic reply' : esc(u.staff || 'AUC Tours')}${u.internal ? ' <span class="chip grey">Internal note</span>' : ''}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
     <form id="rf" novalidate>
       <div class="field"><label for="rm">${closed ? 'Internal note' : 'Reply to ' + esc(r.contact_name.split(' ')[0])}</label><textarea id="rm" rows="4"></textarea><span class="err" id="rm-e" hidden></span></div>
       ${closed ? '' : `<div class="row" role="group" aria-label="Templates"><span class="small muted">Templates:</span>${r.templates.map((t) => `<button type="button" class="btn ghost small" data-tpl="${esc(t.body)}">${esc(sentence(t.name.replace('Reply: ', '')))}</button>`).join('')}</div>
@@ -750,6 +751,7 @@ async function week(from) {
     <p class="small muted">Public reviews and the in-app trip score, averaged per tour, all time.</p>
     <ul class="kpis">${d.per_tour.map((t) => `<li class="kpi"><span class="small muted">${esc(t.tour)}</span><b>${t.score === null ? 'No scores yet' : t.score + ' of 5'}</b><span class="small">${t.scores} score${t.scores === 1 ? '' : 's'}, ${t.reviews} public review${t.reviews === 1 ? '' : 's'}${t.rating === null ? '' : ' at ' + t.rating + ' of 5'}</span></li>`).join('')}</ul></section>
   <section class="card" aria-labelledby="m4"><div class="row spread"><h2 id="m4">4. Customer service</h2><a href="#/queue">See requests</a></div>
+    <p>${num(d.service.open)} request${d.service.open === 1 ? '' : 's'} still open at the end of the week.</p>
     ${d.service.contacts ? `<div class="two start"><div><h3>How people contacted us</h3><ul class="ticks">${d.service.channels.map((c) => `<li>${esc(c.channel)}: <b>${num(c.n)}</b></li>`).join('')}</ul>
       <h3>Most common reasons</h3><ul class="ticks">${d.service.reasons.map((x) => `<li>${esc(x.reason)}: <b>${num(x.n)}</b></li>`).join('')}</ul></div>
       <div><h3>When people contact us</h3><p class="small muted">Messages per two hours, all channels, Cairo time.${peak ? ` Busiest: ${peak.from_hour}:00 to ${peak.from_hour + 2}:00.` : ''}</p>

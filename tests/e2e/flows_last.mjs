@@ -64,9 +64,9 @@ try {
   ok('moved: no reopen, status locked', (await s.locator('#reopen').count()) === 0 && await s.isDisabled('#hs'));
   ok('moved: the reply to the guest names the health form', pageText.includes('private health form'));
   await s.screenshot({ path: shots + '/l3-moved.png', fullPage: true });
-  await go(s, '#/queue', '#qlist');
-  await s.click('[data-v="closed"]'); await s.waitForSelector('#qlist');
-  ok('queue: moved chip, no text', (await s.textContent('#qlist')).includes('Moved to the health team') && !(await s.textContent('#qlist')).includes('asthma'));
+  await go(s, '#/queue', '#q-list');
+  await s.click('[data-v="closed"]'); await s.waitForSelector('#q-list');
+  ok('queue: moved chip, no text', (await s.textContent('#q-list')).includes('Moved to the health team') && !(await s.textContent('#q-list')).includes('asthma'));
 
   // The guest: Messages has the reply with the health form button, prefilled.
   const t = await newPage(390, 844);
@@ -88,7 +88,7 @@ try {
   if (HT_PW) {
     const h = await newPage();
     await signIn(h, 'salma.nabil@auctours.example', HT_PW);
-    await go(h, '#/health', '#mvq');
+    await go(h, '#/health?view=moved', '#mvq'); // moved requests have their own tab (audit S-23)
     const sec = await h.textContent('section:has(#mvq)');
     ok('health team: moved request with the guest\'s words', sec.includes(ref) && sec.includes('asthma') && sec.includes('No health question yet'));
     await h.screenshot({ path: shots + '/l6-health-moved.png', fullPage: true });
@@ -129,7 +129,7 @@ try {
   ok('plan cover: added to this week', (await m.textContent('#cvok')).startsWith('Added to this week: plan cover,') && (await m.textContent('#cvlist')).includes(U));
   ok('plan cover: the same slot cannot be planned twice', await m.isDisabled('#cvb') && await m.isVisible('#cvwhy'));
   await m.locator('#cover').screenshot({ path: shots + '/l9-plan-cover.png' });
-  await go(s, '#/queue', '#qlist');
+  await go(s, '#/queue', '#q-list');
   ok('customer care see the planned cover in the queue', (await s.textContent('#coverq')).includes(U));
   await s.screenshot({ path: shots + '/l10-queue-cover.png' });
 
@@ -159,7 +159,7 @@ try {
   ok('save all saves', true);
   await m.fill('#s-target_fill_percent', was);
   await m.click('.views >> text=Guides'); await m.waitForSelector('#sleave:not([hidden])');
-  await m.click('#sgo'); await m.waitForSelector('form[data-guide]');
+  await m.click('#sgo'); await m.waitForSelector('#gd-list [data-gedit]');
   ok('leave without saving goes on', m.url().endsWith('#/settings/guides'));
   await go(m, '#/settings', '#rulesf');
   ok('left changes were not saved', (await m.inputValue('#s-target_fill_percent')) !== was);

@@ -645,3 +645,73 @@ table.resizable td { overflow-wrap: anywhere; }
 .gnav [aria-disabled="true"] { color: var(--off); cursor: not-allowed; }
 .guide.has-gnav { padding-bottom: 76px; }
 .guide h1 + p.muted, .guide .row:has(> h1) + p.muted { margin-top: -12px; }
+
+/* console UX pass */
+/* Skip link: hidden until focused, then the first thing on the page. */
+.skip { position: absolute; left: 12px; top: -60px; z-index: 40; display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 16px; border-radius: var(--r-control); background: var(--navy); color: var(--white); font-weight: 700; text-decoration: none; }
+.skip:focus { top: 10px; }
+/* Page header: title, the one-line description, the main action on the right. */
+.staff #pane > .phead { align-items: flex-start; }
+.staff #pane > .phead + p.muted { margin-top: -12px; max-width: 80ch; }
+.pacts { flex-wrap: wrap; justify-content: flex-end; }
+.btn .ic, .btn svg.ic { width: 18px; height: 18px; flex: none; }
+/* One filter bar for every list: search with its label, filters, the result count and Clear filters. */
+.fbar { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: flex-end; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); }
+.card .fbar { padding: 0 0 4px; border: 0; border-radius: 0; background: none; }
+.fbar .field { flex: 0 1 auto; min-width: 140px; }
+.fbar .field select { width: auto; min-width: 140px; max-width: 280px; }
+.fbar .field.fsearch { flex: 1 1 240px; max-width: 360px; }
+.fbar .field select[disabled] { background: var(--page); color: var(--mute); }
+.fbar .narrowdate { min-width: 150px; }
+.fchips { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-end; }
+.fchip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--white); font: 600 14px var(--body); color: var(--ink); cursor: pointer; }
+.fchip input { width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
+.fchip:has(input:checked) { background: var(--picked); border-color: var(--navy); color: var(--navy); }
+.fchip:has(input:focus-visible) { outline: 3px solid var(--orange); outline-offset: 2px; }
+.fend { display: flex; align-items: center; gap: 12px; margin-left: auto; min-height: var(--tap); }
+.fcount { font-size: 14px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.empty { display: grid; gap: 10px; justify-items: start; padding: 16px; border: 1px dashed var(--line); border-radius: var(--r-control); color: var(--mute); }
+/* Tables: the action column never wraps (audit S-07); small buttons still 44px tall. */
+td.acts { white-space: nowrap; width: 1%; text-align: right; }
+table.resizable td.acts { overflow-wrap: normal; }
+.btn.small { min-height: var(--tap); }
+.linkbtn { min-width: var(--tap); }
+/* Count pills next to headings and tabs. */
+h2 .count, .ptabs .count { font: 700 13px var(--body); padding: 1px 8px; border-radius: var(--r-pill); background: var(--cream); color: var(--brick); vertical-align: 2px; }
+/* Tabs inside a page (the departure page). */
+.ptabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.ptabs [role=tab] { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 0 16px; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; background: none; font: 600 15px var(--body); color: var(--mute); cursor: pointer; }
+.ptabs [role=tab]:hover { color: var(--ink); background: var(--page); border-radius: var(--r-control) var(--r-control) 0 0; }
+.ptabs [role=tab][aria-selected=true] { color: var(--navy); border-bottom-color: var(--navy); font-weight: 700; }
+.tflag { width: 8px; height: 8px; border-radius: 4px; background: var(--orange); }
+[role=tabpanel]:focus { outline: none; }
+.todo { list-style: none; margin: 0; padding: 0; display: grid; }
+.todo li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+.todo li:first-child { border-top: 0; }
+/* Preparation checklist: each item is a row of labelled fields that wraps instead of overflowing (audit S-11). */
+.prep-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.prep-item { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--page); }
+.prep-item .field { flex: 1 1 150px; min-width: 0; }
+.prep-item .field:nth-of-type(1), .prep-item .field:nth-of-type(2) { flex-basis: 175px; }
+.prep-item .field:nth-of-type(4) { flex: 0 1 120px; }
+.prep-item .field:nth-of-type(5) { flex: 0 1 200px; }
+.prep-item select.item { min-width: 170px; }
+.prep-n { align-self: center; width: 26px; height: 26px; border-radius: 13px; background: var(--card); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--mute); }
+/* Request page: More actions open one at a time. */
+.more-f { display: grid; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.more-b { gap: 8px; }
+.more-b [aria-expanded=true] { background: var(--picked); border-color: var(--navy); }
+/* Message templates: a grouped list beside one open template. */
+.tsplit { display: grid; gap: 20px; align-items: start; grid-template-columns: minmax(250px, .8fr) minmax(0, 1.2fr); }
+.tsplit > #tp-edit { position: sticky; top: 16px; }
+.tpick .small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tgroup { font: 700 13px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--mute); margin-top: 6px; }
+.tplist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tpick { display: grid; gap: 2px; width: 100%; min-height: var(--tap); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--white); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.tpick:hover { border-color: var(--navy); }
+.tpick[aria-pressed=true] { background: var(--picked); border-color: var(--navy); box-shadow: inset 3px 0 0 var(--navy); }
+.linkbtn.disc { padding: 0; color: var(--navy); text-decoration: underline; }
+/* Weekly summary: action links tall enough to tap (44px). */
+.kpi > a, #headline a, #ready a { display: inline-flex; align-items: center; min-height: var(--tap); }
+@media (max-width: 860px) { .tsplit { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .fbar .field.fsearch { max-width: none; } }

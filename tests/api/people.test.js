@@ -20,7 +20,7 @@ const newStaff = async (name, role) => {
 const today = (await sql`select (now() at time zone 'Africa/Cairo')::date::text as d`)[0].d;
 const offset = (n) => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-test('my settings: profile, password (current first, ends other sessions), any role including the reviewer', async () => {
+test('my settings: profile, password (current first, ends other sessions), any console role', async () => {
   const cc = await newStaff('Rana Test', 'Customer Care');
   const a = await login(cc.email), b = await login(cc.email);
   assert.equal((await call('GET', '/api/staff/me/profile')).status, 401);
@@ -41,11 +41,10 @@ test('my settings: profile, password (current first, ends other sessions), any r
   assert.equal((await call('GET', '/api/staff/me', null, a)).status, 200, 'this session stays');
   assert.equal((await call('POST', '/api/staff/login', { email: cc.email, password: PW })).status, 401);
   assert.equal((await call('POST', '/api/staff/login', { email: cc.email, password: 'new-pass-people-1' })).status, 200);
-  // The reviewer may change their own profile, but still nothing else.
-  const rv = await newStaff('Rev Test', 'Reviewer'); const rt = await login(rv.email);
-  assert.equal((await call('PUT', '/api/staff/me', { full_name: 'Rev Tester' }, rt)).status, 200);
-  assert.equal((await call('GET', '/api/staff/me/export', null, rt)).status, 200);
-  assert.equal((await call('GET', '/api/staff/departures', null, rt)).status, 403);
+  // Since 6 Dec the Reviewer role has no console access: the login is refused, so there is no profile to change.
+  const rv = await newStaff('Rev Test', 'Reviewer');
+  const rl = await call('POST', '/api/staff/login', { email: rv.email, password: PW });
+  assert.equal(rl.status, 403); assert.equal(rl.body.error, 'This account has no console access.');
 });
 
 test('download my data: own record and own actions only, never password hashes or other people', async () => {

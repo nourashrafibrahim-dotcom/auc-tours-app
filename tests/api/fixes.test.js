@@ -1,4 +1,4 @@
-// Fixes from the code review and the re-audit of 6 Dec: account claim, health data in the database browser,
+// Fixes from the code review and the re-audit of 6 Dec: account claim,
 // run-anyway departures, refunds on approval, retired tours, survey reminder, weekly summary notice,
 // weather and safety check, "This week" minimum label, queue links, priority, guest since, take over from the guide.
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ const { sql } = await import('../../lib/db.js');
 const call = (method, path, body, token, query) => handle({ method, path, body, query, headers: token ? { authorization: 'Bearer ' + token } : {} });
 const PW = 'test-only-password-1';
 const U = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // keeps this file's data apart from parallel runs
-for (const e of ['hassan.omar@auctours.example', 'lina.emad@auctours.example', 'reviewer@auctours.example']) await sql`select set_staff_password(${e}, ${PW})`;
+for (const e of ['hassan.omar@auctours.example', 'lina.emad@auctours.example']) await sql`select set_staff_password(${e}, ${PW})`;
 const tok = async (e) => (await call('POST', '/api/staff/login', { email: e, password: PW })).body.token;
 let made = 0;
 const newStaff = async (role, health = false) => {
@@ -177,7 +177,7 @@ test('M7: last week\'s summary shows as New for the managing director until open
 });
 
 test('weather and safety check: recorded by office staff with who and when; nothing else changes', async () => {
-  const lina = await tok('lina.emad@auctours.example'), md = await tok('hassan.omar@auctours.example'), rev = await tok('reviewer@auctours.example');
+  const lina = await tok('lina.emad@auctours.example'), md = await tok('hassan.omar@auctours.example'), rev = (await newStaff('Guide')).token; // the Reviewer role has no console access since 6 Dec: a guide stands in for staff outside the office
   const dep = await departure(9, 1, 'Open');
   assert.equal((await call('POST', `/api/staff/departures/${dep.id}/safety`, { status: 'OK' }, rev)).status, 403);
   assert.equal((await call('POST', `/api/staff/departures/${dep.id}/safety`, { status: 'Stormy' }, lina)).status, 400);
@@ -221,35 +221,13 @@ test('queue: booking link from the booking, seeded approvals High, guest since t
   assert.equal(q.owner, 'Fix Guide'); assert.equal(q.owner_role, 'Guide'); assert.ok(q.guide_minutes_left > 0 && q.guide_minutes_left <= 60, String(q.guide_minutes_left));
   const one = (await call('GET', `/api/staff/queue/${ref}`, null, lina)).body.request;
   assert.equal(one.guest.guest_since, (await sql`select (current_date - 50)::text as d`)[0].d, 'guest since the first booking, not the record');
-  assert.equal((await call('POST', `/api/staff/queue/${ref}/take-over`, null, await tok('reviewer@auctours.example'))).status, 403);
+  assert.equal((await call('POST', `/api/staff/queue/${ref}/take-over`, null, (await newStaff('Guide')).token)).status, 403);
   r = await call('POST', `/api/staff/queue/${ref}/take-over`, null, lina); assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.request.owner, 'Lina Emad'); assert.equal(r.body.guide, 'Fix Guide'); assert.equal(r.body.request.guide_minutes_left, null);
   assert.ok(r.body.request.updates.some((u) => u.internal && u.body === 'Taken over from the trip guide, Fix Guide, by Lina Emad.'));
   assert.equal((await call('POST', `/api/staff/queue/${ref}/take-over`, null, lina)).status, 409, 'already with the office');
   q = (await sql`select assigned_staff_id from request where reference = ${ref}`)[0]; assert.notEqual(q.assigned_staff_id, guide.id);
   await sql`update trip set guide_id = null, status = 'Completed', end_date = current_date - 1 where id = ${run.id}`;
-});
-
-test('database browser: health question details only for the health team, never for the reviewer', async () => {
-  const [h] = await sql`insert into health_question(asker_name, asker_email, question_encrypted, consent_given, topic, phone)
-    values (${'Hidden Asker ' + U}, ${`hidden.${U}@example.com`}, '\\x00'::bytea, true, 'Medication and travel', '+20 100 777 8888') returning reference`;
-  // Last in this file and removed at once: the row is not encrypted with the health tests' key, so it must not stay.
-  try {
-  const rev = await tok('reviewer@auctours.example'), md = await tok('hassan.omar@auctours.example');
-  const healthMD = await newStaff('Managing Director', true);
-  for (const t of [rev, md]) {
-    const r = await call('GET', '/api/staff/db/health_question', null, t, { q: h.reference }); assert.equal(r.status, 200);
-    const row = r.body.rows.find((x) => x.reference === h.reference); assert.ok(row);
-    for (const c of ['asker_name', 'asker_email', 'topic', 'phone', 'reply_by']) assert.equal(row[c], 'Health team only', c);
-    assert.equal(row.question_encrypted, 'Encrypted'); assert.equal(row.consent_given, 'true'); assert.ok(row.asked_at);
-    assert.ok(r.body.table.columns.find((c) => c.name === 'topic').masked);
-    assert.equal((await call('GET', '/api/staff/db/health_question', null, t, { q: 'Medication' })).body.rows.length, 0, 'hidden columns are not searched');
-  }
-  const r = await call('GET', '/api/staff/db/health_question', null, healthMD.token, { q: h.reference });
-  const row = r.body.rows.find((x) => x.reference === h.reference);
-  assert.equal(row.topic, 'Medication and travel'); assert.equal(row.asker_name, 'Hidden Asker ' + U); assert.equal(row.question_encrypted, 'Encrypted');
-  await sql`update staff set is_active = false where id = ${healthMD.id}`;
-  } finally { await sql`delete from health_question where reference = ${h.reference}`; }
 });
 
 test.after(() => sql.end());

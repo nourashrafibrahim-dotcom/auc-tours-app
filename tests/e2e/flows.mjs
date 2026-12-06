@@ -247,17 +247,20 @@ await s.click('button[type=submit]'); ok('staff empty fields', await s.isVisible
 await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', 'wrong-password'); await s.click('button[type=submit]'); await s.waitForSelector('.note.bad');
 ok('staff wrong password', (await s.textContent('#msg')).includes('Wrong email or password'));
 if (process.env.E2E_CC_PW) {
-  await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
-  ok('lina sees departures', (await s.locator('tbody tr').count()) >= 10);
+  await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+  // Customer care lands on the service queue (audit S-02); departures are one menu click away and list upcoming and running trips first.
+  await s.click('.side a[data-k="departures"]'); await s.waitForSelector('#deptable tbody tr');
+  ok('lina sees departures', (await s.locator('#deptable tbody tr').count()) >= 8);
   await s.screenshot({ path: shots + '/8-staff-departures.png', fullPage: true });
-  await s.click('tr:has-text("White & Black"):has-text("10 Dec") >> text=Open'); await s.waitForSelector('text=Guests');
+  await s.click('tr:has-text("White & Black"):has-text("10 Dec") >> td.acts a'); await s.waitForSelector('text=Guests');
   ok('departure guests 4 bookings', (await s.locator('.card:has(h2:text-is("Guests")) tbody tr').count()) === 4);
   ok('pre-trip card shows none sent', (await s.textContent('#preh + p + p')).includes('Sent to 0 of 4'));
   await s.click('#sendpre'); await s.waitForSelector('text=Sent to all 4 bookings');
   ok('send now sends to all', (await s.textContent('main')).includes('Sent to all 4 bookings') && (await s.locator('#sendpre').count()) === 0);
   await s.screenshot({ path: shots + '/9-staff-departure.png', fullPage: true });
   // add a departure, then assign a guide
-  await s.click('text=‹ All departures'); await s.waitForSelector('#addf');
+  await s.click('text=‹ All departures'); await s.waitForSelector('#addb');
+  await s.click('#addb'); await s.waitForSelector('#addf'); // Add a departure opens from its button (audit S-12)
   await s.selectOption('#at', 'si'); ok('seats follow tour', (await s.inputValue('#ac')) === '10');
   await s.click('text=Add departure'); ok('date required', await s.isVisible('#ad-e'));
   const d60 = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
@@ -271,7 +274,7 @@ if (process.env.E2E_CC_PW) {
   await s.screenshot({ path: shots + '/9b-staff-new-departure.png', fullPage: true });
   await s.goto(base + '/#/tour/si'); await s.waitForSelector('.date');
   ok('travellers see the new date', (await s.locator('.date').allTextContents()).some((x) => x.includes('8 seats left')));
-  await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('#addf');
+  await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('#addb');
   await s.click('text=Approvals'); await s.waitForSelector('text=Waiting');
   ok('lina cannot decide', (await s.locator('[data-d]').count()) === 0);
   ok('lina has no Admin settings', (await s.locator('.side >> text=Admin settings').count()) === 0);
@@ -299,7 +302,8 @@ if (process.env.E2E_MD_PW) {
   ok('settings save', true);
   await s.screenshot({ path: shots + '/11-staff-settings.png', fullPage: true });
   // Staff and roles: health access needs the confirmation, first password shown once
-  await s.click('.views >> text=Staff and roles'); await s.waitForSelector('#addf');
+  await s.click('.views >> text=Staff and roles'); await s.waitForSelector('#addb');
+  await s.click('#addb'); await s.waitForSelector('#addf'); // the add form opens from its button (audit S-20)
   await s.click('#addf button[type=submit]'); ok('add staff validation', await s.isVisible('#an-e') && await s.isVisible('#ae-e'));
   await s.fill('#an', 'Nour Test'); await s.fill('#ae', 'nour.test@auctours.example'); await s.selectOption('#ar', 'Customer Care'); await s.check('#ah');
   await s.click('#addf button[type=submit]'); await s.waitForSelector('#ayes');
@@ -313,8 +317,10 @@ if (process.env.E2E_MD_PW) {
   await s.click('#erm'); await s.waitForSelector('text=Yes, remove'); await s.click('#erm'); await s.waitForSelector('tr:has-text("Nour Test"):has-text("Removed")');
   ok('staff removed', true);
   // Guides: a day off during an assigned trip is refused
-  await s.click('.views >> text=Guides'); await s.waitForSelector('form[data-guide]');
-  ok('guides listed with destinations', (await s.locator('form[data-guide]').count()) >= 3);
+  await s.click('.views >> text=Guides'); await s.waitForSelector('#gd-list [data-gedit]');
+  ok('guides listed with destinations', (await s.locator('#gd-list [data-gedit]').count()) >= 3);
+  // Guides are a list; Edit opens one guide's form (audit S-14).
+  await s.click('#gd-list tr:has-text("Karim Mansour") [data-gedit]'); await s.waitForSelector('form[data-guide]');
   const karimForm = s.locator('form[data-guide]:has-text("Karim Mansour")');
   await karimForm.locator('input[type=date] >> nth=0').fill('2026-12-11'); await karimForm.locator('[data-addoff]').click(); await s.waitForSelector('text=change the guide in Tour management first');
   ok('day off during a trip refused', true);
@@ -322,14 +328,16 @@ if (process.env.E2E_MD_PW) {
   ok('day off added', (await s.locator('form[data-guide]:has-text("Karim Mansour")').textContent()).includes('10 Mar'));
   await s.screenshot({ path: shots + '/31-admin-guides.png', fullPage: true });
   // Suppliers and templates
-  await s.click('.views >> text=Suppliers'); await s.waitForSelector('#addf');
+  await s.click('.views >> text=Suppliers'); await s.waitForSelector('#addb'); await s.click('#addb'); await s.waitForSelector('#addf');
   await s.fill('#an', 'Siwa eco-lodge'); await s.selectOption('#at', 'Accommodation'); await s.selectOption('#ad', { label: 'Siwa Oasis' }); await s.click('#addf button[type=submit]');
   await s.waitForSelector('tr:has-text("Siwa eco-lodge")'); ok('supplier added', true);
-  await s.click('.views >> text=Message templates'); await s.waitForSelector('form[data-code]');
-  await s.fill('#tb0', 'Hello there.'); await s.click('form[data-code] >> nth=0 >> button[type=submit]');
-  ok('template must keep fields', (await s.textContent('#tb0-e')).includes('must keep'));
+  // Templates are a list with one edit panel (audit S-13).
+  await s.click('.views >> text=Message templates'); await s.waitForSelector('#tp-list .tpick');
+  await s.click('#tp-list .tpick >> nth=0'); await s.waitForSelector('form[data-code]');
+  await s.fill('#tpb', 'Hello there.'); await s.click('form[data-code] button[type=submit]');
+  ok('template must keep fields', (await s.textContent('#tpb-e')).includes('must keep'));
   await s.screenshot({ path: shots + '/32-admin-templates.png', fullPage: true });
-  await s.click('.side >> text=Tour management'); await s.waitForSelector('#addf');
+  await s.click('.side >> text=Tour management'); await s.waitForSelector('#addb');
   // Tour design: create a draft, publish needs content, then travellers see it
   await s.click('.side >> text=Tour design'); await s.waitForSelector('text=New tour');
   ok('design lists 3 tours', (await s.locator('#pane article').count()) === 3);
@@ -361,7 +369,9 @@ if (process.env.E2E_HT_PW) {
   await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
   await s.fill('#em', 'salma.nabil@auctours.example'); await s.fill('#pw', process.env.E2E_HT_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
   ok('health team sees the menu item', (await s.locator('.side >> text=Health questions').count()) === 1);
-  await s.click('.side >> text=Health questions'); await s.waitForSelector('form[data-ref]');
+  // Health questions are a list; each question opens on its own page with the answer form (audit S-23).
+  await s.click('.side >> text=Health questions'); await s.waitForSelector(`a[href="#/health/${hqRef}"]`);
+  await s.click(`a[href="#/health/${hqRef}"]`); await s.waitForSelector('form[data-ref]');
   ok('question in the queue', (await s.textContent('#pane')).includes('blood pressure'));
   await s.fill(`#a-${hqRef}`, 'Yes, with a note from your doctor. Bring your tablets.'); await s.click(`form[data-ref="${hqRef}"] button[type=submit]`); await s.waitForSelector('text=Answered');
   await s.screenshot({ path: shots + '/14-staff-health.png', fullPage: true });
@@ -398,14 +408,15 @@ await p.fill('#hq', ''); ok('clearing search restores everything', (await p.loca
 await s.click('.side >> text=Service queue'); await s.waitForSelector('.views');
 ok('queue lists the new request as New', (await s.textContent('#pane')).includes(rqRef.replace('RQ-', '')) || (await s.locator(`a[href="#/queue/${rqRef}"]`).count()) === 1);
 await s.click('.views >> text=Needs a reply'); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply');
-await s.click('#logb'); ok('log form opens', await s.isVisible('#logf'));
-await s.click('#logf button[type=submit]'); ok('log form validates', await s.isVisible('#ln-e'));
-await s.click('#logb'); ok('log form closes', !(await s.isVisible('#logf')));
+// Messages are logged on the one "Log a call or message" page now (audit S-19), linked from the queue.
 await s.screenshot({ path: shots + '/16-queue.png', fullPage: true });
+await s.click('#pane a[href="#/calls"]'); await s.waitForSelector('#cf'); ok('log form opens', await s.isVisible('#cc'));
+await s.click('#cf button[data-next="open"]'); ok('log form validates', await s.isVisible('#cm-e'));
+await s.goBack(); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply'); ok('log form closes', (await s.locator('#cf').count()) === 0);
 await s.click(`a[href="#/queue/${rqRef}"]`); await s.waitForSelector('#rf');
 ok('request shows the guest message', (await s.textContent('.msgs')).includes('later date'));
 await s.click('[data-tpl] >> nth=2'); ok('template fills the reply', (await s.inputValue('#rm')).includes('Hi Test'));
-await s.fill('#rm', 'Hi Test, yes. Which date suits you? Seats are open on the 17th.'); await s.click('#rf button[data-wait="1"]'); await s.waitForSelector('text=Waiting for guest');
+await s.fill('#rm', 'Hi Test, yes. Which date suits you? Seats are open on the 17th.'); await s.click('#rf button[data-wait="1"]'); await s.waitForSelector('text=Waiting for the guest');
 ok('reply sets the owner', (await s.inputValue('#ho')) !== '');
 await s.fill('#rm', 'Called the guest, no answer.'); await s.check('#ri'); await s.click('#rf button[type=submit]'); await s.waitForSelector('.msgs li.internal');
 await s.selectOption('#hp', 'High'); await s.click('#hf button[type=submit]'); await s.waitForSelector('text=Saved.');
@@ -420,9 +431,12 @@ ok('guest closed the request', (await p.textContent('#fres')).includes('This req
 await s.reload(); await s.waitForSelector('#rf');
 ok('staff see it closed with a reopen button', (await s.locator('#reopen').count()) === 1 && (await s.textContent('#pane')).includes('Closed'));
 // Escalate a logged call to Approvals and see it there
-await s.click('.side >> text=Service queue'); await s.waitForSelector('#logb'); await s.click('#logb');
-await s.fill('#ln', 'Sora Tanaka'); await s.fill('#le', 'sora.tanaka@example.com'); await s.selectOption('#lc', 'Phone'); await s.fill('#lm', 'Booked by mistake, wants a full refund.');
-await s.click('#logf button[type=submit]'); await s.waitForSelector('#ef');
+await s.click('#logcall'); await s.waitForSelector('#cq');
+await s.fill('#cq', 'sora.tanaka@example.com'); await s.waitForFunction(() => !document.querySelector('#cnew').hidden || document.querySelector('[name=cg]'));
+if (await s.isVisible('#cnew')) { await s.fill('#cn', 'Sora Tanaka'); await s.fill('#ce', 'sora.tanaka@example.com'); }
+await s.selectOption('#cc', 'Phone'); await s.check('[name=co][value="Follow up"]'); await s.fill('#cm', 'Booked by mistake, wants a full refund.');
+await s.click('#cf button[data-next="open"]'); await s.waitForURL(/#\/queue\/RQ-/); await s.waitForSelector('[data-more="ef"]');
+await s.click('[data-more="ef"]'); await s.waitForSelector('#ef'); // Ask the manager sits under More actions (audit S-04)
 await s.fill('#ep', 'Full refund outside the terms'); await s.fill('#ea', '9500'); await s.fill('#er', 'Asked within the hour of booking.'); await s.click('#ef button[type=submit]'); await s.waitForSelector('text=Sent to Approvals');
 ok('escalated request waits for the manager', (await s.textContent('#pane')).includes('With the manager'));
 await s.click('.side >> text=Approvals'); await s.waitForURL(/#\/approvals/); await s.waitForSelector('#pane :text("Full refund outside the terms")', { timeout: 10000 }).catch(() => {});
@@ -473,18 +487,19 @@ ok('customer care has no This week item', (await s.locator('.side >> text=This w
 await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
 await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 await s.click('.side >> text=Tour management'); await s.waitForSelector('tbody tr');
-await s.click('tr:has-text("Siwa Oasis"):has-text("20 Dec") >> text=Open'); await s.waitForSelector('#pf');
+await s.click('tr:has-text("Siwa Oasis"):has-text("20 Dec") >> td.acts a'); await s.waitForSelector('#tb-prep');
+await s.click('#tb-prep'); await s.waitForSelector('#pf'); // the checklist is on the Preparation tab (audit S-10)
 ok('checklist not ready with blank items', (await s.textContent('#pf .chip')).includes('Not ready'));
-ok('checklist has 3 default rows', (await s.locator('#pbody tr').count()) === 3);
+ok('checklist has 3 default rows', (await s.locator('#pbody [data-row]').count()) === 3);
 for (let i = 0; i < 3; i++) { await s.selectOption(`#ps${i}`, { index: 1 }); await s.fill(`#pr${i}`, 'REF-' + i); await s.fill(`#pc${i}`, '1500'); }
-await s.click('#padd'); ok('row added', (await s.locator('#pbody tr').count()) === 4);
-await s.click('[aria-label="Remove item 4"]'); ok('row removed', (await s.locator('#pbody tr').count()) === 3);
+await s.click('#padd'); ok('row added', (await s.locator('#pbody [data-row]').count()) === 4);
+await s.click('[aria-label="Remove item 4"]'); ok('row removed', (await s.locator('#pbody [data-row]').count()) === 3);
 await s.click('#pf button[type=submit]'); await s.waitForSelector('text=Checklist saved');
 ok('checklist ready once recorded', (await s.textContent('#pf .chip')).includes('Ready') && (await s.textContent('.facts')).includes('4,500'));
 await s.screenshot({ path: shots + '/22-checklist.png', fullPage: true });
 const guestRef = (await s.textContent('.card:has(h2:text-is("Guests")) tbody tr >> nth=0 >> td >> nth=0')).trim();
 const guestEmail = (await s.textContent('.card:has(h2:text-is("Guests")) tbody tr >> nth=0 >> td >> nth=3')).split('\n')[0].trim();
-await s.click('#cxo'); await s.waitForSelector('#cxc');
+await s.click('#tb-go'); await s.click('#cxo'); await s.waitForSelector('#cxc'); // cancelling is on the Go-ahead and safety tab
 await s.click('#cf button[type=submit]'); ok('reason text required', await s.isVisible('#cxr-e'));
 await s.fill('#cxr', 'a sandstorm warning is in place'); ok('preview follows the reason', (await s.textContent('#cxp')).includes('sandstorm warning'));
 await s.click('#cf button[type=submit]'); await s.waitForSelector('text=This cannot be undone');
@@ -545,9 +560,9 @@ await p.fill('#fa', 'Still nobody at the hotel'); await p.click('#fnot'); await 
 ok('not solved goes to the office', (await p.textContent('#fres')).includes('With our team'));
 // Guide reports a problem; the office sees it under "Where to step in"
 await g.fill('#pd', 'Jeep 2 has a flat tyre, 40 minutes delay'); await g.click('#pf button[type=submit]'); await g.waitForSelector('text=With the office');
-await s.click('.side >> text=Tour management'); await s.waitForSelector('#addf'); await s.waitForSelector('tbody tr');
+await s.click('.side >> text=Tour management'); await s.waitForSelector('#addb'); await s.waitForSelector('#deptable tbody tr');
 ok('running trip shows in the list', (await s.textContent('tbody')).includes('Running'));
-await s.click('tr:has-text("Running") >> text=Open'); await s.waitForSelector('#lvh');
+await s.click('#deptable tr:has-text("Running") >> td.acts a'); await s.waitForSelector('#lvh');
 ok('office sees live day 2', (await s.textContent('#lvh')).includes('Live, day 2'));
 ok('step in lists the problem and the request', (await s.textContent('#pane')).includes('flat tyre') && (await s.textContent('#pane')).includes('Where to step in'));
 await s.screenshot({ path: shots + '/28-staff-live-trip.png', fullPage: true });
@@ -558,35 +573,14 @@ await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
 await p.fill('#rf', refFromGuide[0]); await p.fill('#em', 'road.guest@example.com'); await p.click('#f button[type=submit]'); await p.waitForSelector('#prh');
 ok('guest sees 1 of 8 stops done', (await p.textContent('#res')).includes('1 of 8'));
 await p.screenshot({ path: shots + '/29-guest-progress.png', fullPage: true });
-// Database browser: the reviewer sees only the database, view only; the managing director has it in his menu
-const d = await newPage(1440, 900); await d.goto(base + '/staff.html');
-await d.fill('#em', 'reviewer@auctours.example'); await d.fill('#pw', process.env.E2E_RV_PW); await d.click('button[type=submit]'); await d.waitForSelector('.dbtile');
-ok('reviewer lands on Database', (await d.textContent('#pane h1')) === 'Database' && d.url().endsWith('#/database'));
-ok('reviewer menu has only Database', (await d.locator('.side a').count()) === 1);
-ok('sign-in tokens not listed', !(await d.textContent('#pane')).includes('staff_session'));
-await d.screenshot({ path: shots + '/30-database-tables.png', fullPage: true });
-await d.goto(base + '/staff.html#/departures'); await d.waitForSelector('.dbtile');
-ok('reviewer sent back to Database from other pages', d.url().endsWith('#/database'));
-await d.click('.dbtile:has-text("booking_traveller")'); await d.waitForSelector('table.dbrows');
-ok('table shows columns and links', (await d.textContent('#pane')).includes('Links to') && (await d.locator('a:has-text("booking") >> nth=0').count()) > 0);
-await d.click('.dbtile >> nth=0').catch(() => {});
-await d.goto(base + '/staff.html#/database/staff'); await d.waitForSelector('table.dbrows');
-ok('password hashes hidden', (await d.textContent('table.dbrows')).includes('Hidden') && !(await d.textContent('table.dbrows')).includes('$2'));
-await d.goto(base + '/staff.html#/database/tour'); await d.waitForSelector('table.dbrows');
-await d.fill('#dbq', 'Siwa'); await d.click('#dbs button[type=submit]'); await d.waitForSelector('#dbn:has-text("matching")');
-ok('search filters rows', (await d.locator('table.dbrows tbody tr').count()) >= 1 && (await d.textContent('table.dbrows tbody')).includes('Siwa'));
-await d.screenshot({ path: shots + '/31-database-table.png', fullPage: true });
-await d.goto(base + '/staff.html#/database/booking'); await d.waitForSelector('table.dbrows');
-const tl = d.locator('table.dbrows tbody tr >> nth=0 >> a[title^="Open in trip"]'); await tl.click(); await d.waitForSelector('h1:has-text("trip")'); await d.waitForSelector('table.dbrows');
-ok('a link opens the row it points to', (await d.locator('table.dbrows tbody tr').count()) === 1);
-await d.goto(base + '/staff.html#/database/booking'); await d.waitForSelector('nav[aria-label=Pages]');
-await d.click('text=Next ›'); await d.waitForSelector('text=Page 2 of');
-ok('paging works', (await d.textContent('#dbn')).startsWith('26 to'));
-ok('no edit controls on Database', (await d.locator('#pane input:not(#dbq), #pane textarea, #pane select').count()) === 0);
+// The Database page is retired (6 Dec): the reviewer account cannot sign in to the console any more.
+const d = await newPage(1440, 900); await d.goto(base + '/staff.html'); await d.waitForSelector('#em');
+await d.fill('#em', 'reviewer@auctours.example'); await d.fill('#pw', process.env.E2E_RV_PW); await d.click('button[type=submit]'); await d.waitForSelector('.note.bad');
+ok('reviewer sign-in refused', (await d.textContent('#msg')).includes('This account has no console access.') && (await d.locator('.side').count()) === 0);
 await d.close();
 await s.click('#acctb'); await s.click('#out').catch(() => {}); await s.waitForSelector('#em').catch(() => {});
 await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
-ok('managing director has Database in the menu', (await s.locator('.side >> text=Database').count()) === 1);
+ok('managing director has no Database in the menu', (await s.locator('.side >> text=Database').count()) === 0);
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 for (const r of results) console.log(r.join('  '));

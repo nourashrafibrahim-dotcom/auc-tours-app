@@ -32,7 +32,7 @@ ok('side menu shows the queue count', /\d+/.test(await s.textContent('.side a[hr
 
 // Phone call log: look up a guest by number, save and log another
 await s.click('#logcall'); await s.waitForSelector('#cq');
-ok('call log opens with the lookup focused', (await s.evaluate(() => document.activeElement.id)) === 'cq' && (await s.textContent('h1')) === 'Log a phone call');
+ok('call log opens with the lookup focused', (await s.evaluate(() => document.activeElement.id)) === 'cq' && (await s.textContent('h1')) === 'Log a call or message');
 await s.fill('#cq', '07700 900123'); await s.waitForSelector('#cd :text("Hannah Clarke")');
 ok('lookup by phone shows the guest, bookings and earlier contacts', (await s.textContent('#cd')).includes('AT-4182') && (await s.textContent('#cd')).includes('Earlier contacts') && (await s.textContent('#cd')).includes('Manchester'));
 ok('the booking to link is picked', (await s.inputValue('#cb')) === 'AT-4182' && await s.isHidden('#cnew'));
@@ -61,7 +61,8 @@ ok('template with [brackets] is blocked', (await s.textContent('#rm-e')) === 'Re
 await s.fill('#rm', 'Hi Tess, yes: pick-up from your Cairo hotel is included.'); await s.click('#rs1'); await s.waitForSelector('.chips :text("Replied")');
 ok('plain Send marks it replied, not waiting', (await s.inputValue('#hs')) === 'Replied');
 await s.selectOption('#hs', 'Waiting'); await s.click('#hf button[type=submit]'); await s.waitForSelector('text=Saved.');
-ok('status select saves', (await s.textContent('.chips')).includes('Waiting for guest'));
+ok('status select saves', (await s.textContent('.chips')).includes('Waiting for the guest'));
+await s.click('[data-more="bf"]'); // Link to a booking sits under More actions (audit S-04)
 await s.fill('#bref', 'AT-4182'); await s.click('#bf button[type=submit]'); await s.waitForSelector('#bok');
 ok('another guest\'s booking needs a confirmation', (await s.textContent('#bconf')).includes('Hannah Clarke') && (await s.textContent('#bf button[type=submit]')) === 'Link anyway');
 await s.click('#bf button[type=submit]'); ok('the box must be ticked', await s.isVisible('#bok-e'));
@@ -78,13 +79,13 @@ await s.goto(base + '/staff.html#/queue/' + hc.reference); await s.waitForSelect
 ok('guest card: from, trips with us, earlier requests', (await pane()).includes('Manchester, United Kingdom') && (await pane()).includes('Trips with us') && (await pane()).includes('Earlier requests'));
 
 // Queue search
-await s.click('.side a[href="#/queue"]'); await s.waitForSelector('#qs');
-await s.fill('#qs', mail); ok('search by email finds the request', (await s.locator('#qlist tbody tr').count()) === 1 && (await s.textContent('#qlist')).includes('Tess Ticket'));
-await s.fill('#qs', hc.reference); ok('search by reference', (await s.locator('#qlist tbody tr').count()) === 1);
-await s.fill('#qs', 'zzzz-nothing'); ok('no match says so', (await s.textContent('#qlist')).includes('No requests match'));
-await s.fill('#qs', 'Hannah'); await s.screenshot({ path: shots + '/s4-queue-search.png', fullPage: true });
+await s.click('.side a[href="#/queue"]'); await s.waitForSelector('#q-q');
+await s.fill('#q-q', mail); ok('search by email finds the request', (await s.locator('#q-list tbody tr').count()) === 1 && (await s.textContent('#q-list')).includes('Tess Ticket'));
+await s.fill('#q-q', hc.reference); ok('search by reference', (await s.locator('#q-list tbody tr').count()) === 1);
+await s.fill('#q-q', 'zzzz-nothing'); ok('no match says so', (await s.textContent('#q-list')).includes('No requests match'));
+await s.fill('#q-q', 'Hannah'); await s.screenshot({ path: shots + '/s4-queue-search.png', fullPage: true });
 ok('no Health view without health access', (await s.locator('[data-v="health"]').count()) === 0);
-await s.fill('#qs', '');
+await s.fill('#q-q', '');
 
 // Recovery case from a low score
 const fb = await api('POST', '/bookings/AT-4104/feedback', { email: 'ana.lopez@example.com', score: 2, comments: 'The jeep step was too high and nobody helped.' });
@@ -119,10 +120,10 @@ const linaId = (await api('GET', '/staff/admin/staff', null, hassan)).body.staff
 await api('PUT', `/staff/admin/staff/${linaId}`, { health_access: true, health_confirmed: true }, hassan);
 const hq = await api('POST', '/health-questions', { name: 'Health Asker', email: `hq.${uniq}@example.com`, topic: 'Something else', question: 'Is the hot sand safe after knee surgery last year?', consent: true });
 await s.goto(base + '/staff.html#/queue'); await s.waitForSelector('[data-v="health"]');
-await s.click('[data-v="health"]'); await s.waitForSelector('#qlist :text("details hidden")');
-ok('Health view lists questions with details hidden', (await s.textContent('#qlist')).includes('Health Asker') && !(await pane()).includes('knee surgery'));
+await s.click('[data-v="health"]'); await s.waitForSelector('#q-list :text("details hidden")');
+ok('Health view lists questions with details hidden', (await s.textContent('#q-list')).includes('Health Asker') && !(await pane()).includes('knee surgery'));
 await s.screenshot({ path: shots + '/s7-queue-health.png', fullPage: true });
-await s.click(`#qlist a[href="#/health/${hq.body.reference}"]`); await s.waitForSelector(`#q-${hq.body.reference}`);
+await s.click(`#q-list a[href="#/health/${hq.body.reference}"]`); await s.waitForSelector(`#q-${hq.body.reference}`);
 ok('Open goes to that health question', (await s.evaluate(() => document.activeElement.id)) === 'q-' + hq.body.reference && (await s.textContent(`#q-${hq.body.reference}`)).includes('knee surgery'));
 await api('PUT', `/staff/admin/staff/${linaId}`, { health_access: false }, hassan);
 

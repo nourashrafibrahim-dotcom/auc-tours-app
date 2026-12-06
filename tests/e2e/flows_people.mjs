@@ -98,11 +98,10 @@ await s.screenshot({ path: shots + '/p7-staff-settings.png', fullPage: true });
 const lt = (await call('POST', '/staff/login', { email: 'lina.emad@auctours.example', password: 'lina-new-pass-' + U })).body.token;
 ok('new password signs in', !!lt);
 ok('changed back', (await call('POST', '/staff/me/password', { current_password: 'lina-new-pass-' + U, new_password: process.env.E2E_CC_PW }, lt)).status === 200);
-// The reviewer reaches My settings too.
+// The reviewer account has no console access since the Database page was retired (6 Dec), so no My settings either.
 const r = await newPage(1440, 900); await r.goto(base + '/staff.html'); await r.waitForSelector('#em');
-await r.fill('#em', 'reviewer@auctours.example'); await r.fill('#pw', process.env.E2E_RV_PW); await r.click('button[type=submit]'); await r.waitForSelector('.dbtile');
-await r.click('#acctb'); await r.click('#acctm a[href="#/me"]'); await r.waitForSelector('#mpf');
-ok('reviewer opens My settings', r.url().endsWith('#/me') && (await r.locator('.side a').count()) === 1);
+await r.fill('#em', 'reviewer@auctours.example'); await r.fill('#pw', process.env.E2E_RV_PW); await r.click('button[type=submit]'); await r.waitForSelector('.note.bad');
+ok('reviewer cannot sign in to reach My settings', (await r.textContent('#msg')).includes('This account has no console access.') && (await r.locator('#mpf').count()) === 0);
 await r.close();
 
 // ---------- Traveller app ----------

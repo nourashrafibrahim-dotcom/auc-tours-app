@@ -187,7 +187,7 @@ function riskCard(d) {
       <span class="small">${num(t.booked)} of ${num(t.min_travellers)} booked, ${num(t.short_by)} short</span>
       ${t.decide_now ? '<span class="chip red">Decide now</span>' : `<span class="chip grey">Cut-off ${short(t.check_date)}</span>`}</li>`).join('')}</ul>`
       : '<p class="muted">No departure in the next 30 days is below its minimum.</p>'}
-    <a class="small" href="#/departures?view=below">See all below their minimum in Tour management</a></section>`;
+    <a class="small" href="#/departures?min=1">See all below their minimum in Tour management</a></section>`;
 }
 
 function rankCard(d) {
@@ -215,8 +215,8 @@ function page(d, f) {
   const c = d.kpis.current, none = !c.departures && !c.departures_cancelled;
   const plot = d.series.some((x) => x.departures || x.revenue || x.profit);
   return `<div class="dash" data-dash="${esc(location.hash)}">
-  <div class="row spread"><div class="stack-s"><h1>Dashboard</h1><p class="muted">Which tours do well, how guests score them, and what the business keeps.</p></div>
-    <a class="btn ghost" href="#/week">This week's service summary</a></div>
+  <div class="row spread phead"><h1>Dashboard</h1><a class="btn ghost" href="#/week">This week's service summary</a></div>
+  <p class="muted">Which tours do well, how guests score them, and what the business keeps.</p>
   ${filterBar(f, d)}
   ${none ? `<p class="note" role="status" id="dempty">No departures started in this range${d.type ? ` for ${d.type} tours` : ''}. Choose a longer range to see figures.</p>` : ''}
   <section class="card" aria-labelledby="dk-k"><h2 id="dk-k" class="sr">Key figures</h2>${tiles(d)}</section>

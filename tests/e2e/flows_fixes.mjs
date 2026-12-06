@@ -1,6 +1,6 @@
 // Click-through for the fixes from the code review and the re-audit of 6 Dec: account claim with a booking reference,
-// health consent label, no WhatsApp or email promises, staff "Keep me signed in" and console date, health data in the
-// database browser, "Started without a go-ahead", weather and safety check, no at-risk notice on a running trip,
+// health consent label, no WhatsApp or email promises, staff "Keep me signed in" and console date,
+// "Started without a go-ahead", weather and safety check, no at-risk notice on a running trip,
 // checklist item width, This week (run-anyway label, last week's summary), approvals paying a refund on a trip that ran,
 // queue links, priority and "Take over now", guest since, review draft hint, guide app on a finished trip, stale pages.
 // Usage: node tests/e2e/flows_fixes.mjs [baseUrl] [shotsDir]. Needs a fresh database with tests/e2e/running_trip.sql,
@@ -22,7 +22,7 @@ const signIn = async (pg, email, pw, keep = false) => { await pg.goto(base + '/s
 // Fixtures only a past date needs (the API never makes a departure that starts today).
 const psql = (q) => execFileSync('psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-d', process.env.TEST_DB || 'auc_tours_test', '-c', q], { encoding: 'utf8' });
 const U = Date.now().toString(36);
-const MD_PW = process.env.E2E_MD_PW, CC_PW = process.env.E2E_CC_PW, GD_PW = process.env.E2E_GD_PW, RV_PW = process.env.E2E_RV_PW;
+const MD_PW = process.env.E2E_MD_PW, CC_PW = process.env.E2E_CC_PW, GD_PW = process.env.E2E_GD_PW;
 
 try {
   const md = await staffToken('hassan.omar@auctours.example', MD_PW), gd = await staffToken('karim.mansour@auctours.example', GD_PW);
@@ -63,15 +63,8 @@ try {
   ok('sign-in has "Keep me signed in", unticked', await s.isVisible('#keep') && !(await s.isChecked('#keep')) && (await s.textContent('label:has(#keep)')).includes('Keep me signed in on this computer'));
   ok('header says Staff console and today', /^Staff console · \w{3} \d{1,2} \w{3}$/.test((await s.textContent('.consoleday')).trim()), await s.textContent('.consoleday'));
   await s.screenshot({ path: shots + '/f3-staff-signin.png' });
-  await signIn(s, 'reviewer@auctours.example', RV_PW);
+  await signIn(s, 'lina.emad@auctours.example', CC_PW); // the reviewer account that stood here has no console access since 6 Dec
   ok('unticked: this tab only', await s.evaluate(() => !!sessionStorage.getItem('auc-staff') && !localStorage.getItem('auc-staff')));
-  // Database browser: the reviewer never sees who asked a health question or what about.
-  const hq = await call('POST', '/health-questions', { topic: 'Medication and travel', question: 'Can I travel with insulin?', name: 'Hidden Asker', email: `hidden.${U}@example.com`, consent: true });
-  ok('a health question to hide', hq.status === 201, JSON.stringify(hq.body));
-  await s.goto(base + '/staff.html#/database/health_question'); await s.waitForSelector('.dbrows');
-  const dbText = await s.textContent('.dbrows');
-  ok('reviewer: asker and topic hidden', dbText.includes('Health team only') && !dbText.includes('Hidden Asker') && !dbText.includes('Medication and travel') && dbText.includes(hq.body.reference));
-  await s.screenshot({ path: shots + '/f4-db-health-masked.png', fullPage: true });
   await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
   await signIn(s, 'hassan.omar@auctours.example', MD_PW, true);
   ok('ticked: kept on this computer', await s.evaluate(() => !!localStorage.getItem('auc-staff') && !sessionStorage.getItem('auc-staff')));
@@ -107,14 +100,14 @@ try {
   await s.screenshot({ path: shots + '/f7-started-departure.png', fullPage: true });
   // Running trip (fixture): no "Trip at risk".
   const running = deps.find((d) => d.guide === 'Karim Mansour' && d.start_date < new Date().toISOString().slice(0, 10) && d.end_date >= new Date().toISOString().slice(0, 10));
-  await s.goto(base + `/staff.html#/departures/${running.trip_id}`); await s.waitForSelector('#sff');
+  await s.goto(base + `/staff.html#/departures/${running.trip_id}?tab=go`); await s.waitForSelector('#sff'); // the safety check is on the Go-ahead and safety tab
   ok('running trip: no "Trip at risk" card', (await s.locator('#rkh').count()) === 0 && (await s.locator('#sff').count()) === 1);
 
   // ---------- Weather and safety check (customer care) and the checklist item width ----------
   const c = await newPage();
   await signIn(c, 'lina.emad@auctours.example', CC_PW);
   const future = deps.find((d) => d.status === 'Open' && d.start_date > new Date().toISOString().slice(0, 10) && (!soon || d.trip_id !== soon.trip_id));
-  await c.goto(base + `/staff.html#/departures/${future.trip_id}`); await c.waitForSelector('#sff');
+  await c.goto(base + `/staff.html#/departures/${future.trip_id}?tab=go`); await c.waitForSelector('#sff');
   ok('safety check card, not checked yet', (await c.textContent('.card:has(#sfh) .chip')).includes('Not checked yet'));
   await c.check('input[name="sfs"][value="Watch"]'); await c.click('#sff button[type=submit]');
   ok('Watch needs a note', await c.isVisible('#sfn-e'));
@@ -122,20 +115,20 @@ try {
   const sf = await c.textContent('.card:has(#sfh)');
   ok('Watch saved with who and when, suggests the at-risk notice', sf.includes('Watch, checked') && sf.includes('by Lina Emad') && sf.includes('ask the managing director to post the at-risk notice'));
   await c.locator('#sff').scrollIntoViewIfNeeded(); await c.screenshot({ path: shots + '/f8-safety-watch.png' });
-  await c.selectOption('#pt0', 'Accommodation');
+  await c.click('#tb-prep'); await c.selectOption('#pt0', 'Accommodation');
   const sel = await c.evaluate(() => { const x = document.querySelector('#pt0'); return { w: x.getBoundingClientRect().width }; });
   ok('checklist item select fits "Accommodation"', sel.w >= 165, JSON.stringify(sel));
   await c.locator('#pf').scrollIntoViewIfNeeded(); await c.screenshot({ path: shots + '/f9-checklist-item.png' });
 
   // ---------- Queue: booking link, High priority, take over from the guide; guest since; review hint ----------
-  await c.goto(base + '/staff.html#/queue'); await c.waitForSelector('#qlist table');
+  await c.goto(base + '/staff.html#/queue'); await c.waitForSelector('#q-list table');
   const r1 = c.locator('tr:has(a[aria-label^="Open RQ-7301,"])'), r2 = c.locator('tr:has(a[aria-label^="Open RQ-7302,"])');
   ok('seeded approvals show their trip', !(await r1.textContent()).includes('No booking linked') && !(await r2.textContent()).includes('No booking linked'));
   ok('seeded refund and remedy are High', (await r1.textContent()).includes('High') && (await r2.textContent()).includes('High'));
   const road = (await call('GET', '/guide/today', null, gd)).body;
   const roadRef = road.guests[0].reference;
   const rq = await call('POST', '/requests', { name: 'Road Guest', email: 'road.guest@example.com', topic: 'Problem during my trip', message: 'The jeep has not come to the hotel yet.', booking_reference: roadRef });
-  await c.goto(base + '/staff.html#/queue'); await c.click('[data-v="trip"]'); await c.waitForSelector(`[data-take="${rq.body.reference}"]`);
+  await c.goto(base + '/staff.html#/queue?view=trip'); await c.click('[data-v="trip"]'); // a new address, so the queue loads again with the new request await c.waitForSelector(`[data-take="${rq.body.reference}"]`);
   const row = c.locator(`tr:has([data-take="${rq.body.reference}"])`);
   ok('during the trip: the guide\'s answer countdown', /Trip guide, \d+ min left to answer/.test(await row.textContent()));
   await c.screenshot({ path: shots + '/f10-queue-take-over.png', fullPage: true });

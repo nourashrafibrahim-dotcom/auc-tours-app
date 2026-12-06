@@ -61,7 +61,7 @@ test('only the managing director opens the dashboard', async () => {
   assert.equal((await call('GET', '/api/staff/dashboard')).status, 401);
   assert.equal((await call('GET', '/api/staff/dashboard', null, cc)).status, 403, 'customer care');
   assert.equal((await call('GET', '/api/staff/dashboard', null, guide)).status, 403, 'guide');
-  assert.equal((await call('GET', '/api/staff/dashboard', null, reviewer)).status, 403, 'reviewer');
+  assert.equal(reviewer, undefined, 'the reviewer cannot sign in at all since 6 Dec');
   assert.equal((await call('GET', '/api/staff/dashboard', null, md)).status, 200);
 });
 

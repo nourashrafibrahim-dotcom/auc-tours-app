@@ -34,7 +34,7 @@ begin
   -- Minimums, settings, templates, approvals.
   if (select string_agg(code||min_travellers, ',' order by code) from tour) <> 'he3,si4,wb6' then raise exception 'minimums'; end if;
   if (select count(*) from setting) <> 16 then raise exception 'settings'; end if;
-  if (select count(*) from message_template) <> 15 then raise exception 'templates (7 sample + gcanc + trefund + survey + survey2 + xrefund + risk + cancr + tmove)'; end if;
+  if (select count(*) from message_template) <> 16 then raise exception 'templates (7 sample + gcanc + trefund + survey + survey2 + xrefund + risk + cancr + tmove + qsorry)'; end if;
   if (select count(*) from request where approval_status='Waiting') <> 2 then raise exception 'approvals'; end if;
   -- Every table has row level security on.
   select count(*) into n from pg_tables where schemaname=current_schema() and not rowsecurity;

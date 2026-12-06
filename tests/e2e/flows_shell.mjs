@@ -22,7 +22,9 @@ const loaded = (pg) => pg.waitForFunction(() => document.querySelector('#pane h1
 // Opens a page from the rail and waits until that page (not the one before it) has finished loading.
 const openFromMenu = async (pg, k) => {
   await pg.click(`.side a[data-k="${k}"]`);
-  await pg.waitForFunction((k) => { const a = document.querySelector('.side a[aria-current="page"]'); return a && (k === 'dashboard' || (a.dataset.k === k && location.hash === '#/' + k)) && document.querySelector('#pane h1') && !document.querySelector('#pane .loading'); }, k, { timeout: 15000 });
+  await pg.waitForFunction((k) => { const a = document.querySelector('.side a[aria-current="page"]'); return a && (k === 'dashboard' || (a.dataset.k === k && location.hash === '#/' + k)) && document.querySelector('#pane h1') && !document.querySelector('#pane .loading') && !document.querySelector('[data-dash].busy'); }, k, { timeout: 15000 });
+  // Choosing the page you are on loads it again: wait for that to settle too.
+  await pg.waitForTimeout(150); await pg.waitForFunction(() => !document.querySelector('#pane .loading') && !document.querySelector('[data-dash].busy'), null, { timeout: 15000 });
 };
 const noScroll = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const tipText = (pg) => pg.textContent('.tip');
@@ -34,7 +36,7 @@ const walkTips = async (pg) => {
   return seen;
 };
 // The page's one-line description sits right under its title.
-const hasLede = (pg) => pg.evaluate(() => !!document.querySelector('#pane > h1 + p.muted, #pane > .row:has(> h1) + p.muted'));
+const hasLede = (pg) => pg.evaluate(() => !!document.querySelector('#pane > h1 + p.muted, #pane > .row:has(> h1) + p.muted, #pane .phead + p.muted'));
 // A page that failed to open shows only an error notice where the page should be.
 const paneBroken = (pg) => pg.evaluate(() => { const p = document.querySelector('#pane'); return !p || !!p.querySelector(':scope > .note.bad:first-child'); });
 const PW = { md: process.env.E2E_MD_PW, cc: process.env.E2E_CC_PW, ht: process.env.E2E_HT_PW, gd: process.env.E2E_GD_PW, rv: process.env.E2E_RV_PW };
@@ -90,7 +92,8 @@ try {
   ok('tooltip on keyboard focus', await m.isVisible('.side a[data-k="reviews"] .lbl'));
   await m.keyboard.press('ArrowUp'); await m.keyboard.press('ArrowUp');
   ok('arrow up moves back', await m.evaluate(() => document.activeElement.dataset.k === 'approvals'));
-  await m.keyboard.press('Enter'); await m.waitForURL(/#\/approvals/); await loaded(m);
+  // Waits for the new page itself: the address changes a moment before the page is drawn.
+  await m.keyboard.press('Enter'); await m.waitForURL(/#\/approvals/); await m.waitForSelector('#ap-q'); await loaded(m);
   ok('Enter opens the page and marks it current', (await m.getAttribute('.side a[data-k="approvals"]', 'aria-current')) === 'page');
   await m.keyboard.press('Tab');
   await m.click('#railt');
@@ -117,7 +120,7 @@ try {
 
   // Every page in the menu opens, with a one-line description, and no horizontal scroll at 1440.
   const mdPages = await m.$$eval('.side a', (as) => as.map((a) => a.dataset.k));
-  ok('md: every page in the menu, in groups', JSON.stringify(mdPages) === JSON.stringify(['dashboard', 'week', 'approvals', 'queue', 'reviews', 'departures', 'design', 'settings', 'database']), mdPages.join(','));
+  ok('md: every page in the menu, in groups', JSON.stringify(mdPages) === JSON.stringify(['dashboard', 'week', 'approvals', 'queue', 'reviews', 'departures', 'design', 'settings']), mdPages.join(','));
   for (const k of mdPages) {
     await openFromMenu(m, k);
     const st = [!(await paneBroken(m)), await hasLede(m), await noScroll(m)];
@@ -129,10 +132,10 @@ try {
     ok(`md: Admin settings, ${v}`, !(await paneBroken(m)) && (await m.getAttribute('.side a[data-k="settings"]', 'aria-current')) === 'page');
   }
   await m.click('#logcall'); await m.waitForSelector('#cq');
-  ok('md: Log a call opens the call log', (await m.textContent('#pane h1')) === 'Log a phone call' && await hasLede(m));
+  ok('md: Log a call opens the call log', (await m.textContent('#pane h1')) === 'Log a call or message' && await hasLede(m));
   await m.click('#acctb'); await m.click('#acctm a[href="#/me"]'); await m.waitForSelector('#mpf');
   ok('md: My settings from the account menu', (await m.textContent('#pane h1')) === 'My settings' && await hasLede(m));
-  await m.click('.side a[data-k="queue"]'); await m.waitForSelector('#qs');
+  await m.click('.side a[data-k="queue"]'); await m.waitForSelector('#q-q');
   ok('service queue: Log a phone call is a main button in its header', (await m.getAttribute('#pane a[href="#/calls"]', 'class')) === 'btn');
 
   // ---------- Managing director at 1024: starts as icons, no horizontal scroll ----------
@@ -156,14 +159,14 @@ try {
   ok('cc: tips start', await waitTip(c));
   ok('cc: first tip is the service queue', (await tipText(c)).includes('service queue') && (await c.textContent('.tip-c')).trim() === 'Tip 1 of 5');
   await c.click('.tip [data-t=next]');
-  ok('cc: second tip is Log a call', (await tipText(c)).includes('phone call'));
+  ok('cc: second tip is Log a call', (await tipText(c)).includes('Log it'));
   await c.screenshot({ path: shots + '/sh08-cc-tip-call.png' });
   ok('cc: five tips', (await walkTips(c)).length === 4);
   await openFromMenu(c, 'queue');
-  ok('cc: the queue shows its own tip the first time', await waitTip(c) && (await tipText(c)).includes('who it waits on'));
+  ok('cc: the queue shows its own tip the first time', await waitTip(c) && (await tipText(c)).includes('whose turn it is'));
   await c.screenshot({ path: shots + '/sh09-cc-queue-tip.png' });
   await walkTips(c);
-  const firstReq = c.locator('#qlist a[href^="#/queue/"]').first();
+  const firstReq = c.locator('#q-list a[href^="#/queue/"]').first();
   if (await firstReq.count()) {
     await firstReq.click(); await c.waitForSelector('#rf');
     ok('cc: a request page shows the reply templates tip', await waitTip(c) && (await tipText(c)).includes('template'));
@@ -173,7 +176,7 @@ try {
   ok('cc: no admin pages in the menu', !ccPages.includes('settings') && !ccPages.includes('week') && !ccPages.includes('database') && ccPages.includes('queue'), ccPages.join(','));
   for (const k of ccPages) { await openFromMenu(c, k); ok(`cc: ${k} opens from the menu`, !(await paneBroken(c)) && await hasLede(c) && await noScroll(c)); }
   await c.click('#logcall'); await c.waitForSelector('#cq');
-  ok('cc: Log a call reaches the call log', (await c.textContent('#pane h1')) === 'Log a phone call');
+  ok('cc: Log a call reaches the call log', (await c.textContent('#pane h1')) === 'Log a call or message');
   await signOut(c); await c.fill('#em', 'lina.emad@auctours.example'); await c.fill('#pw', PW.cc); await c.click('#f button[type=submit]'); await c.waitForSelector('.side'); await c.waitForTimeout(1000);
   ok('cc: tips do not show at the next sign-in', (await c.locator('.tip').count()) === 0);
   await c.setViewportSize({ width: 1024, height: 768 }); await c.reload(); await c.waitForSelector('.side'); await loaded(c);
@@ -196,15 +199,12 @@ try {
     ok('health team: no horizontal scroll', await noScroll(h));
   }
 
-  // ---------- Reviewer: Database only, own tips ----------
+  // ---------- Reviewer: no console access since the Database page was retired (6 Dec) ----------
   if (PW.rv) {
     const r = await newPage(1024, 768);
-    await signIn(r, 'reviewer@auctours.example', PW.rv);
-    ok('reviewer: tips start', await waitTip(r) && (await tipText(r)).includes('database'));
-    ok('reviewer: four tips', (await walkTips(r)).length === 4);
-    ok('reviewer: Database only, no Log a call', (await r.locator('.side a').count()) === 1 && (await r.locator('#logcall').count()) === 0);
-    await r.click('#acctb'); await r.click('#acctm a[href="#/me"]'); await r.waitForSelector('#mpf');
-    ok('reviewer: My settings from the account menu', (await r.textContent('#pane h1')) === 'My settings' && await noScroll(r));
+    await r.goto(base + '/staff.html'); await r.waitForSelector('#em');
+    await r.fill('#em', 'reviewer@auctours.example'); await r.fill('#pw', PW.rv); await r.click('#f button[type=submit]'); await r.waitForSelector('.note.bad');
+    ok('reviewer: sign-in refused, no menu, no tips', (await r.textContent('#msg')).includes('This account has no console access.') && (await r.locator('.side, .tip').count()) === 0);
   }
 
   // ---------- Guide app on a phone ----------

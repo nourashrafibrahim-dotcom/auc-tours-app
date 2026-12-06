@@ -118,8 +118,8 @@ try {
   const c = await newPage();
   await signIn(c, 'lina.emad@auctours.example', CC_PW);
   ok('customer care: no Dashboard in the menu', (await c.locator('.side a[data-k="dashboard"]').count()) === 0);
-  await c.evaluate(() => { location.hash = '#/dashboard'; }); await c.waitForFunction(() => location.hash === '#/departures');
-  ok('customer care: the address goes to Tour management', !(await c.locator('[data-dash]').count()));
+  await c.evaluate(() => { location.hash = '#/dashboard'; }); await c.waitForFunction(() => location.hash === '#/queue');
+  ok('customer care: the address goes to her home page, the service queue', !(await c.locator('[data-dash]').count()));
   await c.close();
 } catch (e) { ok('flow ran to the end', false, e.message.split('\n')[0]); }
 ok('no browser dialogs', dialogs.length === 0, dialogs.join(' | '));

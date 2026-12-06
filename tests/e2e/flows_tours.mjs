@@ -6,7 +6,10 @@ const base = process.argv[2] || 'http://localhost:3000', shots = process.argv[3]
 const results = []; const ok = (name, cond, extra = '') => { results.push([cond ? 'PASS' : 'FAIL', name, extra]); };
 const browser = await chromium.launch();
 const errors = [];
-const newPage = async (w = 1440, h = 900) => { const p = await browser.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', (e) => errors.push(e.message)); await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort()); return p; };
+const newPage = async (w = 1440, h = 900) => { const p = await browser.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', (e) => errors.push(e.message));
+  // First-run tips are checked in flows_shell.mjs; here they must not cover the cancel form.
+  await p.addInitScript(() => { for (const e of ['hassan.omar', 'lina.emad']) localStorage.setItem(`auc-staff-tips:${e}@auctours.example`, JSON.stringify({ console: 1, off: 1 })); });
+  await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort()); return p; };
 const signIn = async (pg, email, pw) => { await pg.goto(base + '/staff.html'); await pg.waitForSelector('#em'); await pg.fill('#em', email); await pg.fill('#pw', pw); await pg.click('button[type=submit]'); await pg.waitForSelector('.side'); };
 const plus = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const guestOf = async (pg) => { // first confirmed guest on an open departure page: reference and email
@@ -46,11 +49,13 @@ try {
   ok('picker closes with Escape', (await s.locator('#gpick').count()) === 0);
 
   // Below-minimum view (the weekly summary links here)
-  await s.goto(base + '/staff.html#/departures?view=below'); await s.waitForSelector('h2:text("Departures below their minimum")');
-  ok('below-minimum view', (await s.locator('tbody tr').count()) >= 1 && (await s.textContent('tbody')).includes('Below minimum'));
+  // The old address turns on the visible "Below minimum" filter (audit S-08).
+  await s.goto(base + '/staff.html#/departures?view=below'); await s.waitForSelector('#deptable tbody tr');
+  ok('below-minimum view', await s.isChecked('.fbar [data-fk="min"]') && (await s.locator('#deptable tbody tr').count()) >= 1 && (await s.textContent('#deptable tbody')).includes('Below minimum'));
 
   // A departure below its minimum: "at risk" notice, then cancel with a refund only and a chosen deadline
-  await s.click('tbody tr >> nth=0 >> a:text("Open")'); await s.waitForSelector('#rkf');
+  await s.click('#deptable tbody tr >> nth=0 >> td.acts a'); await s.waitForSelector('#tb-go');
+  await s.click('#tb-go'); await s.waitForSelector('#rkf'); // notices and cancelling are on the Go-ahead and safety tab (audit S-10)
   const g1 = await guestOf(s);
   await s.click('#rkf button[type=submit]'); ok('notice needs a message', await s.isVisible('#rkt-e'));
   await s.fill('#rkt', 'There is a sandstorm watch for these dates. We decide by Wednesday 18:00 and tell you here.');
@@ -78,8 +83,8 @@ try {
   await p.screenshot({ path: shots + '/tours-5b-guest-refund-only.png', fullPage: true }); await p.close();
 
   // Move a whole departure to a new date
-  await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('tbody tr');
-  await s.click('tbody tr:has-text("Siwa Oasis") >> nth=-1 >> a:text("Open")'); await s.waitForSelector('#cxo');
+  await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('#deptable tbody tr');
+  await s.click('#deptable tbody tr:has-text("Siwa Oasis") >> nth=-1 >> td.acts a'); await s.waitForSelector('#tb-go'); await s.click('#tb-go'); await s.waitForSelector('#cxo');
   const from = (await s.textContent('h1')).trim();
   await s.click('#cxo'); await s.check('input[name="cxa"][value="move"]');
   ok('move hides the cancel offers', await s.isHidden('#cxcancel') && await s.isVisible('#cxmove'));
@@ -89,7 +94,7 @@ try {
   await s.screenshot({ path: shots + '/tours-6-move.png', fullPage: true });
   await s.click('#cxs'); await s.waitForSelector('text=This cannot be undone'); await s.click('#cxs'); await s.waitForSelector('#cch:text("Moved")');
   ok('departure moved', (await s.textContent('#pane')).includes('Every confirmed booking moved to'), from);
-  await s.click('.card:has(#cch) a[href^="#/departures/"]'); await s.waitForSelector('#gf');
+  await s.click('.card:has(#cch) a[href^="#/departures/"]'); await s.waitForSelector('#tb-guide'); await s.click('#tb-guide'); await s.waitForSelector('#gf');
   ok('new departure opens with its guests', (await s.textContent('h1')).includes('Siwa Oasis') && (await s.locator('.card:has(h2:text-is("Guests")) tbody tr').count()) >= 0);
 
   // Tour design: filter tabs, live checklist, move stops, discard edits, publish, retire and restore
@@ -113,7 +118,7 @@ try {
   await s.click('#addrow'); await s.fill('#dl2', 'Day 2'); await s.fill('#dt2', 'Magic Lake'); await s.click('[aria-label="Move stop 3 up"]');
   ok('stops in order after moving', (await s.inputValue('#dt1')) === 'Magic Lake' && (await s.inputValue('#dt2')) === 'Back to Cairo');
   await s.fill('#tin', 'Guide\nCamp and dinner');
-  ok('ready to publish', (await s.textContent('#cksum')) === 'Ready to publish');
+  ok('ready to publish', (await s.textContent('#cksum')).startsWith('Ready to publish'));
   await s.click('text=Create draft'); await s.waitForSelector('#pub');
   ok('draft created', (await s.textContent('#estat')).includes('Draft'));
   await s.fill('#tn', 'Changed name'); ok('unsaved changes shown', (await s.textContent('#dirty')) === 'Changes not saved yet' && await s.isEnabled('#undo'));
@@ -150,13 +155,14 @@ try {
   ok('requests behind a figure', s.url().includes('#/queue?week=') && (await s.locator('a.back:text("Back to the week")').count()) === 1);
   await s.screenshot({ path: shots + '/tours-10-requests.png', fullPage: true });
   await s.click('a.back'); await s.waitForSelector('#headline');
-  await s.click('a:text("See departures below their minimum")'); await s.waitForSelector('h2:text("Departures below their minimum")');
+  await s.click('a:text("See departures below their minimum")'); await s.waitForFunction(() => document.querySelector('.fbar [data-fk="min"]')?.checked); // the visible filter chip (audit S-08)
   ok('fill measure opens the below-minimum departures', true);
 
   // Customer care: sees the notice but cannot post it
   await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
-  await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
-  await s.click('tbody tr >> nth=1 >> a:text("Open")'); await s.waitForSelector('#rkh');
+  await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
+  await s.click('.side a[data-k="departures"]'); await s.waitForSelector('#deptable tbody tr'); // customer care lands on the queue (audit S-02)
+  await s.click('#deptable tbody tr >> nth=1 >> td.acts a'); await s.waitForSelector('#tb-go'); await s.click('#tb-go'); await s.waitForSelector('#rkh');
   ok('customer care cannot post a notice', (await s.locator('#rkf').count()) === 0 && (await s.textContent('#pane')).includes('Only the managing director posts these notices'));
   ok('customer care can still pick a guide', (await s.locator('#gf, .card:has(#mnh)').count()) >= 1);
 } catch (e) { ok('flow ran to the end', false, e.message.split('\n')[0]); }

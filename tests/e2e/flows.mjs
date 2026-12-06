@@ -52,7 +52,7 @@ ok('book disabled before date', await p.isDisabled('#book') && (await p.textCont
 ok('full date disabled', await p.locator('.date[disabled]').count() >= 1);
 await p.click('.date:not([disabled]) >> nth=-1');
 ok('book enabled after date', await p.isEnabled('#book') && /\d/.test(await p.textContent('#bk-h')));
-ok('itinerary has Day 2 stops', (await p.textContent('.steps')).includes('Crystal Mountain'));
+ok('itinerary has Day 2 stops', (await p.textContent('.days')).includes('Crystal Mountain'));
 ok('tour page offers a question link', (await p.locator('a[href^="#/ask?topic="]').count()) === 1);
 ok('back arrow goes to tours', (await p.getAttribute('[data-back]', 'href')) === '#/');
 ok('book now bar stays on screen while scrolling', await p.evaluate(() => { window.scrollTo(0, 600); const r = document.querySelector('#book').getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0; }));
@@ -99,9 +99,9 @@ ok('my trip shows confirmation message', (await p.textContent('.msgs')).includes
 await p.click('text=All messages'); await p.waitForURL(/#\/messages/); await p.waitForSelector('h1.h-page:text("Messages")'); await p.waitForSelector('.msgs');
 ok('messages tab shows the confirmation', (await p.textContent('.msgs')).includes('Booking confirmation') && (await p.textContent('main')).includes(ref));
 await p.screenshot({ path: shots + '/5b-messages.png', fullPage: true });
-await p.click('#tabs [data-nav="trip"]'); await p.waitForSelector('#rf');
-ok('guest my trips remembers the booking', (await p.inputValue('#rf')) === ref && (await p.inputValue('#em')) === 'e2e.guest@example.com');
-await p.click('#f button[type=submit]'); await p.waitForSelector('#bh');
+await p.click('#tabs [data-nav="trip"]'); await p.waitForSelector('#rf'); await p.waitForSelector('.trip-card');
+ok('guest my trips remembers the booking', (await p.textContent('.trip-card')).includes(ref) && (await p.inputValue('#em')) === 'e2e.guest@example.com');
+await p.click('.trip-card'); await p.waitForSelector('#bh');
 ok('pick-up shown for editing', (await p.inputValue('#pu')) === 'Hotel Nile');
 await p.fill('#pu', ''); await p.click('text=Save pick-up'); ok('empty pick-up refused', await p.isVisible('#pu-e'));
 await p.fill('#pu', 'Cairo Marriott, Zamalek'); await p.click('text=Save pick-up'); await p.waitForSelector('text=Pick-up saved');
@@ -122,7 +122,7 @@ await p.screenshot({ path: shots + '/6b-cancelled-messages.png', fullPage: true 
 
 // My trips wrong email
 await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');
-await p.fill('#em', 'someone@example.com'); await p.click('text=Find booking'); await p.waitForSelector('.note.bad');
+await p.fill('#rf', ref); await p.fill('#em', 'someone@example.com'); await p.click('text=Find booking'); await p.waitForSelector('.note.bad');
 ok('wrong email refused politely', (await p.textContent('#msg')).includes('could not find'));
 
 // Health question: consent and phone rules, send, then the health team answers
@@ -388,7 +388,8 @@ await p.goto(base + '/#/trip/' + ref); await p.waitForSelector('#bh');
 ok('my trip offers help', (await p.locator(`.menu a[href$="&ref=${ref}"]`).count()) === 3);
 await p.click('.menu >> text=Change my booking'); await p.waitForSelector('#rf');
 ok('help page prefills the booking', (await p.inputValue('#rb')) === ref && (await p.inputValue('#rt')) === 'Change my booking');
-await p.click('#rf button[type=submit]'); ok('message us validates', await p.isVisible('#rm-e') && await p.isVisible('#rn-e'));
+ok('message us fills in the name from the booking', (await p.inputValue('#rn')) === 'Test Lead');
+await p.fill('#rn', ''); await p.click('#rf button[type=submit]'); ok('message us validates', await p.isVisible('#rm-e') && await p.isVisible('#rn-e'));
 await p.selectOption('#rt', ''); await p.click('#rf button[type=submit]'); ok('message us needs a topic', await p.isVisible('#rt-e'));
 await p.selectOption('#rt', 'Change my booking'); await p.fill('#rm', 'Can we move to a later date?'); await p.fill('#rn', 'Test Lead');
 await p.click('#rf button[type=submit]'); await p.waitForSelector('#rfo');
@@ -405,7 +406,7 @@ await p.fill('#hq', 'camping'); ok('search keeps only matches, opened', (await p
 await p.fill('#hq', 'zzzz'); ok('no match offers to ask the team', await p.isVisible('#hnone') && (await p.getAttribute('#hnone a', 'href')) === '#/ask');
 await p.screenshot({ path: shots + '/15-help.png', fullPage: true });
 await p.fill('#hq', ''); ok('clearing search restores everything', (await p.locator('.hitem:not([hidden])').count()) === 8 && await p.isHidden('#hnone'));
-await s.click('.side >> text=Service queue'); await s.waitForSelector('.views');
+await s.goto(base + '/staff.html#/queue'); await s.reload(); await s.waitForSelector('.views'); // customer care may already be on the queue
 ok('queue lists the new request as New', (await s.textContent('#pane')).includes(rqRef.replace('RQ-', '')) || (await s.locator(`a[href="#/queue/${rqRef}"]`).count()) === 1);
 await s.click('.views >> text=Needs a reply'); await s.waitForSelector('.views [aria-current="page"] >> text=Needs a reply');
 // Messages are logged on the one "Log a call or message" page now (audit S-19), linked from the queue.
@@ -452,7 +453,8 @@ await p.click('#sf button[type=submit]'); ok('score needed', await p.isVisible('
 await p.click('#sf .score[data-n="5"]'); await p.fill('#scm', 'Perfect night sky.'); await p.click('#sf button[type=submit]'); await p.waitForSelector('#vf');
 ok('score saved and review invited', (await p.textContent('#res')).includes('5 of 5'));
 await p.screenshot({ path: shots + '/18-score.png', fullPage: true });
-await p.click('#vf button[type=submit]'); ok('review validates', await p.isVisible('#vr-e') && await p.isVisible('#vt-e'));
+ok('review rating starts at the score', await p.isChecked('#vf input[name=vr][value="5"]'));
+await p.click('#vf button[type=submit]'); ok('review validates', await p.isVisible('#vt-e'));
 await p.click('#vf .score[data-n="5"]'); await p.fill('#vt', 'The stars over the White Desert were unreal. Great guide.'); await p.click('#vf button[type=submit]'); await p.waitForSelector('text=Your public review');
 ok('review published', (await p.textContent('#res')).includes('tour page'));
 await p.goto(base + '/#/tour/wb'); await p.waitForSelector('#rv');

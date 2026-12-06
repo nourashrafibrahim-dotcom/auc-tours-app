@@ -50,7 +50,9 @@ try {
   ok('N-06: date-range and sort buttons are at least 44 px', await s.evaluate(() => [...document.querySelectorAll('.segbtn, .sortbtn')].every((b) => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; })));
   ok('N-06: card links are 44 px tall', await s.evaluate(() => [...document.querySelectorAll('[data-dash] a.act')].every((a) => a.getBoundingClientRect().height >= 44)));
   // Hassan's monthly tracking: a Month by month table, and the chart by month.
-  ok('monthly: a Month by month table with a row per month and a total', (await s.locator('#monthtable tbody tr[data-month]').count()) >= 3 && (await s.textContent('#monthtable')).includes('All '));
+  ok('monthly: Month by month shows a chart first, a bar per month', (await s.locator('#monthchart li[data-month]').count()) >= 3 && (await s.getAttribute('#mtoggle', 'aria-pressed')) === 'false');
+  await s.click('#mtoggle'); await s.waitForSelector('#monthtable');
+  ok('monthly: Show as table gives the full table with a total, focus kept', (await s.locator('#monthtable tbody tr[data-month]').count()) >= 3 && (await s.textContent('#monthtable')).includes('All ') && await s.evaluate(() => document.activeElement.id === 'mtoggle'));
   await s.click('#by-month'); await s.waitForFunction(() => location.hash.includes('by=month')); await settled(s);
   ok('monthly: the chart groups by month, kept in the address', (await s.getAttribute('#by-month', 'aria-pressed')) === 'true' && (await s.textContent('#dk-t')) === 'Revenue by month' && (await s.getAttribute('#trend', 'aria-label')).includes('by month'));
   await s.focus('#trend'); await s.keyboard.press('End');

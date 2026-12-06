@@ -229,6 +229,8 @@ th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color:
 .dash-bars li.scale { color: var(--mute); font-size: 12px; }
 .dash-bars .ticks { position: relative; height: 20px; border-top: 1px solid var(--line); }
 .dash-bars .ticks span { position: absolute; top: 3px; transform: translateX(-50%); }
+.dash-bars.months li { grid-template-columns: 96px 1fr minmax(150px, 34%); }
+.dash-bars.months .track { background: var(--page); border-radius: 4px; }
 .dash-risk, .dash-rank { list-style: none; margin: 0; padding: 0; display: grid; }
 .dash-risk li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
 .dash-risk li:first-child { border-top: 0; padding-top: 0; }

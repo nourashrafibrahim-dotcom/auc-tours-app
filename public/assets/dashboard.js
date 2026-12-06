@@ -19,6 +19,7 @@ const compact = (n) => { const a = Math.abs(n); return a >= 1e6 ? +(n / 1e6).toF
 let sortBy = { key: 'profit', dir: -1 };
 let sortChosen = false; // until someone sorts, the table follows the ranking (profit, or revenue while costs are missing)
 let showTable = false;
+let showMonthTable = false; // Month by month: a chart first, the full table on request
 let refocus = null; // the control the person used, focused again after the page repaints
 let last = null; // the last data drawn, for redrawing the chart when the window changes size
 
@@ -170,6 +171,17 @@ function monthTable(d) {
       ${ms.length > 1 ? `<tr class="total"><th scope="row">All ${ms.length} months</th><td class="num">${num(sum.departures)}</td><td class="num">${num(sum.guests)}</td><td class="num">${sum.fill === null ? '<span class="muted">None</span>' : sum.fill + '%'}</td><td class="num">${egp(sum.revenue)}</td><td class="num">${costCell(sum)}</td><td class="num">${profitCell(sum, true)}</td><td class="num">${sum.score === null ? '<span class="muted">None</span>' : sum.score.toFixed(1)}</td></tr>` : ''}</tbody></table></div>`;
 }
 
+// Month by month as a chart: how full each month's departures were (bar), with guests and revenue beside it.
+function monthChart(d) {
+  const ms = d.months;
+  if (!ms.some((m) => m.departures)) return '<p class="muted">No departures started in these months yet.</p>';
+  const label = `How full departures were each month: ${ms.map((m) => `${monthName(m.month)} ${m.fill === null ? 'no departures' : `${m.fill}% full, ${m.guests} guest${m.guests === 1 ? '' : 's'}, ${egp(m.revenue)}`}`).join('; ')}.`;
+  return `<ul class="dash-bars months" id="monthchart" role="img" aria-label="${esc(label)}">${ms.map((m) => `<li data-month="${esc(m.month)}"><span class="nm">${esc(monthName(m.month, 'short'))}${m.from !== m.month + '-01' || m.to !== lastDay(m.month) ? ' <span class="small muted">(part)</span>' : ''}</span>
+    ${m.fill === null ? '<span class="track"></span><span class="val small muted">No departures</span>'
+      : `<span class="track"><span class="fill" style="width:${Math.min(100, m.fill)}%"></span></span><span class="val"><b>${m.fill}% full</b> <span class="small muted">${num(m.guests)} guest${m.guests === 1 ? '' : 's'}, ${egp(m.revenue)}</span></span>`}</li>`).join('')}
+    <li class="scale" aria-hidden="true"><span></span><span class="ticks">${[0, 25, 50, 75, 100].map((v) => `<span style="left:${v}%">${v}%</span>`).join('')}</span><span></span></li></ul>`;
+}
+
 // ---------- Tours table: every column sorts; best and lowest profit marked in words ----------
 const COLS = [
   ['tour', 'Tour', 'text'], ['departures', 'Departures', 'num'], ['guests', 'Guests', 'num'], ['fill', 'Fill', 'num'], ['revenue', 'Revenue', 'num'],
@@ -269,9 +281,10 @@ function page(d, f) {
         <p class="small muted" id="trendhelp">Point at a ${unit}, or focus the chart and use the arrow keys, to read its figures.</p><p class="sr" id="trendlive" aria-live="polite"></p>`}</div></section>
     ${riskCard(d)}
   </div>
-  <section class="card" aria-labelledby="dk-m"><h2 id="dk-m">Month by month</h2>
-    <p class="small muted">Each calendar month in the range, by the month a departure starts. Costs come from each departure's preparation checklist.</p>
-    ${monthTable(d)}</section>
+  <section class="card" aria-labelledby="dk-m"><div class="row spread"><div><h2 id="dk-m">Month by month</h2>
+    <p class="small muted">How full departures were each month, with guests and revenue kept. ${showMonthTable ? 'Costs come from each departure\'s preparation checklist.' : 'Show as table for costs, profit and scores.'}</p></div>
+    <button type="button" class="btn ghost small" id="mtoggle" aria-pressed="${showMonthTable}" aria-controls="mview">${showMonthTable ? 'Show as chart' : 'Show as table'}</button></div>
+    <div id="mview">${showMonthTable ? monthTable(d) : monthChart(d)}</div></section>
   <section class="card" aria-labelledby="dk-tours"><div class="row spread"><h2 id="dk-tours">Tours</h2><a class="small act" href="#/design">Tour design</a></div>
     <p class="small muted">Departures that started in the range. Revenue is the money kept after refunds; costs come from each departure's preparation checklist${c.costs && c.costs !== 'all' ? ', and profit shows only where they are recorded' : ''}. Select a column heading to sort.</p>
     ${d.tours.length ? `<div id="tours">${toursTable(d)}</div>` : '<p class="muted">No tours on sale for this filter.</p>'}</section>
@@ -302,6 +315,7 @@ function wire(d, f, call) {
   const t = $('#ttoggle'); // swaps the chart for a table of the same figures
   if (t) t.addEventListener('click', () => { showTable = !showTable; $('#pane [data-dash]').outerHTML = page(d, f); wire(d, f, call); $('#ttoggle').focus(); });
   if (t && !showTable) drawTrend(d, trendOf(d, f.by));
+  const mt = $('#mtoggle'); if (mt) mt.addEventListener('click', () => { showMonthTable = !showMonthTable; $('#pane [data-dash]').outerHTML = page(d, f); wire(d, f, call); $('#mtoggle').focus(); });
   // By week or by month: kept in the address, so the choice survives a reload and Back.
   document.querySelectorAll('[data-by]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.by !== f.by) go({ ...f, by: b.dataset.by }, b.id); }));
   wireSort(d);

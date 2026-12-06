@@ -280,15 +280,18 @@ async function signin(mode = 'in') {
 // ---------- Tours ----------
 let tourFilter = 'all', tourQuery = '';
 // A trip AUC Tours cancelled that still needs the traveller's choice: banner on Tours and a dot on the My trips tab.
-async function tripAlert() {
+function tripAlertDots() { tripAlert(true); }
+async function tripAlert(dotsOnly) {
   const here = routeHash; let hit = null;
   try {
     if (me()) { const { bookings } = await api('GET', '/account/bookings'); hit = bookings.find((x) => x.status === 'Confirmed' && x.trip_status === 'Cancelled'); }
     else { const s = saved.get(); if (s && s.ref) { const { booking: b } = await api('GET', `/bookings/${s.ref}?email=${encodeURIComponent(s.email)}`); if (b.trip_cancelled && b.trip_cancelled.choice_open) hit = b; } }
   } catch { return; }
+  if (me()) { try { const { latest } = await api('GET', '/account/latest'); const seen = localStorage.getItem('auc-msgs-seen') || '';
+    const mt = tabs.querySelector('[data-nav="messages"]'), unread = !!latest && latest > seen; mt.classList.toggle('dot', unread); mt.setAttribute('aria-label', unread ? 'Messages, new message' : 'Messages'); } catch { /* the dot is a hint only */ } }
   const tab = tabs.querySelector('[data-nav="trip"]'); tab.classList.toggle('dot', !!hit);
   tab.setAttribute('aria-label', hit ? 'My trips, trip update waiting' : 'My trips');
-  if (!hit || here !== routeHash || $('#tal')) return;
+  if (dotsOnly || !hit || here !== routeHash || $('#tal')) return;
   app.querySelector('.h-page').insertAdjacentHTML('beforebegin', `<a class="note bad row nowrap spread linkplain tal" id="tal" href="#/trip/${esc(hit.reference)}/update"><span><b>Trip update: ${day(hit.start_date)} is cancelled</b><br><span class="small">Choose a new date or a full refund.</span></span>${I.chev}</a>`);
 }
 // Date filter state (prototype: "Any date" opens a month calendar; pick a first and a last day).
@@ -517,7 +520,7 @@ async function pay(ref) {
 const chipFor = (b) => b.status === 'Held' ? ['Waiting for payment', ''] : b.status === 'Confirmed' && b.trip_status === 'Cancelled' ? ['Trip cancelled', 'red'] : b.status === 'Confirmed' && b.trip_status === 'Running' ? ['On the trip', 'green'] : b.status === 'Confirmed' && b.trip_status === 'Completed' ? ['Finished', 'grey'] : b.status === 'Confirmed' ? ['Booked', 'green'] : [b.status, 'grey'];
 const signInCard = (what) => `<section class="card soft stack"><h2>Sign in to see your ${what}</h2><p class="small muted">Booked as a guest? Sign in or create an account with the same email and your trips appear.</p><div class="row"><a class="btn" href="#/signin?to=${encodeURIComponent(location.hash || '#/trip')}">Sign in</a><a class="btn ghost" href="#/create?to=${encodeURIComponent(location.hash || '#/trip')}">Create account</a></div></section>`;
 async function trips() {
-  const m = me();
+  const m = me(); tripAlertDots();
   if (m) {
     view('<h1 class="h-page">My trips</h1><p class="loading pad">Loading your trips</p>', 'My trips');
     let bookings;
@@ -780,7 +783,7 @@ async function messages() {
   if (!m) return guestMessages();
   view('<p class="sr" role="status">Loading messages</p>', 'Messages', { title: 'AUC Tours and your guide', back: '#/', right: helpBtn() });
   let c;
-  try { c = await api('GET', '/account/conversation'); }
+  try { c = await api('GET', '/account/conversation'); localStorage.setItem('auc-msgs-seen', new Date().toISOString()); const mt = tabs.querySelector('[data-nav="messages"]'); mt.classList.remove('dot'); mt.setAttribute('aria-label', 'Messages'); }
   catch (err) { if (err.status === 401) { auth.set(null); return guestMessages(); } throw err; }
   let lastDay = '';
   const rows = c.items.map((x) => {
@@ -904,7 +907,8 @@ async function settings() {
       ${field({ id: 'pn', label: 'Full name', value: a.me.full_name, attrs: 'autocomplete="name"' })}
       ${field({ id: 'pe', label: 'Email', type: 'email', value: a.me.email, attrs: 'autocomplete="email"' })}
       ${field({ id: 'pp', label: 'WhatsApp number', type: 'tel', value: a.me.phone || '', attrs: 'autocomplete="tel"' })}
-      <div id="pm">${flash}</div><div class="row"><button class="btn" type="submit">Save changes</button></div></form>
+      <p class="small note" id="pdirty" hidden>Not saved yet. Your changes apply when you save.</p>
+      <div id="pm">${flash}</div><div class="row"><button class="btn" type="submit">Save changes</button><button class="btn ghost" type="button" id="pcancel" hidden>Cancel</button></div></form>
     <form class="card" id="pw" novalidate><h2>Password</h2>
       ${field({ id: 'cp', label: 'Current password', type: 'password', attrs: 'autocomplete="current-password"' })}
       ${field({ id: 'np', label: 'New password', type: 'password', hint: 'At least 8 characters', attrs: 'autocomplete="new-password"' })}
@@ -918,6 +922,10 @@ async function settings() {
     <section class="card stack"><h2>About AUC Tours</h2><ul class="menu"><li><a href="#/contact">Contact us${I.chev}</a></li><li><a href="#/terms">Booking terms${I.chev}</a></li><li><a href="#/privacy">Privacy notice${I.chev}</a></li></ul></section>
     ${tipsCard()}
     <button class="btn ghost" type="button" id="out">Sign out</button></div>`, 'Settings', { title: 'Settings', back: '#/' });
+  const orig = { pn: a.me.full_name, pe: a.me.email, pp: a.me.phone || '' };
+  const dirty = () => { const d = Object.keys(orig).some((k) => $('#' + k).value !== orig[k]); $('#pdirty').hidden = !d; $('#pcancel').hidden = !d; if (d) $('#pm').innerHTML = ''; };
+  $('#pf2').addEventListener('input', dirty);
+  $('#pcancel').addEventListener('click', () => { Object.entries(orig).forEach(([k, v]) => { $('#' + k).value = v; setErr(k, ''); }); dirty(); $('#pm').innerHTML = notice('Changes discarded.', 'ok'); $('#pn').focus(); });
   $('#pf2').addEventListener('submit', async (e) => {
     e.preventDefault(); const name = $('#pn').value.trim(), email = $('#pe').value.trim(), phone = $('#pp').value.trim();
     setErr('pn', name.length >= 2 ? '' : 'Enter your full name'); setErr('pe', validEmail(email) ? '' : 'Enter an email address like name@example.com');
@@ -945,8 +953,11 @@ const TOPICS = ['Is this program right for my condition?', 'Changing a treatment
 async function health() {
   let hours = 24; try { const r = await rules(); hours = r.health_reply_hours || 24; } catch { /* keep 24 */ }
   const s = saved.get() || {};
+  let progs = []; try { progs = (await api('GET', '/tours')).tours.filter((t) => t.tour_type === 'Health'); } catch (err) { if (err.cancelled) throw err; }
+  const progCard = progs.map((t) => `<a class="card row nowrap linkplain" href="#/tour/${esc(t.code)}"><span class="tick">${I.help}</span><span><b>${esc(t.name)}</b><br><span class="small muted">${t.next_departure ? 'Next start ' + day(t.next_departure.start_date) : 'Dates coming soon'} · ${esc(t.destination)}</span></span></a>`).join('');
   view(`<div class="pad stack"><h1>Ask our health team</h1>
   <p class="muted">Only our trained health staff read your question. Most questions are answered within ${hours} hours.</p>
+  ${progCard}
   <div class="two start">
   <form class="card" id="hf" novalidate aria-labelledby="hfh"><h2 id="hfh">Ask a health question</h2>
     <fieldset><legend>Your question</legend>

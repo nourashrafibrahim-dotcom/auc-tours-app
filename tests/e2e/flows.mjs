@@ -129,6 +129,7 @@ ok('wrong email refused politely', (await p.textContent('#msg')).includes('could
 await p.goto(base + '/#/tour/he'); await p.waitForSelector('a[href="#/health"]');
 ok('health tour offers the health team link', (await p.textContent('a[href="#/health"]')).includes('health team'));
 await p.click('a[href="#/health"]'); await p.waitForSelector('#hf');
+ok('health page shows the program card', (await p.textContent('#app')).includes('Black sand therapy') && (await p.textContent('#app')).includes('Next start'));
 await p.click('text=Send to the health team'); ok('health form validation', await p.isVisible('#ht-e') && await p.isVisible('#hc-e'));
 await p.selectOption('#ht', 'Medication and travel'); await p.fill('#hq', 'I take blood pressure tablets. Can I join the sand sessions?');
 await p.fill('#hn', 'E2E Guest'); await p.fill('#he', 'e2e.guest@example.com');
@@ -179,9 +180,11 @@ ok('signed-in booking confirmed', /^AT-\d+$/.test(accRef) && (await m.textConten
 await m.click('[data-back]'); await m.waitForSelector('.trip-card');
 ok('booking appears in My trips list', (await m.locator('.trip-card').count()) === 1 && (await m.textContent('.trip-card')).includes(accRef) && (await m.textContent('.trip-card')).includes('Booked'));
 await m.screenshot({ path: shots + '/7c-my-trips.png', fullPage: true });
+await m.waitForSelector('#tabs [data-nav="messages"].dot'); ok('new confirmation shows an unread dot on Messages', (await m.getAttribute('#tabs [data-nav="messages"]', 'aria-label')) === 'Messages, new message');
 await m.click('.trip-card'); await m.waitForSelector('#bh');
 ok('trip card opens the trip', (await m.textContent('#res')).includes(accRef) && (await m.locator('#pf').count()) === 1);
 await m.click('#tabs [data-nav="messages"]'); await m.waitForSelector('#cf');
+ok('opening Messages clears the dot', !(await m.getAttribute('#tabs [data-nav="messages"]', 'class')).includes('dot'));
 ok('messages is one conversation with the confirmation', (await m.textContent('.top-title')) === 'AUC Tours and your guide' && (await m.textContent('.thread')).includes('Booking confirmation') && (await m.textContent('.thread')).includes(accRef));
 await m.click('#cf .send'); ok('empty message refused', await m.isVisible('#mt-e'));
 await m.click('[data-q="1"]'); ok('quick button starts the message', (await m.inputValue('#mt')).startsWith('I would like to change my booking'));
@@ -203,6 +206,8 @@ if (process.env.E2E_CC_PW) {
 }
 // settings: profile, about pages, sign out
 await m.click('#tabs [data-nav="explore"]'); await m.waitForSelector('.tcard'); await m.click('[aria-label="Settings and profile"]'); await m.waitForSelector('#pf2');
+await m.fill('#pn', 'Someone Else'); ok('unsaved changes are flagged', await m.isVisible('#pdirty') && await m.isVisible('#pcancel'));
+await m.click('#pcancel'); ok('Cancel restores the profile', (await m.inputValue('#pn')) === 'E2E Account' && await m.isHidden('#pdirty'));
 await m.fill('#pn', 'E'); await m.click('#pf2 button[type=submit]'); ok('profile name validates', await m.isVisible('#pn-e'));
 await m.fill('#pn', 'E2E Account Two'); await m.fill('#pp', '+20 100 555 0101'); await m.click('#pf2 button[type=submit]'); await m.waitForSelector('#pm .note.ok');
 ok('profile saved', await m.evaluate(() => JSON.parse(localStorage.getItem('auc-account')).me.full_name === 'E2E Account Two'));
@@ -418,7 +423,8 @@ await s.click('#logf button[type=submit]'); await s.waitForSelector('#ef');
 await s.fill('#ep', 'Full refund outside the terms'); await s.fill('#ea', '9500'); await s.fill('#er', 'Asked within the hour of booking.'); await s.click('#ef button[type=submit]'); await s.waitForSelector('text=Sent to Approvals');
 ok('escalated request waits for the manager', (await s.textContent('#pane')).includes('With the manager'));
 await s.click('.side >> text=Approvals'); await s.waitForURL(/#\/approvals/); await s.waitForSelector('#pane :text("Full refund outside the terms")', { timeout: 10000 }).catch(() => {});
-ok('approvals list the escalation', (await s.textContent('#pane')).includes('Full refund outside the terms'));
+// The pane can re-render once more after navigation, so wait for the content rather than reading it once.
+ok('approvals list the escalation', await s.waitForFunction(() => (document.querySelector('#pane') || {}).textContent?.includes('Full refund outside the terms'), null, { timeout: 15000 }).then(() => true, () => false));
 
 // Feedback and reviews: score a finished trip, publish a review, see it on the tour page, manager replies
 await p.goto(base + '/#/trip'); await p.waitForSelector('#rf');

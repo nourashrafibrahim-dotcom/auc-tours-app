@@ -395,3 +395,33 @@ a.linkbtn { display: inline-flex; align-items: center; color: var(--navy); }
 .dbsearch .field { flex: 1 1 260px; }
 table.dbrows { font-size: 14px; }
 table.dbrows td, table.dbrows th { white-space: nowrap; }
+
+/* Tour design: itinerary order, check and publish */
+.itin .itin-acts { margin-top: 26px; gap: 2px; }
+.itin .itin-acts .linkbtn { margin-top: 0; min-width: var(--tap); padding: 0 8px; }
+.itin .itin-acts .linkbtn:disabled { color: var(--off); cursor: default; background: none; }
+@media (max-width: 720px) { .itin .itin-acts { margin-top: 0; } }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.checklist li { display: flex; gap: 10px; align-items: flex-start; }
+.checklist .mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: var(--white); background: var(--green); }
+.checklist li.bad .mark { background: var(--orange); }
+.checklist li.bad { color: var(--brick); }
+
+/* Tour management: alerts strip, guide picker */
+.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.alerts li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+.alerts li:first-child { border-top: 0; }
+.alerts li > span { display: block; }
+.alerts li > span > .chip { margin-right: 8px; }
+td > .linkbtn { padding: 0; text-align: left; color: var(--navy); text-decoration: underline; }
+td .chip.nowrap { white-space: nowrap; }
+.alerts .btn { flex: none; }
+dialog.picker { border: 0; border-radius: var(--r-card); padding: 20px; width: min(620px, 92vw); max-height: 86vh; overflow: auto; box-shadow: 0 24px 60px rgba(14, 20, 33, .35); color: var(--ink); }
+dialog.picker::backdrop { background: rgba(14, 20, 33, .5); }
+.picks { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.picks legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.picks .choice { min-height: 56px; }
+.picks .choice:has(input:disabled) { background: var(--page); color: var(--mute); cursor: not-allowed; }
+.picks .choice .ct b { color: var(--ink); }
+.offer { display: grid; gap: 4px; border: 0; margin: 0; padding: 0; }
+.offer legend { font-weight: 600; padding: 0; margin-bottom: 4px; }

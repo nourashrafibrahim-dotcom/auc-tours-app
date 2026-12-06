@@ -46,12 +46,12 @@ test('check and publish: every check must pass, in the API too (E1.1 to E1.3)', 
   let r = await call('POST', '/api/staff/design', draft, md); assert.equal(r.status, 201, JSON.stringify(r.body));
   const code = r.body.tour.code;
   r = await call('POST', `/api/staff/design/${code}/publish`, {}, md);
-  assert.equal(r.status, 400); assert.match(r.body.error, /^Before publishing, fix 7 things: write a summary, give every itinerary stop/);
+  assert.equal(r.status, 400); assert.match(r.body.error, /^Before publishing, fix 8 things: write a summary, give every itinerary stop/);
   const full = { ...draft, summary: 'Dunes and lakes near Cairo.', pickup_note: 'Hotel pick-up in Cairo', included: ['Guide', 'Camp'],
     itinerary: [{ day_label: 'Day 1', title: 'Wadi El Rayan' }, { day_label: 'Day 2', title: 'Magic Lake' }] };
   r = await call('PUT', `/api/staff/design/${code}`, full, md); assert.equal(r.status, 200, JSON.stringify(r.body));
   r = await call('POST', `/api/staff/design/${code}/publish`, {}, md);
-  assert.equal(r.status, 400); assert.match(r.body.error, /fix 1 thing: put the return on the last day \(day 3\)/);
+  assert.equal(r.status, 400); assert.match(r.body.error, /fix 2 things: put the return on the last day \(day 3\) and give every day of the tour at least one stop/);
   // Another tour's name
   r = await call('PUT', `/api/staff/design/${code}`, { ...full, short_name: 'Siwa Oasis', itinerary: [...full.itinerary, { day_label: 'Day 3', title: 'Back to Cairo' }] }, md);
   assert.equal(r.status, 200);

@@ -36,7 +36,9 @@ export async function api(method, path, body, token, signal) {
   return data;
 }
 
-export const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="lg"><circle cx="32" cy="32" r="30"/></clipPath></defs><circle cx="32" cy="32" r="30" fill="#FBEFE5"/><g clip-path="url(#lg)"><circle cx="38" cy="30" r="13" fill="#E3B245"/><path d="M0 44 C 14 34, 28 34, 40 40 S 58 47, 64 42 L64 64 L0 64Z" fill="#D2773D"/><path d="M0 52 C 18 44, 32 46, 44 52 S 58 57, 64 54 L64 64 L0 64Z" fill="#1B2F56"/></g><circle cx="32" cy="32" r="30" fill="none" stroke="#1B2F56" stroke-width="2.5"/></svg>`;
+// Each copy gets its own clip id: a repeated id breaks the clip when the first copy is hidden.
+let logoN = 0;
+export const logo = () => { const id = 'lg' + (++logoN); return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="${id}"><circle cx="32" cy="32" r="30"/></clipPath></defs><circle cx="32" cy="32" r="30" fill="#FBEFE5"/><g clip-path="url(#${id})"><circle cx="38" cy="30" r="13" fill="#E3B245"/><path d="M0 44 C 14 34, 28 34, 40 40 S 58 47, 64 42 L64 64 L0 64Z" fill="#D2773D"/><path d="M0 52 C 18 44, 32 46, 44 52 S 58 57, 64 54 L64 64 L0 64Z" fill="#1B2F56"/></g><circle cx="32" cy="32" r="30" fill="none" stroke="#1B2F56" stroke-width="2.5"/></svg>`; };
 
 export const notice = (msg, kind = 'bad') => `<p class="note ${kind}" role="${kind === 'bad' ? 'alert' : 'status'}">${esc(msg)}</p>`;
 

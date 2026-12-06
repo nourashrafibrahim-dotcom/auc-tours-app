@@ -1,7 +1,7 @@
 // Guide app: today's trip on the guide's phone. Milestones, guests and pick-up order, requests during the trip, problems for the office.
-import { $, esc, day, api, LOGO, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings } from './common.js';
+import { $, esc, day, api, logo, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings } from './common.js';
 
-$('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>GUIDE</span></span>';
+$('#brand').innerHTML = logo() + '<span><b>AUC</b><span>GUIDE</span></span>';
 const app = $('#app');
 const S = { get: () => JSON.parse(localStorage.getItem('auc-guide') || 'null'), set: (v) => v ? localStorage.setItem('auc-guide', JSON.stringify(v)) : localStorage.removeItem('auc-guide') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);

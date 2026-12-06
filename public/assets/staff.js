@@ -1,7 +1,7 @@
-import { $, esc, egp, day, api, LOGO, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings } from './common.js';
+import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings } from './common.js';
 import { tourChecks, fixMessage } from './tourcheck.js';
 
-$('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>STAFF</span></span>';
+$('#brand').innerHTML = logo() + '<span><b>AUC</b><span>STAFF</span></span>';
 // Under the logo, as in the prototype: "Staff console · Sun 6 Dec" (Cairo's day).
 $('#brand').insertAdjacentHTML('afterend', `<span class="small muted consoleday">Staff console · ${day(new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }))}</span>`);
 const root = $('#root');

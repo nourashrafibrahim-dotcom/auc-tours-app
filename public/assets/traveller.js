@@ -1,4 +1,4 @@
-import { $, esc, egp, day, longDay, api as apiRaw, LOGO, notice, field, setErr, validEmail } from './common.js';
+import { $, esc, egp, day, longDay, api as apiRaw, logo, notice, field, setErr, validEmail } from './common.js';
 // AUC Tours traveller app: a phone app (the prototype's screens) that also opens on a laptop as a centred phone-width app.
 // Requests belong to the page that started them: leaving the page cancels them, so a slow page never paints over the next one.
 let pageCtrl = new AbortController();
@@ -40,7 +40,7 @@ function view(html, title, o = {}) {
   const back = o.back ? `<a class="iconbtn" href="${o.back}" aria-label="Back" data-back>${I.back}</a>` : '';
   top.innerHTML = o.title
     ? `<div class="top-in">${back}<h1 class="top-title">${esc(o.title)}</h1>${o.right ? `<span class="top-acts">${o.right}</span>` : ''}</div>`
-    : `<div class="top-in"><a class="brand" href="#/" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></a>
+    : `<div class="top-in"><a class="brand" href="#/" aria-label="AUC Tours">${logo()}<span><b>AUC</b><span>TOURS</span></span></a>
        <span class="top-acts"><a class="iconbtn" href="#/help" aria-label="Help">${I.help}</a><a class="iconbtn" href="#/settings" aria-label="Settings and profile">${I.user}</a></span></div>`;
   top.hidden = o.bare === true;
   tabs.hidden = o.tabs === false;
@@ -137,7 +137,7 @@ const seen = () => localStorage.setItem('auc-seen', '1');
 function intro(n) {
   n = Math.min(4, Math.max(1, +n || 1)); const x = SLIDES[n - 1];
   view(`<div class="intro">
-    <div class="row spread"><span class="brand" role="img" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></span><a class="linkbtn" href="#/" id="skip">Skip</a></div>
+    <div class="row spread"><span class="brand" role="img" aria-label="AUC Tours">${logo()}<span><b>AUC</b><span>TOURS</span></span></span><a class="linkbtn" href="#/" id="skip">Skip</a></div>
     <div class="intro-body"><div class="art">${x.art}</div>
       <span class="step-of">${n} of 4</span><h1>${esc(x.h)}</h1><p class="lead">${esc(x.p)}</p></div>
     <div class="dots" aria-hidden="true">${SLIDES.map((_, i) => `<span class="${i === n - 1 ? 'on' : ''}"></span>`).join('')}</div>
@@ -146,7 +146,7 @@ function intro(n) {
 }
 function choose() {
   view(`<div class="intro">
-    <span class="brand" role="img" aria-label="AUC Tours">${LOGO}<span><b>AUC</b><span>TOURS</span></span></span>
+    <span class="brand" role="img" aria-label="AUC Tours">${logo()}<span><b>AUC</b><span>TOURS</span></span></span>
     <div class="stack"><h1>What brings you to AUC Tours?</h1><p class="muted">We'll show you the right tours and a quick tour of the app. You can change this later.</p></div>
     <fieldset class="choices"><legend class="sr">What brings you here</legend>${CHOICES.map((c) => `
       <label class="choice"><input type="radio" name="why" value="${c.k}"><span class="ci"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${c.icon}</svg></span>
@@ -166,7 +166,7 @@ function choose() {
 // Shown after signing out, as in the prototype (Settings > Log out opens Welcome).
 function welcome() {
   view(`<div class="welcome">
-    <div class="brand big">${LOGO}<span><b>AUC</b><span>TOURS</span></span></div>
+    <div class="brand big">${logo()}<span><b>AUC</b><span>TOURS</span></span></div>
     ${scene('Desert', 170)}
     <h1>Desert safaris and health trips, without the busy phone line</h1>
     <ul class="benefits">

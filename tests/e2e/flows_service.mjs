@@ -146,10 +146,10 @@ if (recRef) {
   await s.click('#anf button[type=submit]'); ok('note needs text', await s.isVisible('#an-e'));
   await s.fill('#an', 'Lina, please call Ana before the refund goes out.'); await s.click('#anf button[type=submit]'); await s.waitForSelector('text=Note sent to the team');
   ok('note shows in the decisions and notes', (await s.textContent('#adet')).includes('Note to the team from Hassan Omar'));
-  await s.click('#adet [data-dd="Declined"]'); await s.waitForSelector('text=Declined.');
-  ok('decision changed, who and when recorded', (await s.textContent('#adet')).includes('Changed to declined by Hassan Omar') && (await s.textContent('#adet .chip')).includes('Declined'));
-  await s.click('[data-tab="Declined"]'); await s.waitForSelector('[data-tab="Declined"][aria-current="page"]');
-  ok('declined tab lists it', (await s.textContent('.alist')).includes('Partial refund of EGP 1,500'));
+  // Approving paid the refund, so the decision is locked: declining would not take the money back.
+  ok('paid refund: decision cannot be changed to declined', await s.isDisabled('#adet [data-dd="Declined"]') && (await s.textContent('#alock')).includes('cannot be changed to declined'));
+  await s.click('[data-tab="Approved"]'); await s.waitForSelector('[data-tab="Approved"][aria-current="page"]');
+  ok('approved tab lists it', (await s.textContent('.alist')).includes('Partial refund of EGP 1,500'));
   await s.screenshot({ path: shots + '/s9-approvals-declined.png', fullPage: true });
 }
 

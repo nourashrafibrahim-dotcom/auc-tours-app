@@ -76,7 +76,7 @@ test('Map 4 step 17: an approved refund exception is paid and the guest is told'
   await sql`update booking set status = 'Cancelled', cancelled_at = now(), refund_amount = 5000, payment_status = 'Part refunded' where id = ${b.id}`;
   let r = await call('POST', '/api/requests', { name: 'Rule Guest', email: b.email, topic: 'Ask for a larger refund', message: 'My mother fell ill, please refund the rest.', booking_reference: b.ref });
   assert.equal(r.status, 201, JSON.stringify(r.body)); const ref = r.body.reference;
-  r = await call('POST', `/api/staff/queue/${ref}/escalate`, { kind: 'Exception', amount: 9000, reason: 'Medical reason with a note', proposal: 'Refund 9,000 in total' }, lina);
+  r = await call('POST', `/api/staff/queue/${ref}/escalate`, { kind: 'Exception', amount: 4000, reason: 'Medical reason with a note', proposal: 'Refund 4,000 more, 9,000 in total' }, lina);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const a = (await call('GET', '/api/staff/approvals', null, md)).body.approvals.find((x) => x.reference === ref);
   r = await call('POST', `/api/staff/approvals/${a.id}`, { decision: 'Approved' }, md); assert.equal(r.status, 200); assert.equal(r.body.approval.refund_applied, true);

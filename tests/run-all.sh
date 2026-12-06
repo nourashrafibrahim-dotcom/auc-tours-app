@@ -18,4 +18,4 @@ e2e() {
   E2E_MD_PW=local-test-pass-1 E2E_CC_PW=local-test-pass-2 E2E_HT_PW=local-test-pass-3 E2E_GD_PW=local-test-pass-4 E2E_RV_PW=local-test-pass-5 node "$1" http://localhost:$PORT ${SHOTS:-/tmp/e2e} || { kill $PID; exit 1; }
   kill $PID; sleep 1
 }
-for f in tests/e2e/flows.mjs tests/e2e/flows_service.mjs tests/e2e/flows_tours.mjs tests/e2e/flows_people.mjs; do e2e $f; done
+for f in tests/e2e/flows.mjs tests/e2e/flows_service.mjs tests/e2e/flows_tours.mjs tests/e2e/flows_people.mjs tests/e2e/flows_fixes.mjs; do e2e $f; done

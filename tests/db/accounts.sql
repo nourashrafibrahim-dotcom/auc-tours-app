@@ -23,7 +23,14 @@ begin
   -- A guest who booked before (no password) gets a password and keeps the same row and bookings.
   select id into k from tourist where email = 'marco.rossi@example.com';
   if (select password_hash from tourist where id = k) is not null then raise exception 'seed guest already has a password'; end if;
-  b := register_tourist('Marco Rossi', 'marco.rossi@example.com', 'marcopass1', '+39 333 000 0000');
+  -- It needs one of that email's booking references first (account takeover guard).
+  ok := false;
+  begin perform register_tourist('Marco Rossi', 'marco.rossi@example.com', 'marcopass1', null); exception when others then ok := sqlerrm like '%booking references%'; end;
+  if not ok then raise exception 'claimed a guest row without a booking reference'; end if;
+  ok := false;
+  begin perform register_tourist('Marco Rossi', 'marco.rossi@example.com', 'marcopass1', null, 'AT-4182'); exception when others then ok := sqlerrm like '%does not match%'; end;
+  if not ok then raise exception 'claimed a guest row with another guest''s booking reference'; end if;
+  b := register_tourist('Marco Rossi', 'marco.rossi@example.com', 'marcopass1', '+39 333 000 0000', 'at-4130');
   if b <> k then raise exception 'guest row was not reused'; end if;
   if (select phone from tourist where id = k) <> '+39 333 000 0000' then raise exception 'phone not stored'; end if;
   if not exists (select 1 from booking where tourist_id = k and reference = 'AT-4130') then raise exception 'booking lost'; end if;

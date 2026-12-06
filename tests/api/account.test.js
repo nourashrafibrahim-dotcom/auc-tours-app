@@ -55,8 +55,13 @@ test('bookings and messages of the signed-in traveller', async () => {
   assert.equal((await call('GET', '/api/account/bookings')).status, 401);
 });
 
-test('a guest who booked before can create an account and sees that booking', async () => {
-  const r = await call('POST', '/api/account', { name: 'Julie Dubois', email: 'julie.dubois@example.com', password: PW });
+test('a guest who booked before can create an account with one of their booking references and sees that booking', async () => {
+  // Without proof the email is theirs, the guest's bookings stay closed (account takeover guard).
+  let r = await call('POST', '/api/account', { name: 'Julie Dubois', email: 'julie.dubois@example.com', password: PW });
+  assert.equal(r.status, 409); assert.equal(r.body.claim, 'booking'); assert.equal(r.body.token, undefined);
+  r = await call('POST', '/api/account', { name: 'Julie Dubois', email: 'julie.dubois@example.com', password: PW, booking_reference: 'AT-4182' });
+  assert.equal(r.status, 409, 'another guest\'s reference is no proof'); assert.equal(r.body.claim, 'booking');
+  r = await call('POST', '/api/account', { name: 'Julie Dubois', email: 'julie.dubois@example.com', password: PW, booking_reference: 'at-4131' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const b = (await call('GET', '/api/account/bookings', null, r.body.token)).body.bookings;
   assert.ok(b.some((x) => x.reference === 'AT-4131'));

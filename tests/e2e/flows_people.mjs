@@ -137,7 +137,7 @@ ok('health Send disabled until consent, with the reason', await p.isDisabled('#h
 await p.check('#hc'); ok('consent enables Send', await p.isEnabled('#hs') && await p.isHidden('#hs-r'));
 await p.screenshot({ path: shots + '/p11-health-consent.png', fullPage: true });
 // Messages: the finished trip's "How was your trip?" message links to scoring
-const acc = await call('POST', '/account', { name: 'Road Guest', email: 'road.guest@example.com', password: 'road-guest-pass-1' });
+const acc = await call('POST', '/account', { name: 'Road Guest', email: 'road.guest@example.com', password: 'road-guest-pass-1', booking_reference: ref }); // a guest who booked proves it with a booking reference
 ok('guest account for the finished trip', acc.status === 201, JSON.stringify(acc.body));
 await p.evaluate((a) => localStorage.setItem('auc-account', JSON.stringify({ token: a.token, me: a.tourist })), acc.body);
 await p.goto(base + '/#/trip'); await p.waitForSelector('main');

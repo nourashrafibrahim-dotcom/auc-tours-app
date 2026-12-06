@@ -130,7 +130,8 @@ await p.goto(base + '/#/tour/he'); await p.waitForSelector('a[href="#/health"]')
 ok('health tour offers the health team link', (await p.textContent('a[href="#/health"]')).includes('health team'));
 await p.click('a[href="#/health"]'); await p.waitForSelector('#hf');
 ok('health page shows the program card', (await p.textContent('#app')).includes('Black sand therapy') && (await p.textContent('#app')).includes('Next start'));
-await p.click('text=Send to the health team'); ok('health form validation', await p.isVisible('#ht-e') && await p.isVisible('#hc-e'));
+ok('health Send waits for consent', await p.isDisabled('#hs') && (await p.textContent('#hs-r')).includes('Tick the consent box'));
+await p.check('#hc'); await p.click('text=Send to the health team'); ok('health form validation', await p.isVisible('#ht-e') && await p.isEnabled('#hs') && await p.isHidden('#hs-r'));
 await p.selectOption('#ht', 'Medication and travel'); await p.fill('#hq', 'I take blood pressure tablets. Can I join the sand sessions?');
 await p.fill('#hn', 'E2E Guest'); await p.fill('#he', 'e2e.guest@example.com');
 await p.selectOption('#hr', 'WhatsApp'); ok('phone appears for WhatsApp', !(await p.isHidden('#hpw')));

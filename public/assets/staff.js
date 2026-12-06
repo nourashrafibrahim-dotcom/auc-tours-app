@@ -1,4 +1,4 @@
-import { $, esc, egp, day, api, LOGO, notice, field, setErr, validEmail, sentence } from './common.js';
+import { $, esc, egp, day, api, LOGO, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings } from './common.js';
 
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>STAFF</span></span>';
 const root = $('#root');
@@ -18,7 +18,7 @@ const stale = () => (location.hash || '#/') !== routeHash;
 function shell(cur, html, title) {
   if (stale()) return;
   const me = S.get().staff;
-  $('#acct').innerHTML = `<span class="small muted who">${esc(me.full_name)}, ${esc(me.role)}</span><button type="button" class="linkbtn" id="out">Sign out</button>`;
+  $('#acct').innerHTML = `<a class="small who" href="#/me" aria-label="My settings: ${esc(me.full_name)}, ${esc(me.role)}" ${cur === 'me' ? 'aria-current="page"' : ''}>${esc(me.full_name)}, ${esc(me.role)}</a><button type="button" class="linkbtn" id="out">Sign out</button>`;
   $('#out').addEventListener('click', async () => { try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
   root.innerHTML = `<main class="console"><nav class="side" aria-label="Console">${menu().map(([k, l]) => `<a href="#/${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav><section id="pane" tabindex="-1">${html}</section></main>`;
   document.title = title + ' · AUC Tours staff';
@@ -31,10 +31,10 @@ function login(msg) {
   $('#acct').innerHTML = '';
   document.title = 'Staff sign-in · AUC Tours';
   root.innerHTML = `<main><form class="card signin" id="f" novalidate>
-    <h1>Staff sign-in</h1><p class="muted">For AUC Tours customer care and management.</p>
+    <h1>Staff sign-in</h1><p class="muted">For AUC Tours staff. You see the screens for your role: customer care, tours or management. Health information is shown only to trained staff.</p>
     ${msg ? notice(msg) : ''}
     ${field({ id: 'em', label: 'Work email', type: 'email', attrs: 'autocomplete="username"' })}
-    ${field({ id: 'pw', label: 'Password', type: 'password', attrs: 'autocomplete="current-password"' })}
+    ${pwField({ id: 'pw', label: 'Password', attrs: 'autocomplete="current-password"' })}
     <div id="msg"></div><button class="btn" type="submit">Sign in</button></form></main>`;
   $('#em').focus();
   $('#f').addEventListener('submit', async (e) => {
@@ -168,7 +168,7 @@ async function departure(id) {
   ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives)}
   ${cancelled ? '' : guideCard(d, guides)}
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up and notes</th></tr></thead><tbody>
-    ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}${g.guest_notes ? `<br><span class="small muted">Note: ${esc(g.guest_notes)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
+    ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}${g.whatsapp && g.whatsapp !== g.phone ? '<br>WhatsApp ' + esc(g.whatsapp) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}${g.guest_notes ? `<br><span class="small muted">Note: ${esc(g.guest_notes)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
   ${cancelled ? '' : pretripCard(d, pre)}
   ${prepCard(p, ready, suppliers, cancelled || past, missing)}`);
   $('#pane').querySelectorAll('form[data-problem]').forEach((f) => f.addEventListener('submit', async (e) => {
@@ -815,6 +815,17 @@ async function dbTable({ name, q, page }) {
 }
 
 // ---------- Router ----------
+// ---------- My settings (every role, the reviewer too): profile, own password, a copy of my data ----------
+async function mine() {
+  shell('me', '<h1>My settings</h1><p class="loading">Loading your profile</p>', 'My settings');
+  const { staff: me } = await call('GET', '/staff/me/profile');
+  pane(`<h1>My settings</h1><p class="muted">Your profile, password and data. Rules for the whole team are in Admin settings.</p>
+  <div class="stack narrow-col">${mySettings(me, { languages: true,
+    notes: `<section class="card" aria-labelledby="mnh"><h2 id="mnh">Notifications</h2><p class="small muted">Notifications are in the console only: new requests, approvals and reviews show in their pages when you open them. Nothing is sent by email, text or WhatsApp.</p></section>`,
+    privacy: me.health_access ? 'A copy of your staff record and what you did in the system, as a JSON file. It holds no other person\'s details, and health answers are listed by reference only.' : undefined })}</div>`);
+  wireMySettings(call, me, (st) => { const s = S.get(); S.set({ ...s, staff: { ...s.staff, full_name: st.full_name } }); const w = $('#acct .who'); if (w) { w.textContent = `${st.full_name}, ${st.role}`; w.setAttribute('aria-label', `My settings: ${st.full_name}, ${st.role}`); } });
+}
+
 async function route() {
   const s = S.get();
   if (!s) return login();
@@ -822,7 +833,8 @@ async function route() {
   routeHash = location.hash || '#/';
   pageCtrl.abort(); pageCtrl = new AbortController();
   try {
-    if (page === 'database') await database(id);
+    if (page === 'me') await mine();
+    else if (page === 'database') await database(id);
     else if (isReviewer()) { history.replaceState(null, '', '#/database'); routeHash = '#/database'; await database(); }
     else if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);

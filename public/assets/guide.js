@@ -1,5 +1,5 @@
 // Guide app: today's trip on the guide's phone. Milestones, guests and pick-up order, requests during the trip, problems for the office.
-import { $, esc, day, api, LOGO, notice, field, setErr, validEmail } from './common.js';
+import { $, esc, day, api, LOGO, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings } from './common.js';
 
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>GUIDE</span></span>';
 const app = $('#app');
@@ -44,7 +44,7 @@ function login(msg) {
     <h1>Guide sign-in</h1><p class="muted">For AUC Tours guides. The office gives you your password.</p>
     ${msg ? notice(msg) : ''}
     ${field({ id: 'em', label: 'Work email', type: 'email', attrs: 'autocomplete="username"' })}
-    ${field({ id: 'pw', label: 'Password', type: 'password', attrs: 'autocomplete="current-password"' })}
+    ${pwField({ id: 'pw', label: 'Password', attrs: 'autocomplete="current-password"' })}
     <div id="msg"></div><button class="btn" type="submit">Sign in</button></form>`, 'Guide sign-in');
   $('#em').focus();
   $('#f').addEventListener('submit', async (e) => {
@@ -62,24 +62,36 @@ function login(msg) {
 }
 function account() {
   const me = S.get().staff;
-  $('#acct').innerHTML = `<span class="small muted who">${esc(me.full_name)}</span><button type="button" class="linkbtn" id="out">Sign out</button>`;
+  $('#acct').innerHTML = `<a class="small who" href="#/settings" aria-label="Settings: ${esc(me.full_name)}">${esc(me.full_name)}</a><button type="button" class="linkbtn" id="out">Sign out</button>`;
   $('#out').addEventListener('click', async () => { try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
 }
 
 // ---------- Today ----------
 let T = null; // last loaded today payload
+const tel = (n) => esc(String(n).replace(/\s/g, ''));
+const cancelledCard = (c) => `<section class="card" aria-labelledby="cx-${esc(c.trip_id)}"><div class="row spread"><h2 id="cx-${esc(c.trip_id)}">Cancelled by the office</h2><span class="chip red">Cancelled</span></div>
+  <p><b>${esc(c.tour_name)}</b>, ${day(c.start_date)} to ${day(c.end_date)}</p>${c.cancel_reason ? `<p class="small muted">Reason: ${esc(c.cancel_reason)}</p>` : ''}<p class="small muted">You do not need to go. The office looks after the guests.</p></section>`;
 async function today() {
   account();
   view('<p class="loading">Loading your trip</p>', 'Today');
   T = await call('GET', '/guide/today');
-  const t = T.trip;
-  if (!t) { view(`<h1>Today</h1><section class="card"><h2>No trip assigned</h2><p class="muted">When the office assigns you a departure it appears here with its guests and milestones.</p></section>`, 'Today'); return; }
+  const t = T.trip; const cx = (T.cancelled || []).map(cancelledCard).join('');
+  if (!t) { view(`<h1>No trip today</h1>${cx}<section class="card"><h2>No trip assigned</h2><p class="muted">When the office assigns you a departure it appears here with its guests and milestones.</p></section>`, 'Today'); return; }
   const pick = t.pickup_time ? String(t.pickup_time).slice(0, 5) : null;
   const guestsN = T.guests.reduce((n, g) => n + g.num_travellers, 0);
   const open = T.requests.filter((r) => r.waiting_on === 'Staff');
-  view(`<div class="row spread"><h1>${t.running ? `Day ${t.day_number} of ${t.days}` : 'Next trip'}</h1><span class="chip ${t.status === 'Completed' ? 'green' : t.running ? '' : 'grey'}">${esc(t.status === 'Completed' ? 'Finished' : t.running ? 'Running' : day(t.start_date))}</span></div>
+  const finished = t.status === 'Completed', last = t.running && !finished && t.day_number === t.days;
+  const head = finished ? 'Trip finished' : t.running ? `Day ${t.day_number} of ${t.days}` : 'No trip today';
+  const chip = finished ? '<span class="chip green">Finished</span>' : last ? '<span class="chip">Last day</span>' : t.running ? '<span class="chip">Running</span>' : `<span class="chip grey">Next: ${esc(day(t.start_date))}</span>`;
+  const tr = T.transport || [];
+  // Pick-up order: guests in the order of their pick-up place, those without one last.
+  view(`<div class="row spread"><h1>${head}</h1>${chip}</div>
+  ${t.running ? '' : `<p class="muted">Your next trip: ${esc(t.tour_name)}, ${day(t.start_date)}.</p>`}
+  ${cx}
   <section class="card" aria-labelledby="th"><h2 id="th">${esc(t.tour_name)}</h2>
-    <div class="facts"><div class="fact"><span>Dates</span><b>${day(t.start_date)} to ${day(t.end_date)}</b></div><div class="fact"><span>Guests</span><b>${guestsN}</b></div>${pick ? `<div class="fact"><span>First pick-up</span><b>${esc(pick)}</b></div>` : ''}</div>
+    <div class="facts"><div class="fact"><span>Dates</span><b>${day(t.start_date)} to ${day(t.end_date)}</b></div><div class="fact"><span>Guests</span><b>${guestsN}</b></div>${pick ? `<div class="fact"><span>First pick-up</span><b>${esc(pick)}</b></div>` : ''}${tr.length ? '<div class="fact"><span>Jeeps</span><b>See transport booking</b></div>' : ''}</div>
+    ${tr.length ? `<ul class="plain small">${tr.map((x) => `<li>Transport: <b>${esc(x.supplier || 'Supplier to confirm')}</b>${x.booking_reference ? `, booking ${esc(x.booking_reference)}` : ''}${x.description ? `, ${esc(x.description)}` : ''} <span class="chip ${x.status === 'To do' ? 'grey' : 'green'}">${esc(x.status)}</span>${x.supplier_phone ? ` <a href="tel:${tel(x.supplier_phone)}">Call</a>` : ''}</li>`).join('')}</ul>` : ''}
+    ${last ? '<p class="note">Last day. When you tick the last milestone the trip is finished, and guests can score it.</p>' : ''}
     ${t.running ? '' : `<p class="muted">Milestones and guest requests open on the first day of the trip.</p>`}</section>
   ${t.running ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip ${open.length ? 'red' : 'green'}">${open.length ? `${open.length} need${open.length === 1 ? 's' : ''} you` : 'None waiting'}</span></div>
     ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b><span class="small muted">${r.waiting_on === 'Staff' ? `${r.minutes_left} min left` : 'Replied, waiting for the guest'}</span></div>
@@ -92,10 +104,12 @@ async function today() {
     <div class="field"><label for="pd">What happened?</label><textarea id="pd" rows="3"></textarea><span class="err" id="pd-e" hidden></span></div>
     <div id="pm"></div><div class="row"><button class="btn" type="submit">Send to the office</button></div>
     ${T.problems.length ? `<h3>Sent</h3><ul class="msgs">${T.problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip">With the office</span>'}</div><p>${esc(p.description)}</p>${p.resolution ? `<p class="small muted">Office: ${esc(p.resolution)}</p>` : ''}</li>`).join('')}</ul>` : ''}</form>` : ''}
-  <section class="card" aria-labelledby="gh"><h2 id="gh">Guests and pick-up</h2>
-    ${T.guests.length ? `<ul class="msgs">${T.guests.map((g) => `<li><div class="row spread"><b>${esc(g.lead)}${g.num_travellers > 1 ? ` +${g.num_travellers - 1}` : ''}</b>${g.phone ? `<a class="small" href="tel:${esc(g.phone.replace(/\\s/g, ''))}">${esc(g.phone)}</a>` : ''}</div>
-      <p class="small">${esc(g.pickup_location || 'Pick-up not given yet')}${g.travellers.length > 1 ? `<br><span class="muted">${g.travellers.map(esc).join(', ')}</span>` : ''}</p>${g.guest_notes ? `<p class="small note">${esc(g.guest_notes)}</p>` : ''}
-      ${g.health_note ? '<span class="chip">Health note, ask the office</span>' : ''}</li>`).join('')}</ul>
+  <section class="card" aria-labelledby="gh"><h2 id="gh">Guests and needs</h2>
+    ${T.guests.length ? `<h3 class="small muted">Pick-up order${pick ? `, from ${esc(pick)}` : ''}</h3><ol class="msgs pickup">${T.guests.map((g, i) => `<li><span class="num" aria-hidden="true">${i + 1}</span><div class="stack tight">
+      <div class="row spread"><b>${esc(g.lead)}${g.num_travellers > 1 ? ` +${g.num_travellers - 1}` : ''}</b>${g.phone ? `<a class="small" href="tel:${tel(g.phone)}">${esc(g.phone)}</a>` : ''}</div>
+      <p class="small">${esc(g.pickup_location || 'Pick-up not given yet')}${g.travellers.length > 1 ? `<br><span class="muted">${g.travellers.map(esc).join(', ')}</span>` : ''}${g.whatsapp && g.whatsapp !== g.phone ? `<br><span class="muted">WhatsApp</span> <a href="tel:${tel(g.whatsapp)}">${esc(g.whatsapp)}</a>` : ''}</p>
+      ${g.guest_notes || g.health_note ? `<div class="row tags">${g.guest_notes ? '<span class="chip">Note</span>' : ''}${g.health_note ? '<span class="chip">Health note, ask the office</span>' : ''}</div>` : ''}
+      ${g.guest_notes ? `<p class="small">${esc(g.guest_notes)}</p>` : ''}</div></li>`).join('')}</ol>
       <p class="small muted">Health details stay with trained office staff. You only see that a guest has a note.</p>` : '<p class="muted">No confirmed guests yet.</p>'}</section>`, 'Today');
   app.querySelectorAll('#ml input').forEach((cb) => cb.addEventListener('change', async () => {
     cb.disabled = true;
@@ -118,35 +132,55 @@ async function today() {
 
 // ---------- One request ----------
 const QUICK = ['On my way, {n} minutes', 'I will call you now', 'The jeep is at the hotel entrance'];
+const OUTCOME = { solved: 'Send and mark solved', open: 'Send and keep open' };
 async function request(ref) {
   account();
   view('<p class="loading">Loading request</p>', ref);
   let r; try { ({ request: r } = await call('GET', '/guide/requests/' + encodeURIComponent(ref))); }
   catch (err) { view(`<a class="back" href="#/">‹ Today</a><div class="card">${notice(err.status === 404 ? 'This request is no longer with you. The office has it.' : err.message)}</div>`, ref); return; }
-  const mine = r.waiting_on === 'Staff';
+  const mine = r.waiting_on === 'Staff'; const first = esc(r.contact_name.split(' ')[0]);
+  const first_at = r.updates.length ? r.updates[0].created_at : r.created_at;
   view(`<a class="back" href="#/">‹ Today</a>
-  <div class="row spread"><h1>${esc(r.contact_name)}</h1>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : `<span class="chip ${mine ? '' : 'green'}">${mine ? 'Needs your reply' : 'Waiting for the guest'}</span>`}</div>
-  <p class="muted">${esc(r.subject)}${r.pickup_location ? ' · ' + esc(r.pickup_location) : ''}${r.phone ? ` · <a href="tel:${esc(r.phone.replace(/\\s/g, ''))}">Call ${esc(r.contact_name.split(' ')[0])}</a>` : ''}</p>
-  <section class="card"><ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? esc(r.contact_name.split(' ')[0]) : u.automatic ? 'AUC Tours, automatic reply' : 'You'}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul></section>
+  <div class="row tags" aria-label="About this request">${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}<span class="chip grey">${esc(sentence(r.type))}</span><span class="chip grey">${esc(r.channel === 'App' ? 'In the app' : r.channel)}</span><span class="chip ${mine ? '' : 'green'}">${mine ? 'Needs your reply' : 'Waiting for the guest'}</span></div>
+  <h1>${esc(r.subject)}</h1>
+  <p class="muted"><b>${esc(r.contact_name)}</b> · ${when(first_at)}${r.pickup_location ? ' · ' + esc(r.pickup_location) : ''}${r.num_travellers ? ` · ${r.num_travellers} guest${r.num_travellers === 1 ? '' : 's'}` : ''}</p>
+  <section class="card" aria-label="Conversation"><ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? first : u.automatic ? 'AUC Tours, automatic reply' : 'You'}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
+    ${r.phone || r.whatsapp ? `<div class="row">${r.phone ? `<a class="btn ghost" href="tel:${esc(r.phone.replace(/\s/g, ''))}">Call ${first}</a>` : ''}${r.whatsapp && r.whatsapp !== r.phone ? `<span class="small muted">WhatsApp ${esc(r.whatsapp)}</span>` : ''}</div>` : ''}</section>
   <form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">Reply</h2>
-    ${mine ? `<p class="small muted">If it is not solved in ${T ? T.escalate_minutes : 15} minutes, it moves to the office automatically.</p>` : ''}
+    ${mine ? `<p class="small muted">If it is not solved in ${T ? T.escalate_minutes : 15} minutes, it moves to the office automatically.${r.minutes_left != null ? ` ${r.minutes_left} min left.` : ''}</p>` : ''}
     <div class="row" id="quick">${QUICK.map((q) => `<button type="button" class="btn ghost small" data-q="${esc(q)}">${esc(q.replace('{n} minutes', '…'))}</button>`).join('')}</div>
-    <div class="field"><label for="rm">Message to ${esc(r.contact_name.split(' ')[0])}</label><textarea id="rm" rows="3"></textarea><span class="err" id="rm-e" hidden></span></div>
-    <div id="rmm"></div><div class="row"><button class="btn" type="submit">Send and mark solved</button><button class="btn ghost" type="button" id="toffice">Pass to office</button></div>
-    <p class="small muted">"Solved" asks the guest to confirm. "Pass to office" hands it to customer care with your message.</p></form>`, r.reference);
+    <div class="field"><label for="rm">Message to ${first}</label><textarea id="rm" rows="3"></textarea><span class="err" id="rm-e" hidden></span></div>
+    <div id="rmm"></div><div class="row"><button class="btn" type="submit" data-outcome="solved">${OUTCOME.solved}</button><button class="btn ghost" type="submit" data-outcome="open">${OUTCOME.open}</button><button class="btn ghost" type="button" id="toffice">Pass to office</button></div>
+    <p class="small muted">"Solved" asks the guest to confirm. "Keep open" sends your reply and the request stays with you. "Pass to office" hands it to customer care with your message.</p></form>`, r.reference);
   $('#quick').querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.q.replace('{n}', '10'); $('#rm').focus(); }));
   $('#rf').addEventListener('submit', async (e) => {
-    e.preventDefault(); const m = $('#rm').value.trim();
+    e.preventDefault(); const m = $('#rm').value.trim(); const btn = e.submitter; const outcome = btn.dataset.outcome || 'solved';
     setErr('rm', m.length >= 2 ? '' : 'Write your reply'); if (m.length < 2) { $('#rm').focus(); return; }
-    const btn = e.submitter; btn.disabled = true; btn.textContent = 'Sending';
-    try { const x = await send('POST', `/guide/requests/${r.reference}/reply`, { message: m, outcome: 'solved' }); if (x.queued) { $('#rmm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); btn.disabled = false; btn.textContent = 'Send and mark solved'; } else { location.hash = '#/'; } }
-    catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send and mark solved'; }
+    btn.disabled = true; btn.textContent = 'Sending';
+    try {
+      const x = await send('POST', `/guide/requests/${r.reference}/reply`, { message: m, outcome });
+      if (x.queued) { $('#rmm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); btn.disabled = false; btn.textContent = OUTCOME[outcome]; }
+      else if (outcome === 'open') { await request(ref); $('#rmm').innerHTML = notice(`Sent. The request stays with you.`, 'ok'); $('#rfh').focus?.(); }
+      else location.hash = '#/';
+    } catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = OUTCOME[outcome]; }
   });
   $('#toffice').addEventListener('click', async (e) => {
     const btn = e.target; btn.disabled = true; btn.textContent = 'Passing';
     try { const x = await send('POST', `/guide/requests/${r.reference}/reply`, { message: $('#rm').value.trim(), outcome: 'office' }); if (x.queued) { $('#rmm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); btn.disabled = false; btn.textContent = 'Pass to office'; } else { location.hash = '#/'; } }
     catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Pass to office'; }
   });
+}
+
+// ---------- Settings: profile, password, my data ----------
+async function settings() {
+  account();
+  view('<p class="loading">Loading your settings</p>', 'Settings');
+  const { staff: me } = await call('GET', '/staff/me/profile');
+  view(`<a class="back" href="#/">‹ Today</a><h1>Settings</h1>
+  <div class="stack">${mySettings(me, {
+    notes: `<section class="card" aria-labelledby="nh"><h2 id="nh">Notifications</h2><p class="small muted">Notifications are in this app only. Requests from your guests and changes from the office show on Today when you open it. Nothing is sent by text, email or WhatsApp.</p></section>`,
+    privacy: 'Guests\' health details are never shown in the guide app. Your copy holds your staff record, your trips and what you did in the app, never guests\' details.' })}</div>`, 'Settings');
+  wireMySettings(call, me, (st) => { const s = S.get(); S.set({ ...s, staff: { ...s.staff, full_name: st.full_name } }); account(); });
 }
 
 // ---------- Router ----------
@@ -157,6 +191,7 @@ async function route() {
   const [, page, a] = (location.hash || '#/').split('/');
   try {
     if (page === 'request') await request(a);
+    else if (page === 'settings') await settings();
     else await today();
   } catch (e) {
     if (e.status === 401) { S.set(null); login(e.message); }

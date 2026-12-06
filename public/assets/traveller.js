@@ -26,6 +26,7 @@ const I = { // small line icons
   cal: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>',
   people: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 15.5a5 5 0 0 1 5.5 4.5"/></svg>',
   send: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-3-7z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>',
   chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
 };
 // Scene illustrations in the brand colours (no photos are shipped with the app).
@@ -367,6 +368,7 @@ async function tour(code) {
   const q = new URLSearchParams(location.hash.split('?')[1] || ''); const moveRef = q.get('move');
   view(`${scene(t.tour_type, 180)}
   <section class="pad stack">
+    <div id="shared"></div>
     <span class="kind">${kind(t)} · ${esc(t.destination)}</span>
     <h1>${esc(t.name)}</h1>
     ${t.review_count ? `<button type="button" class="inline-link linkplain" data-jump="rv">${stars(t.rating)} ${t.rating} · read ${t.review_count} review${t.review_count === 1 ? '' : 's'}</button>` : ''}
@@ -393,7 +395,14 @@ async function tour(code) {
     ${t.tour_type === 'Health' ? `<a class="inline-link" href="#/health">${I.lock} Ask our health team first, privately</a>` : ''}
   </section>
   <div class="actbar"><div><b class="pr">${egp(t.price_per_person)}</b><br><span class="small muted">per person · <span id="bk-h">pick a date</span></span></div>
-    <button class="btn" type="button" id="book" disabled>${moveRef ? 'Move my booking here' : 'Book now'}</button></div>`, t.short_name, { title: t.short_name, back: moveRef ? '#/trip/' + moveRef : '#/', right: helpBtn(), tabs: false });
+    <button class="btn" type="button" id="book" disabled>${moveRef ? 'Move my booking here' : 'Book now'}</button></div>`, t.short_name, { title: t.short_name, back: moveRef ? '#/trip/' + moveRef : '#/', right: `<button type="button" class="iconbtn" id="share" aria-label="Share this tour">${I.share}</button>` + helpBtn(), tabs: false });
+  // Share: the phone's own share sheet where there is one, otherwise copy the link.
+  $('#share').addEventListener('click', async () => {
+    const url = location.origin + location.pathname + '#/tour/' + encodeURIComponent(code);
+    if (navigator.share) { try { await navigator.share({ title: t.name, text: `${t.name} with AUC Tours`, url }); } catch { /* closed without sharing */ } return; }
+    try { await navigator.clipboard.writeText(url); $('#shared').innerHTML = notice('Link copied. Paste it anywhere to share this tour.', 'ok'); }
+    catch { $('#shared').innerHTML = notice('Copy this link to share the tour: ' + url, ''); }
+  });
   app.querySelectorAll('.date').forEach((b) => b.addEventListener('click', () => {
     app.querySelectorAll('.date').forEach((x) => x.setAttribute('aria-checked', 'false'));
     b.setAttribute('aria-checked', 'true');
@@ -427,9 +436,11 @@ async function checkout(code, tripId) {
       ${m ? `<p class="small muted">Signed in as ${esc(m.email)}.</p>` : '<p class="small muted">No account needed. Already booked with us? <a href="#/signin?to=' + encodeURIComponent(location.hash) + '">Sign in to fill this in</a>.</p>'}
       ${field({ id: 'tn0', label: 'Full name', value: m ? m.full_name : '', attrs: 'autocomplete="name"' })}
       ${field({ id: 'em', label: 'Email', type: 'email', value: m ? m.email : '', hint: m ? '' : 'Your confirmation and booking reference appear in My trips under this email.', attrs: 'autocomplete="email"' + (m ? ' readonly' : '') })}
-      <div class="field"><label for="ph">WhatsApp number</label><span class="hint" id="ph-h">For trip updates and to reach your guide</span>
+      <div class="field"><label for="ph">Mobile number</label><span class="hint" id="ph-h">For trip updates and to reach your guide</span>
         <div class="row nowrap phone"><label class="sr" for="cc">Country code</label><select id="cc" autocomplete="tel-country-code">${CODES.map(([c, k]) => `<option value="${k}" ${k === '+20' ? 'selected' : ''}>${k ? k + ' ' : ''}${esc(c)}</option>`).join('')}</select>
         <input id="ph" name="ph" type="tel" inputmode="tel" autocomplete="tel-national" aria-describedby="ph-h ph-e" value="${esc(m && m.phone ? m.phone : '')}"></div><span class="err" id="ph-e" hidden></span></div>
+      <label class="check"><input type="checkbox" id="wsame" checked aria-controls="waw"> <span>Same number for WhatsApp</span></label>
+      <div id="waw" hidden>${field({ id: 'wa', label: 'WhatsApp number', type: 'tel', hint: 'Start with + and the country code', attrs: 'inputmode="tel" autocomplete="off"' })}</div>
       ${field({ id: 'pk', label: t.tour_type === 'Health' ? 'Flight number or arrival time (optional)' : 'Your hotel in Cairo (optional)', hint: 'You can add or change it later in My trips' })}
       <div class="field"><label for="nt">Anything we should know? (optional)</label><span class="hint" id="nt-h">Food needs, mobility, a celebration. For anything about your health, use <a href="#/health">Ask a health question</a> so only trained staff see it.</span>
         <textarea id="nt" rows="3" maxlength="1000" aria-describedby="nt-h"></textarea></div>
@@ -445,6 +456,7 @@ async function checkout(code, tripId) {
   </form></div>`, 'Book your tour', { title: 'Book your tour', back: '#/tour/' + code, tabs: false });
   const setN = (v) => { n = Math.min(max, Math.max(1, v)); $('#ncount').textContent = n; $('#nx').textContent = n; $('#sub').textContent = egp(n * t.price_per_person); $('#tot').textContent = egp(n * t.price_per_person);
     const keep = [...app.querySelectorAll('#names input')].map((i) => i.value); $('#names').innerHTML = others(); keep.forEach((v, i) => { const el = $('#tn' + (i + 1)); if (el) el.value = v; }); $('#others').hidden = n === 1; $('#minus').disabled = n === 1; $('#plus').disabled = n === max; };
+  $('#wsame').addEventListener('change', (e) => { $('#waw').hidden = e.target.checked; if (e.target.checked) setErr('wa', ''); else $('#wa').focus(); });
   $('#minus').addEventListener('click', () => setN(n - 1)); $('#plus').addEventListener('click', () => setN(n + 1)); setN(1);
   tips('checkout');
   $('#f').addEventListener('submit', async (e) => {
@@ -453,11 +465,13 @@ async function checkout(code, tripId) {
     const email = $('#em').value.trim(); setErr('em', validEmail(email) ? '' : 'Enter an email address like name@example.com'); if (!validEmail(email)) ok = false;
     const raw = $('#ph').value.trim(); const phone = raw.startsWith('+') ? raw : `${$('#cc').value} ${raw.replace(/^0+/, '')}`;
     const phOk = /^\+?[\d\s()-]{6,}$/.test(raw) && raw.replace(/\D/g, '').length >= 6 && (raw.startsWith('+') || $('#cc').value);
-    setErr('ph', phOk ? '' : raw && !raw.startsWith('+') && !$('#cc').value ? 'Type + and your country code before the number' : 'Enter your WhatsApp number, like 100 123 4567'); if (!phOk) ok = false;
+    setErr('ph', phOk ? '' : raw && !raw.startsWith('+') && !$('#cc').value ? 'Type + and your country code before the number' : 'Enter your mobile number, like 100 123 4567'); if (!phOk) ok = false;
+    const wa = $('#wsame').checked ? null : $('#wa').value.trim(); const waOk = wa === null || (/^\+[\d\s()-]{6,}$/.test(wa) && wa.replace(/\D/g, '').length >= 6);
+    setErr('wa', waOk ? '' : 'Enter your WhatsApp number with + and the country code'); if (!waOk) ok = false;
     if (!ok) { app.querySelector('[aria-invalid="true"]').focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Holding your seats';
     try {
-      const b = await api('POST', '/bookings', { email, trip_id: tripId, travellers, phone, pickup: $('#pk').value.trim() || null, notes: $('#nt').value.trim() || null });
+      const b = await api('POST', '/bookings', { email, trip_id: tripId, travellers, phone, whatsapp: wa, pickup: $('#pk').value.trim() || null, notes: $('#nt').value.trim() || null });
       saved.set({ ref: b.reference, email }); location.hash = '#/pay/' + b.reference;
     } catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Continue to payment'; }
   });
@@ -474,6 +488,7 @@ async function pay(ref) {
   if (b.status === 'Confirmed') { location.hash = '#/trip/' + ref + '?paid=1'; return; }
   if (b.status !== 'Held') return view(`<div class="pad">${notice('Your seat hold ran out, so the seats were released. Please book again.')}<a class="btn ghost" href="#/tour/${esc(b.tour_code)}">Back to the tour</a></div>`, 'Payment', { title: 'Book your tour', back: '#/tour/' + b.tour_code, tabs: false });
   const declined = b.payment_status === 'Declined';
+  let declines = declined ? 1 : 0; // a second decline in a row gets its own wording
   view(`${stepsBar(2)}
   <div class="pad stack">
   ${tripLine(b.tour_name, b.start_date, b.num_travellers, b.pickup_location || 'pick-up to confirm')}
@@ -512,7 +527,10 @@ async function pay(ref) {
     const bad = Object.keys(errs).find((k) => errs[k]); if (bad) { $('#' + bad).focus(); return; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Paying';
     try { await api('POST', `/bookings/${ref}/pay`, { email, card_number: card }); clearInterval(timer); location.hash = '#/trip/' + ref + '?paid=1'; }
-    catch (err) { if (err.status === 402) { $('#msg').innerHTML = `<div class="note bad" role="alert"><b>Your bank declined this card.</b> Nothing was charged and your seats are still held. Try another card, or call your bank.</div>`; setErr('cn', 'Declined by your bank. Check the number or use another card.'); $('#cn').value = ''; $('#cn').focus(); } else $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.innerHTML = I.lock + ' Pay ' + egp(b.total_amount); }
+    catch (err) { if (err.status === 402) { declines += 1; $('#msg').innerHTML = declines > 1
+        ? `<div class="note bad" role="alert"><b>This card was declined again.</b> Nothing was charged and your seats are still held. Please use a different card, or <a href="#/contact">contact us</a> and we will help you finish the booking.</div>`
+        : `<div class="note bad" role="alert"><b>Your bank declined this card.</b> Nothing was charged and your seats are still held. Try another card, or call your bank.</div>`;
+        setErr('cn', declines > 1 ? 'Declined again. Use a different card.' : 'Declined by your bank. Check the number or use another card.'); $('#cn').value = ''; $('#cn').focus(); } else $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.innerHTML = I.lock + ' Pay ' + egp(b.total_amount); }
   });
 }
 
@@ -790,8 +808,8 @@ async function messages() {
   const rows = c.items.map((x) => {
     const d = cairoDay(x.at); const sep = d !== lastDay ? `<li class="day" role="presentation"><span>${esc(d)}</span></li>` : ''; lastDay = d;
     if (x.kind === 'note') return sep + `<li class="note-line">${esc(x.text)}</li>`;
-    return sep + `<li class="bub ${x.mine ? 'me' : 'them'}">${x.mine ? '<span class="sr">You:</span>' : `<b class="who">${esc(x.who)}</b>`}
-      ${x.title ? `<b>${esc(x.title)}</b>` : ''}<span class="txt">${esc(x.text)}</span>${x.link ? `<a class="inline-link" href="${esc(x.link.href)}">${esc(x.link.label)} ${I.chev}</a>` : ''}
+    return sep + `<li class="bub ${x.mine ? 'me' : 'them'}${x.prompt ? ' prompt' : ''}">${x.mine ? '<span class="sr">You:</span>' : `<b class="who">${esc(x.who)}</b>`}
+      ${x.title ? `<b>${esc(x.title)}</b>` : ''}<span class="txt">${esc(x.text)}</span>${x.link ? `<a class="${x.prompt ? 'btn small' : 'inline-link'}" href="${esc(x.link.href)}">${esc(x.link.label)} ${I.chev}</a>` : ''}
       <span class="meta">${x.channel ? `<span class="via">${esc(x.channel)}</span>` : ''}<time datetime="${esc(x.at)}">${clock(x.at)}</time></span></li>`;
   }).join('');
   view(`<div class="pad stack conv">
@@ -843,7 +861,7 @@ async function guestMessages() {
     catch (err) { if (err.status === 401) { auth.set(null); return guestMessages(); } throw err; }
   } else {
     const s = saved.get();
-    if (s && s.ref) { try { const { booking: b } = await api('GET', `/bookings/${s.ref}?email=${encodeURIComponent(s.email)}`); list = b.messages.map((x) => ({ ...x, reference: b.reference, tour_name: b.tour_name, start_date: b.start_date })); } catch { list = []; } }
+    if (s && s.ref) { try { const { booking: b } = await api('GET', `/bookings/${s.ref}?email=${encodeURIComponent(s.email)}`); list = b.messages.map((x) => ({ ...x, reference: b.reference, tour_name: b.tour_name, start_date: b.start_date, to_score: b.can_score && x.subject === 'How was your trip?' })); } catch { list = []; } }
   }
   const groups = []; list.forEach((x) => { let g = groups.find((y) => y.reference === x.reference); if (!g) { g = { reference: x.reference, tour_name: x.tour_name, start_date: x.start_date, items: [] }; groups.push(g); } g.items.push(x); });
   view(`<h1 class="h-page">Messages</h1><div class="pad stack">
@@ -851,7 +869,7 @@ async function guestMessages() {
     ${!m && !list.length ? signInCard('messages') : ''}
     ${m && !list.length ? '<section class="card soft stack"><h2>No messages yet</h2><p class="small muted">Your booking confirmation, pre-trip details and any changes appear here.</p><a class="btn ghost" href="#/">Explore tours</a></section>' : ''}
     ${groups.map((g) => `<section class="card" aria-labelledby="g${esc(g.reference)}"><div class="row spread nowrap"><h2 id="g${esc(g.reference)}">${esc(g.tour_name)}</h2><a class="inline-link small" href="#/trip/${esc(g.reference)}">Open trip ${I.chev}</a></div><p class="small muted">${longDay(g.start_date)} · ${esc(g.reference)}</p>
-      <ul class="msgs">${g.items.map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p></li>`).join('')}</ul></section>`).join('')}
+      <ul class="msgs">${g.items.map((x) => `<li><div class="row spread"><b>${esc(x.subject)}</b><span class="small muted">${when(x.created_at)}</span></div><p>${esc(x.body)}</p>${x.to_score ? `<a class="btn small" href="#/trip/${esc(g.reference)}/rate">Score your trip ${I.chev}</a>` : ''}</li>`).join('')}</ul></section>`).join('')}
     <section class="card soft stack"><b>Need something?</b><p class="small muted">Message us about a booking or a trip. You get a reference and can follow the answer.</p><a class="btn" href="#/ask">Message us</a></section></div>`, 'Messages');
 }
 
@@ -973,12 +991,14 @@ async function health() {
     <fieldset><legend>Your health information</legend>
       <p class="small">It is stored as sensitive data, seen only by trained health staff, and used only to answer you and plan your trip. You can ask us to delete it at any time.</p>
       <label class="check"><input type="checkbox" id="hc"> I agree that AUC Tours stores my health information for this purpose (<a href="#/privacy">privacy notice</a>).</label><span class="err" id="hc-e" hidden></span></fieldset>
-    <div id="hm"></div><button class="btn" type="submit">Send to the health team</button></form>
+    <div id="hm"></div><button class="btn" type="submit" id="hs" disabled aria-describedby="hs-r">Send to the health team</button><p class="small muted" id="hs-r">Tick the consent box to send.</p></form>
   <form class="card" id="lf" novalidate aria-labelledby="lfh"><h2 id="lfh">Check your answer</h2>
     ${field({ id: 'lr', label: 'Question reference', hint: 'It starts with HQ- and is shown when you send your question', attrs: 'autocapitalize="characters"' })}
     ${field({ id: 'le', label: 'Email you used', type: 'email', value: s.email || '', attrs: 'autocomplete="email"' })}
     <div id="lm"></div><div class="row"><button class="btn ghost" type="submit">Check answer</button></div></form></div></div>`, 'Health question', { title: 'Health question', back: '#/' });
   $('#hr').addEventListener('change', (e) => { $('#hpw').hidden = e.target.value === 'App and email'; });
+  // Send stays off until the consent box is ticked, and says why.
+  $('#hc').addEventListener('change', (e) => { $('#hs').disabled = !e.target.checked; $('#hs-r').hidden = e.target.checked; if (e.target.checked) setErr('hc', ''); });
   $('#hf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#hm').innerHTML = '';
     const v = { topic: $('#ht').value, question: $('#hq').value.trim(), name: $('#hn').value.trim(), email: $('#he').value.trim(), reply_by: $('#hr').value, phone: $('#hp').value.trim(), consent: $('#hc').checked, reference: $('#hb').value.trim().toUpperCase() };

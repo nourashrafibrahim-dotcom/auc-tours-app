@@ -141,3 +141,100 @@ export function wireMySettings(call, me, onSaved) {
     b.disabled = false; b.textContent = 'Download my data';
   });
 }
+
+// ---------- Icons: one line set for the staff console and guide app (24px, 2px stroke, as the traveller tabs) ----------
+const ICONS = {
+  chart: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>',
+  calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18"/>',
+  approve: '<path d="M9 11.5l2.5 2.5L20 5.5"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+  star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
+  heart: '<path d="M20.4 5.6a5 5 0 0 0-7.1 0L12 6.9l-1.3-1.3a5 5 0 0 0-7.1 7.1L12 21l8.4-8.3a5 5 0 0 0 0-7.1z"/><path d="M7 12h2.5l1.5-2.5 2 5 1.5-2.5H17"/>',
+  map: '<path d="M3 6.5v14l6-3 6 3 6-3v-14l-6 3-6-3z"/><path d="M9 3.5v14M15 6.5v14"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M20 12c0 1.7-3.6 3-8 3s-8-1.3-8-3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/>',
+  phone: '<path d="M21.5 16.4v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 1.6 3.7 2 2 0 0 1 3.6 1.5h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L7.6 9.4a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+  out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+  help: '<circle cx="12" cy="12" r="9.5"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+  panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 10l-2 2 2 2"/>',
+  panelOpen: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M13 10l2 2-2 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  check: '<circle cx="12" cy="12" r="9.5"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
+  alert: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  cloud: '<path d="M18 10h-1.3A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><path d="M9 15l2 2 4-4"/>',
+  cloudOff: '<path d="M22.6 17.6A5 5 0 0 0 18 10h-1.3A8 8 0 0 0 9.4 4.1M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3"/><path d="M1 1l22 22"/>',
+  message: '<path d="M4 6h16v10H9l-5 4z"/>',
+};
+export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[n] || ''}</svg>`;
+// Initials for the account button: "Hassan Omar" gives "HO".
+export const initials = (name) => String(name || '').trim().split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+
+// ---------- Coach marks (first-run tips): a spotlight on one real control at a time, as on the traveller app ----------
+// steps: [{ at: selector, t: title, p: what it is for }]; steps whose element is not on screen are left out.
+// onEnd(how): 'done' after the last tip, 'skip' for Skip or Esc, 'away' when the person leaves the page.
+const shown = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+// Tips wait for a quiet moment: if the person clicks or types before a tip is due, it is left for a later page.
+let lastAct = 0;
+addEventListener('pointerdown', () => { lastAct = Date.now(); }, true);
+addEventListener('keydown', () => { lastAct = Date.now(); }, true);
+export const busySince = (t0) => lastAct > t0;
+export const closeTips = () => { document.querySelectorAll('.tip, .tip-ring').forEach((e) => e.remove()); };
+export function coach(steps, onEnd = () => {}) {
+  const list = steps.filter((x) => shown(document.querySelector(x.at)));
+  if (!list.length) return false;
+  closeTips();
+  const back = document.activeElement;
+  let i = 0, done = false;
+  const ring = document.createElement('span'); ring.className = 'tip-ring spot';
+  const b = document.createElement('div'); b.className = 'tip'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-labelledby', 'tip-t'); b.setAttribute('aria-describedby', 'tip-p');
+  const end = (how) => {
+    if (done) return; done = true;
+    ring.remove(); b.remove(); removeEventListener('hashchange', away); removeEventListener('resize', place);
+    if (how !== 'away') (back && document.contains(back) && back !== document.body ? back : document.querySelector('#pane, #app'))?.focus({ preventScroll: true });
+    onEnd(how);
+  };
+  const away = () => end('away');
+  function place() {
+    const el = document.querySelector(list[i].at); if (!el) return;
+    const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight, sx = scrollX, sy = scrollY;
+    const w = Math.min(320, W - 24); b.style.width = w + 'px';
+    Object.assign(ring.style, { left: (r.left + sx - 6) + 'px', top: (r.top + sy - 6) + 'px', width: (r.width + 12) + 'px', height: (r.height + 12) + 'px' });
+    const h = b.offsetHeight; b.classList.remove('up', 'down', 'right');
+    if (r.left < W * 0.3 && r.width < 300 && r.right + 20 + w < W) { // a menu item on the left: the tip sits beside it
+      const top = Math.min(Math.max(12, r.top + r.height / 2 - 28), H - h - 12);
+      b.classList.add('right'); b.style.left = (r.right + sx + 18) + 'px'; b.style.top = (top + sy) + 'px';
+      b.style.setProperty('--arrow', Math.max(12, Math.min(h - 24, r.top + r.height / 2 - top - 7)) + 'px'); return;
+    }
+    const left = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), W - w - 12);
+    b.style.left = (left + sx) + 'px';
+    b.style.setProperty('--arrow', Math.min(Math.max(16, r.left + r.width / 2 - left - 7), w - 30) + 'px');
+    if (r.bottom + 18 + h < H || r.top - 18 - h < 0) { b.classList.add('down'); b.style.top = (r.bottom + sy + 18) + 'px'; }
+    else { b.classList.add('up'); b.style.top = (r.top + sy - 18 - h) + 'px'; }
+  }
+  const show = () => {
+    const x = list[i], el = document.querySelector(x.at), last = i === list.length - 1;
+    if (!el) { end('away'); return; }
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: 'center' });
+    b.innerHTML = `<span class="tip-c">Tip ${i + 1} of ${list.length}</span><b id="tip-t">${esc(x.t)}</b><span id="tip-p">${esc(x.p)}</span>
+      <span class="tip-f">${last ? '' : '<button type="button" class="linkbtn" data-t="skip">Skip tips</button>'}<span class="tip-sp"></span>${i ? '<button type="button" class="linkbtn" data-t="back">Back</button>' : ''}<button type="button" class="btn small" data-t="next">${last ? 'Done' : 'Next'}</button></span>`;
+    place();
+    b.querySelector('[data-t=next]').focus({ preventScroll: true });
+  };
+  b.addEventListener('click', (e) => { const t = e.target.closest('[data-t]'); if (!t) return; if (t.dataset.t === 'skip') return end('skip'); if (t.dataset.t === 'back') { i = Math.max(0, i - 1); return show(); } if (i === list.length - 1) return end('done'); i++; show(); });
+  b.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end('skip'); return; }
+    if (e.key !== 'Tab') return; // focus stays in the tip while it is open
+    const f = [...b.querySelectorAll('button')]; const at = f.indexOf(document.activeElement);
+    e.preventDefault(); f[(at + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+  });
+  document.body.append(ring, b);
+  addEventListener('hashchange', away); addEventListener('resize', place);
+  show();
+  return true;
+}

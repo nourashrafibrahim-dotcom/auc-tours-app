@@ -1,4 +1,4 @@
-import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings } from './common.js';
+import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince } from './common.js';
 import { tourChecks, fixMessage } from './tourcheck.js';
 
 $('#brand').innerHTML = logo() + '<span><b>AUC</b><span>STAFF</span></span>';
@@ -19,18 +19,34 @@ const S = {
 let pageCtrl = new AbortController();
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token, pageCtrl.signal);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
-const MENU = [['queue', 'Service queue'], ['calls', 'Log a phone call'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
 const isReviewer = () => (S.get() || {}).staff?.role === 'Reviewer';
-const home = () => isReviewer() ? '#/database' : '#/departures';
-const menu = () => { const me = (S.get() || {}).staff || {}; if (me.role === 'Reviewer') return [['database', 'Database']]; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings'], ['database', 'Database']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
+// The health team's role only opens Health questions (and their own settings); the office roles open the rest.
+const isHealthOnly = () => (S.get() || {}).staff?.role === 'Health Team';
+const home = () => isReviewer() ? '#/database' : isHealthOnly() ? '#/health' : '#/departures';
+// ---------- Navigation: every page in one list, grouped per role. The rail shows the groups; "Log a phone call" is a
+// button in the top bar and the service queue, and the person's own settings are in the account menu. ----------
+const PAGES = {
+  dashboard: ['Dashboard', 'chart'], week: ['This week', 'calendar'], approvals: ['Approvals', 'approve'],
+  queue: ['Service queue', 'inbox'], reviews: ['Reviews', 'star'], health: ['Health questions', 'heart'],
+  departures: ['Tour management', 'map'], design: ['Tour design', 'pen'], settings: ['Admin settings', 'sliders'], database: ['Database', 'database'],
+};
+const NAV = {
+  'Managing Director': [['Today', ['dashboard', 'week', 'approvals']], ['Customers', ['queue', 'reviews', 'health']], ['Tours', ['departures', 'design']], ['Manage', ['settings', 'database']]],
+  'Customer Care': [['Today', ['queue', 'approvals']], ['Customers', ['reviews', 'health']], ['Tours', ['departures', 'design']]],
+  'Health Team': [['Customers', ['health']]],
+  Reviewer: [['Records', ['database']]],
+};
+const nav = () => { const me = (S.get() || {}).staff || {}; return (NAV[me.role] || NAV['Customer Care']).map(([g, ks]) => [g, ks.filter((k) => k !== 'health' || me.health_access)]).filter(([, ks]) => ks.length); };
+const menu = () => nav().flatMap(([, ks]) => ks);
+const canLogCalls = () => ['Managing Director', 'Customer Care'].includes((S.get() || {}).staff?.role);
 // Side menu counts: requests without a first reply, approvals waiting (managing director), reviews to answer. Fetched again on every page.
 // week (managing director): last week's summary is ready from Monday 08:00 Cairo and not opened yet.
 const BADGE = { queue: 'need a first reply', approvals: 'waiting for you', reviews: 'to answer' };
 let badges = {}, badgeBusy = false;
-const badgeHtml = (k) => !badges[k] ? '' : k === 'week'
-  ? ' <span class="badge" data-badge="week"><span aria-hidden="true">New</span><span class="sr">, last week\'s summary is ready</span></span>'
-  : ` <span class="badge" data-badge="${k}"><span aria-hidden="true">${badges[k]}</span><span class="sr">, ${badges[k]} ${BADGE[k]}</span></span>`;
-function paintBadges() { document.querySelectorAll('.side a[data-k]').forEach((a) => { a.querySelector('.badge')?.remove(); if (badges[a.dataset.k]) a.insertAdjacentHTML('beforeend', badgeHtml(a.dataset.k)); }); }
+const badgeSr = (k) => !badges[k] ? '' : k === 'week' ? ', last week\'s summary is ready' : `, ${badges[k]} ${BADGE[k]}`;
+const badgeHtml = (k) => !badges[k] ? '' : ` <span class="badge" data-badge="${k}" aria-hidden="true">${k === 'week' ? 'New' : badges[k]}</span>`;
+// Each rail item keeps its full name as its accessible name, the count included, so it reads the same when the rail shows icons only.
+function paintBadges() { document.querySelectorAll('.side a[data-k]').forEach((a) => { const k = a.dataset.k; a.querySelector('.badge')?.remove(); if (badges[k]) a.insertAdjacentHTML('beforeend', badgeHtml(k)); a.setAttribute('aria-label', PAGES[k][0] + badgeSr(k)); }); }
 async function refreshBadges() {
   const me = (S.get() || {}).staff || {};
   if (badgeBusy || !['Managing Director', 'Customer Care'].includes(me.role)) return;
@@ -40,19 +56,126 @@ async function refreshBadges() {
   finally { badgeBusy = false; }
 }
 
+// The rail: names and icons, or icons only (names as tooltips). The choice is kept in this browser; below 1100px wide it starts as icons.
+const RAIL = 'auc-rail';
+const railMin = () => { const v = localStorage.getItem(RAIL); return v ? v === 'icons' : innerWidth < 1100; };
+const railToggle = (min) => `${icon(min ? 'panelOpen' : 'panel')}<span class="lbl">${min ? 'Expand menu' : 'Collapse menu'}</span>`;
+function setRail(min) {
+  const c = $('#console'), t = $('#railt'); if (!c || !t) return;
+  c.classList.toggle('rail-min', min);
+  t.setAttribute('aria-expanded', String(!min)); t.setAttribute('aria-label', min ? 'Expand menu' : 'Collapse menu'); t.innerHTML = railToggle(min);
+}
+matchMedia('(max-width: 1099px)').addEventListener('change', () => { if (!localStorage.getItem(RAIL)) setRail(railMin()); });
+const railLink = (k, cur) => { const [l, ic] = PAGES[k]; return `<a href="#/${k}" data-k="${k}" aria-label="${esc(l + badgeSr(k))}" ${k === cur ? 'aria-current="page"' : ''}>${icon(ic)}<span class="lbl">${l}</span>${badgeHtml(k)}</a>`; };
+const rail = (cur) => { const min = railMin(); return `<nav class="side" id="rail" aria-label="Console">
+  ${nav().map(([g, ks], i) => `<div class="rail-g" role="group" aria-labelledby="rg${i}"><p class="rail-h" id="rg${i}">${g}</p>${ks.map((k) => railLink(k, cur)).join('')}</div>`).join('')}
+  <div class="rail-foot"><button type="button" class="rail-t" id="railt" aria-controls="rail" aria-expanded="${!min}" aria-label="${min ? 'Expand menu' : 'Collapse menu'}">${railToggle(min)}</button></div></nav>`; };
+function wireRail() {
+  $('#railt').addEventListener('click', () => { const min = !$('#console').classList.contains('rail-min'); localStorage.setItem(RAIL, min ? 'icons' : 'names'); setRail(min); });
+  // Up and down arrows move through the rail, Home and End jump to its ends; Tab works as usual.
+  $('#rail').addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const items = [...$('#rail').querySelectorAll('a, .rail-t')], at = items.indexOf(document.activeElement); if (at < 0) return;
+    e.preventDefault();
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[to].focus();
+  });
+}
+
+// Top bar: "Log a call" for everyone who takes calls, and the account menu (initials, name and role).
+function header(cur) {
+  const me = S.get().staff;
+  $('#hacts').innerHTML = canLogCalls() ? `<a class="btn small" id="logcall" href="#/calls" ${cur === 'calls' ? 'aria-current="page"' : ''}>${icon('phone')}Log a call</a>` : '';
+  $('#acct').innerHTML = `<button type="button" class="acct-b" id="acctb" aria-expanded="false" aria-controls="acctm" aria-label="Account: ${esc(me.full_name)}, ${esc(me.role)}">
+    <span class="av" aria-hidden="true">${esc(initials(me.full_name))}</span><span class="acct-n" aria-hidden="true"><b>${esc(me.full_name)}</b><span>${esc(me.role)}</span></span>${icon('down')}</button>
+    <div class="acct-m" id="acctm" hidden><div class="acct-who"><b>${esc(me.full_name)}</b><span class="small muted">${esc(me.role)}</span>${me.email ? `<span class="small muted">${esc(me.email)}</span>` : ''}</div>
+      <a href="#/me" ${cur === 'me' ? 'aria-current="page"' : ''}>${icon('user')}My settings</a>
+      <button type="button" id="tipsb">${icon('help')}Show tips again</button>
+      <a href="/">${icon('home')}Traveller site</a>
+      <div class="sep" role="separator"></div>
+      <button type="button" id="out">${icon('out')}Sign out</button></div>`;
+  const b = $('#acctb'), m = $('#acctm'), items = () => [...m.querySelectorAll('a, button')];
+  const open = (v, focus = true) => { m.hidden = !v; b.setAttribute('aria-expanded', String(v)); if (v && focus) items()[0].focus(); };
+  b.addEventListener('click', () => open(m.hidden));
+  b.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); open(true); } });
+  m.addEventListener('keydown', (e) => {
+    const l = items(), at = l.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); open(false); b.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); l[(at + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); l[e.key === 'Home' ? 0 : l.length - 1].focus(); }
+  });
+  $('#acct').addEventListener('focusout', (e) => { if (!m.hidden && e.relatedTarget && !$('#acct').contains(e.relatedTarget)) open(false, false); });
+  m.addEventListener('click', (e) => { if (e.target.closest('a')) open(false, false); });
+  $('#tipsb').addEventListener('click', () => { open(false, false); localStorage.removeItem(tipsKey()); showConsoleTips(true); });
+  $('#out').addEventListener('click', async () => { leaveGuard = null; closeTips(); try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
+}
+document.addEventListener('click', (e) => { const m = $('#acctm'); if (m && !m.hidden && !e.target.closest('#acct')) { m.hidden = true; $('#acctb').setAttribute('aria-expanded', 'false'); } });
+
+// ---------- First-run tips: per role, shown once per staff member (kept in this browser), again from the account menu ----------
+const tipsKey = () => 'auc-staff-tips:' + (((S.get() || {}).staff || {}).email || '');
+const tipsSeen = () => { try { return JSON.parse(localStorage.getItem(tipsKey()) || '{}') || {}; } catch { return {}; } };
+const tipsMark = (k) => localStorage.setItem(tipsKey(), JSON.stringify({ ...tipsSeen(), [k]: 1 }));
+const TIP = {
+  dashboard: { at: '.side a[data-k="dashboard"]', t: 'Start with the dashboard', p: 'How bookings, revenue and service are doing, and what needs you today.' },
+  approvals: { at: '.side a[data-k="approvals"]', t: 'Approvals wait for you', p: 'Refund exceptions and remedies only happen once you sign them off. The number shows how many are waiting.' },
+  design: { at: '.side a[data-k="design"]', t: 'Design and publish tours', p: 'Build each tour day by day, set its price and publish it when the checks pass.' },
+  settings: { at: '.side a[data-k="settings"]', t: 'Admin settings', p: 'Rules and targets, staff and roles, guides, suppliers and message templates, all in one place.' },
+  queue: { at: '.side a[data-k="queue"]', t: 'Your service queue', p: 'Every guest request in one list. The number shows how many still need a first reply.' },
+  call: { at: '#logcall', t: 'Took a phone call? Log it', p: 'Each call becomes a request with the caller attached, so nothing said on the phone gets lost.' },
+  reviews: { at: '.side a[data-k="reviews"]', t: 'Answer reviews', p: 'Public reviews from the tour pages, the ones that need an answer first.' },
+  departures: { at: '.side a[data-k="departures"]', t: 'Tour management', p: 'Departures, guides and each trip\'s preparation, with what needs attention at the top.' },
+  health: { at: '.side a[data-k="health"]', t: 'Health questions', p: 'Only trained staff see these. Answer each one within the reply time set by the managing director.' },
+  database: { at: '.side a[data-k="database"]', t: 'The database', p: 'Every table in the system, view only. Passwords and health text are never shown.' },
+  question: { at: '#pane .card.soft', t: 'Answer here', p: 'Each question shows who asked, how they want the reply and the time left. Write your answer under it and send.' },
+  table: { at: '#pane .grid > :first-child', t: 'Open a table', p: 'Pick a table to see its rows. You can search inside each one.' },
+  rail: { at: '#railt', t: 'More room when you need it', p: 'Collapse the menu to icons. Point at an icon, or move to it with the keyboard, to see its name.' },
+  account: { at: '#acctb', t: 'Your account', p: 'Your own settings, Show tips again and Sign out are here.' },
+};
+const consoleTips = () => {
+  const me = (S.get() || {}).staff || {};
+  const keys = me.role === 'Managing Director' ? ['dashboard', 'approvals', 'design', 'settings', 'rail', 'account']
+    : me.role === 'Reviewer' ? ['database', 'table', 'rail', 'account']
+    : me.role === 'Health Team' ? ['health', 'question', 'rail', 'account']
+    : me.health_access ? ['queue', 'call', 'health', 'reviews', 'account'] : ['queue', 'call', 'reviews', 'departures', 'account'];
+  return keys.map((k) => TIP[k]);
+};
+// Tips for one page, shown the first time the person opens it (after the first-run tips).
+const PAGE_TIPS = {
+  queue: [{ at: '.views', t: 'Filter by who it waits on', p: 'Needs a reply shows the requests waiting on us. The other views show complaints, trips running now, the manager\'s cases and closed requests.' },
+    { at: '#qs', t: 'Find a request fast', p: 'Search by reference, guest name, email or subject.' }],
+  request: [{ at: '[aria-label="Templates"]', t: 'Reply templates', p: 'Start a reply from a template, then replace the [brackets] before you send.' },
+    { at: '#rs2', t: 'Send and wait', p: 'Hands the turn to the guest. The request closes by itself if they do not answer in time.' }],
+};
+function showConsoleTips(now) {
+  if (!now && tipsSeen().console) return;
+  const here = routeHash, t0 = Date.now();
+  setTimeout(() => {
+    if (here !== routeHash || document.querySelector('.tip') || (!now && (tipsSeen().console || busySince(t0)))) return;
+    if (coach(consoleTips(), (how) => { if (how === 'skip') tipsMark('off'); })) tipsMark('console');
+  }, now ? 0 : 400);
+}
+function pageTips(key) {
+  const seen = tipsSeen(); if (!seen.console || seen.off || seen[key]) return;
+  const here = routeHash, t0 = Date.now();
+  setTimeout(() => {
+    if (here !== routeHash || document.querySelector('.tip') || tipsSeen()[key] || busySince(t0)) return;
+    if (coach(PAGE_TIPS[key], (how) => { if (how === 'skip') tipsMark('off'); })) tipsMark(key);
+  }, 400);
+}
+
 // The hash the current route was started for; a page the user has already left must not paint over the new one.
 let routeHash = '';
 let leaveGuard = null; // set by a page with unsaved changes: (target hash) => true to stay and ask
 const stale = () => (location.hash || '#/') !== routeHash;
 function shell(cur, html, title) {
   if (stale()) return;
-  const me = S.get().staff;
-  $('#acct').innerHTML = `<a class="small who" href="#/me" aria-label="My settings: ${esc(me.full_name)}, ${esc(me.role)}" ${cur === 'me' ? 'aria-current="page"' : ''}>${esc(me.full_name)}, ${esc(me.role)}</a><button type="button" class="linkbtn" id="out">Sign out</button>`;
-  $('#out').addEventListener('click', async () => { leaveGuard = null; try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
-  root.innerHTML = `<main class="console"><nav class="side" aria-label="Console">${menu().map(([k, l]) => `<a href="#/${k}" data-k="${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}${badgeHtml(k)}</a>`).join('')}</nav><section id="pane" tabindex="-1">${html}</section></main>`;
+  header(cur);
+  root.innerHTML = `<main class="console${railMin() ? ' rail-min' : ''}" id="console">${rail(cur)}<section id="pane" tabindex="-1">${html}</section></main>`;
+  wireRail();
   document.title = title + ' · AUC Tours staff';
   $('#pane').focus({ preventScroll: true });
   refreshBadges();
+  showConsoleTips();
 }
 // Paints the page; false when the person has already left it, so the page stops there and wires nothing.
 const pane = (html) => { if (stale() || !$('#pane')) return false; $('#pane').innerHTML = html; return true; };
@@ -65,7 +188,7 @@ const reopen = (page) => (...args) => page(...args).catch((e) => {
 
 // ---------- Sign in ----------
 function login(msg) {
-  $('#acct').innerHTML = '';
+  $('#acct').innerHTML = ''; $('#hacts').innerHTML = ''; closeTips();
   document.title = 'Staff sign-in · AUC Tours';
   root.innerHTML = `<main><form class="card signin" id="f" novalidate>
     <h1>Staff sign-in</h1><p class="muted">For AUC Tours staff. You see the screens for your role: customer care, tours or management. Health information is shown only to trained staff.</p>
@@ -73,7 +196,7 @@ function login(msg) {
     ${field({ id: 'em', label: 'Work email', type: 'email', attrs: 'autocomplete="username"' })}
     ${pwField({ id: 'pw', label: 'Password', attrs: 'autocomplete="current-password"' })}
     <label class="check"><input type="checkbox" id="keep"><span>Keep me signed in on this computer<br><span class="small muted">For your own computer only. You are signed out after 12 hours either way.</span></span></label>
-    <div id="msg"></div><button class="btn" type="submit">Sign in</button></form></main>`;
+    <div id="msg"></div><button class="btn" type="submit">Sign in</button></form></main><footer class="foot"><a href="/">Traveller site</a></footer>`;
   $('#em').focus();
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -356,6 +479,7 @@ async function departure(id) {
   const chip = cancelled ? 'grey' : d.status === 'Confirmed' ? 'green' : d.status === 'Running' ? '' : 'grey';
   if (!pane(`<a class="back" href="#/departures">‹ All departures</a>
   <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${chip}">${cancelled ? 'Cancelled, guests told' : d.status === 'Completed' ? 'Finished' : esc(d.status)}</span></div>
+  <p class="muted">Everything for this departure: seats, guide, the minimum check, safety and the preparation checklist.</p>
   <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
   ${cancelled || d.status === 'Open' ? '' : liveCard(d, progress, problems, requests, step_in)}
   ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives, guests)}
@@ -1042,7 +1166,8 @@ async function queue() {
   const match = (r) => has(qsearch.trim().toLowerCase(), r.reference, r.contact_name, r.contact_email, r.subject, r.booking);
   const hmatch = (h) => has(qsearch.trim().toLowerCase(), h.reference, h.asker_name);
   const countOf = (k, f) => k === 'health' ? health.filter((h) => !h.answered_at && hmatch(h)).length : all.filter((r) => f(r) && match(r)).length;
-  if (!pane(`<div class="row spread"><h1>Service queue</h1><div class="row"><a class="btn ghost" href="#/calls">Log a phone call</a><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a message</button></div></div>
+  if (!pane(`<div class="row spread"><h1>Service queue</h1><div class="row"><button type="button" class="btn ghost" id="logb" aria-expanded="false" aria-controls="logf">Log a message</button><a class="btn" href="#/calls">${icon('phone')}Log a phone call</a></div></div>
+  <p class="muted">Every guest request in one place, oldest waiting first. Open one to reply, change its status or pass it on.</p>
   ${cover && cover.plans.length ? `<div class="note" id="coverq"><b>Extra cover planned this week (${day(cover.week)} to ${day(cover.to)}):</b>
     <ul class="ticks">${cover.plans.map((c) => `<li>${hh(c.from_hour)} to ${hh(c.to_hour)}, the busiest time for messages${c.note ? `. ${esc(first(c.created_by) || 'The managing director')} says: “${esc(c.note)}”` : ''}</li>`).join('')}</ul></div>` : ''}
   <form class="card" id="logf" novalidate aria-labelledby="logh" hidden><h2 id="logh">Log a message</h2><p class="small muted">For guests who phoned, wrote on WhatsApp or emailed. It joins the queue like a message from the app. For a phone call with a caller look-up and an outcome, use Log a phone call.</p>
@@ -1102,6 +1227,7 @@ async function queue() {
     try { const r = await call('POST', '/staff/queue', v); location.hash = '#/queue/' + r.reference; }
     catch (err) { $('#logm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Add to the queue'; }
   });
+  pageTips('queue');
 }
 
 // ---------- Log a phone call (D-calllog): every call becomes a request ----------
@@ -1270,6 +1396,7 @@ async function request(ref) {
     <p class="muted">${esc(sv.tour)}, ${day(sv.start_date)} to ${day(sv.end_date)}${sv.guide ? ', guide ' + esc(sv.guide) : ''}. Booking ${esc(sv.booking)}, request ${esc(r.reference)}.</p>`
     : `<a class="back" href="#/queue">‹ Service queue</a>${chips}
     <h1>${esc(r.reference)}: ${esc(r.subject)}</h1>
+    <p class="muted">Read the conversation, reply to ${esc(fn)} and keep the status up to date. Everything here stays on the guest's record.</p>
     <div class="facts"><div class="fact"><span>Guest</span><b>${esc(r.contact_name)}</b><span class="small muted">${esc(r.contact_email || r.contact_phone || '')}</span></div>
     <div class="fact"><span>Booking</span><b>${r.booking ? esc(r.booking) : 'None linked'}</b>${r.tour ? `<span class="small muted">${esc(r.tour)}, ${day(r.start_date)}${r.during_trip ? ', running now' : ''}</span>` : ''}</div>
     <div class="fact"><span>Came in by</span><b>${esc(r.channel)}</b><span class="small muted">${when(r.created_at)}${r.call_outcome ? ', ' + esc(r.call_outcome.toLowerCase()) : ''}</span></div>
@@ -1376,6 +1503,7 @@ async function request(ref) {
       } catch (err) { $('#mrm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
     });
   }
+  pageTips('request');
 }
 const agoBetween = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
 
@@ -1629,7 +1757,7 @@ async function mine() {
   <div class="stack narrow-col">${mySettings(me, { languages: true,
     notes: `<section class="card" aria-labelledby="mnh"><h2 id="mnh">Notifications</h2><p class="small muted">Notifications are in the console only: new requests, approvals and reviews show in their pages when you open them. Nothing is sent by email, text or WhatsApp.</p></section>`,
     privacy: me.health_access ? 'A copy of your staff record and what you did in the system, as a JSON file. It holds no other person\'s details, and health answers are listed by reference only.' : undefined })}</div>`)) return;
-  wireMySettings(call, me, (st) => { const s = S.get(); S.set({ ...s, staff: { ...s.staff, full_name: st.full_name } }); const w = $('#acct .who'); if (w) { w.textContent = `${st.full_name}, ${st.role}`; w.setAttribute('aria-label', `My settings: ${st.full_name}, ${st.role}`); } });
+  wireMySettings(call, me, (st) => { const s = S.get(); S.set({ ...s, staff: { ...s.staff, full_name: st.full_name } }); header('me'); });
 }
 
 async function route() {
@@ -1644,6 +1772,8 @@ async function route() {
     if (page === 'me') await mine();
     else if (page === 'database') await database(id);
     else if (isReviewer()) { history.replaceState(null, '', '#/database'); routeHash = '#/database'; await database(); }
+    else if (page === 'health') await healthQueue(id);
+    else if (isHealthOnly()) { history.replaceState(null, '', '#/health'); routeHash = '#/health'; await healthQueue(); }
     else if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);
     else if (page === 'queue' && qs) await queueFiltered(qs);
@@ -1652,7 +1782,6 @@ async function route() {
     else if (page === 'reviews') await reviews();
     else if (page === 'approvals') await approvals();
     else if (page === 'settings') await settings(id);
-    else if (page === 'health') await healthQueue(id);
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);

@@ -511,7 +511,9 @@ async function pay(ref) {
       ${field({ id: 'cn', label: 'Card number', attrs: 'inputmode="numeric" autocomplete="cc-number" maxlength="19"' })}
       <div class="pair">
       ${field({ id: 'ex', label: 'Expiry', hint: 'MM/YY', attrs: 'inputmode="numeric" autocomplete="cc-exp" maxlength="5"' })}
-      ${field({ id: 'cv', label: 'Security code', hint: '3 or 4 digits', attrs: 'inputmode="numeric" autocomplete="cc-csc" maxlength="4"' })}</div>
+      <div class="field"><div class="labelrow"><label for="cv">Security code</label><button type="button" class="helpbtn" id="cvhelp" aria-expanded="false" aria-controls="cvinfo" aria-label="What is the security code?">${I.help}</button></div>
+        <input id="cv" name="cv" type="text" aria-describedby="cv-h" inputmode="numeric" autocomplete="cc-csc" maxlength="4"><span class="hint" id="cv-h">3 or 4 digits</span><span class="err" id="cv-e" hidden></span></div></div>
+      <div class="note small" id="cvinfo" hidden><b>The security code</b> is the 3 digits printed on the back of your card, next to the signature strip. On American Express cards it is the 4 digits on the front, above the card number. It is only used to check the card and is not kept.</div>
       ${field({ id: 'nm', label: 'Name on card', attrs: 'autocomplete="cc-name"' })}
       <p class="small muted row nowrap"><span class="tick">${I.lock}</span><span>Paid securely. AUC Tours never sees your full card number.</span></p></fieldset>
     <fieldset><label class="check"><input type="checkbox" id="agree"> <span>I have read the <a href="#/terms">cancellation and refund terms</a>: ${policyLine(r)} If we cancel or move your trip, you choose a new date or a full refund.</span></label><span class="err" id="agree-e" hidden></span></fieldset>
@@ -524,6 +526,8 @@ async function pay(ref) {
   tick(); timer = setInterval(tick, 1000);
   $('#cn').addEventListener('input', (e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 16); e.target.value = d.replace(/(\d{4})(?=\d)/g, '$1 '); });
   $('#ex').addEventListener('input', (e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; });
+  // Security-code help (D-pay): a toggle, so the explanation is readable without hovering.
+  $('#cvhelp').addEventListener('click', (e) => { const b = e.currentTarget, open = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(open)); $('#cvinfo').hidden = !open; });
   $('#cv').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); });
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -985,10 +989,14 @@ const TOPICS = ['Is this program right for my condition?', 'Changing a treatment
 async function health() {
   let hours = 24; try { const r = await rules(); hours = r.health_reply_hours || 24; } catch { /* keep 24 */ }
   const s = saved.get() || {};
+  // Prefilled from a request the office moved to the health team (#/health?name=...&email=...&booking=...).
+  const pre = new URLSearchParams(location.hash.split('?')[1] || '');
+  const preName = (pre.get('name') || '').slice(0, 120), preMail = (pre.get('email') || '').slice(0, 200), preRef = (pre.get('booking') || '').slice(0, 20);
   let progs = []; try { progs = (await api('GET', '/tours')).tours.filter((t) => t.tour_type === 'Health'); } catch (err) { if (err.cancelled) throw err; }
   const progCard = progs.map((t) => `<a class="card row nowrap linkplain" href="#/tour/${esc(t.code)}"><span class="tick">${I.help}</span><span><b>${esc(t.name)}</b><br><span class="small muted">${t.next_departure ? 'Next start ' + day(t.next_departure.start_date) : 'Dates coming soon'} · ${esc(t.destination)}</span></span></a>`).join('');
   view(`<div class="pad stack"><h1>Ask our health team</h1>
   <p class="muted">Only our trained health staff read your question. Most questions are answered within ${hours} hours.</p>
+  ${preName || preMail ? '<p class="note" role="status">Our team passed your message to the health team. Please write your question below and tick the consent box, so only they read it.</p>' : ''}
   ${progCard}
   <div class="two start">
   <form class="card" id="hf" novalidate aria-labelledby="hfh"><h2 id="hfh">Ask a health question</h2>
@@ -996,9 +1004,9 @@ async function health() {
       <div class="field"><label for="ht">What is it about?</label><select id="ht"><option value="">Choose one</option>${TOPICS.map((x) => `<option>${esc(x)}</option>`).join('')}</select><span class="err" id="ht-e" hidden></span></div>
       <div class="field"><label for="hq">Your question</label><textarea id="hq" rows="5" aria-describedby="hq-h"></textarea><span class="hint" id="hq-h">Please do not attach medical reports. If we need them, the health team will tell you how to share them safely.</span><span class="err" id="hq-e" hidden></span></div></fieldset>
     <fieldset><legend>How we reach you</legend>
-      ${field({ id: 'hn', label: 'Your name', value: me() ? me().full_name : '', attrs: 'autocomplete="name"' })}
-      ${field({ id: 'he', label: 'Email', type: 'email', value: me() ? me().email : s.email || '', attrs: 'autocomplete="email"' + (me() ? ' readonly' : '') })}
-      ${field({ id: 'hb', label: 'Booking reference (optional)', value: s.ref || '', hint: 'If you have booked, add the AT- reference so your guide knows to check with the office', attrs: 'autocapitalize="characters"' })}
+      ${field({ id: 'hn', label: 'Your name', value: me() ? me().full_name : preName, attrs: 'autocomplete="name"' })}
+      ${field({ id: 'he', label: 'Email', type: 'email', value: me() ? me().email : preMail || s.email || '', attrs: 'autocomplete="email"' + (me() ? ' readonly' : '') })}
+      ${field({ id: 'hb', label: 'Booking reference (optional)', value: preRef || s.ref || '', hint: 'If you have booked, add the AT- reference so your guide knows to check with the office', attrs: 'autocapitalize="characters"' })}
       <div class="field"><label for="hr">How should we reply?</label><select id="hr"><option value="App and email">Here, with your reference and email</option><option value="Phone call">Phone call</option><option value="WhatsApp">WhatsApp</option></select></div>
       <div id="hpw" hidden>${field({ id: 'hp', label: 'Phone number', type: 'tel', attrs: 'autocomplete="tel"' })}</div></fieldset>
     <fieldset><legend>Your health information</legend>
@@ -1137,7 +1145,7 @@ function showRequest(r, em) {
   const state = r.status === 'Closed' ? ['Closed', 'grey'] : r.waiting_on === 'Guest' ? ['Replied, your turn', 'green'] : r.first_response_at ? [`With ${r.handled_by === 'Guide' ? 'your guide' : 'our team'}`, ''] : [`Waiting for ${r.handled_by === 'Guide' ? 'your guide' : 'our reply'}`, ''];
   $('#fres').innerHTML = `<section aria-labelledby="rqh"><div class="row spread"><h3 id="rqh">${esc(r.reference)}: ${esc(r.subject)}</h3><span class="chip ${state[1]}">${state[0]}</span></div>
     ${r.booking ? `<p class="small muted">About booking ${esc(r.booking)}${r.tour ? ', ' + esc(r.tour) + ' on ' + day(r.start_date) : ''}.${r.status !== 'Closed' && r.handled_by === 'Guide' ? ` During your trip ${who} answers first.` : ''}</p>` : ''}
-    <ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? 'You' : esc(u.staff || 'AUC Tours')}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
+    <ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? 'You' : esc(u.staff || 'AUC Tours')}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p>${u.link && u.link.startsWith('#/') ? `<a class="btn small" href="${esc(u.link)}">${u.link.startsWith('#/health') ? 'Ask the health team' : 'Open'} ${I.chev}</a>` : ''}</li>`).join('')}</ul>
     ${r.status === 'Closed' ? `<div id="fam"></div><p class="small muted">This request is closed. <a href="#/ask">Send a new message</a> if you need anything else.</p>`
       : `${r.waiting_on === 'Guest' && r.first_response_at ? `<div class="note" id="fq"><b>Is this solved?</b><div class="row"><button class="btn" type="button" id="fsolved">Yes, thanks</button><button class="btn ghost" type="button" id="fnot">Not yet</button></div></div>` : ''}
          <div class="field"><label for="fa">Your answer</label><textarea id="fa" rows="3"></textarea><span class="err" id="fa-e" hidden></span></div><div id="fam"></div>

@@ -290,10 +290,12 @@ if (process.env.E2E_MD_PW) {
   await s.click('[data-d="Approved"] >> nth=0'); await s.waitForSelector('text=Approved.');
   ok('hassan approves one', (await s.locator('[data-d="Approved"]').count()) === before - 1);
   await s.screenshot({ path: shots + '/10-staff-approvals.png', fullPage: true });
-  await s.click('.side >> text=Admin settings'); await s.waitForSelector('form[data-g]');
-  await s.fill('#s-partial_refund_percent', '150'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]');
+  await s.click('.side >> text=Admin settings'); await s.waitForSelector('#rulesf');
+  // One sticky "Save all" bar for every rule and target (changed from a save button per card).
+  await s.fill('#s-partial_refund_percent', '150'); await s.click('#ssave');
   ok('settings validation', await s.isVisible('#s-partial_refund_percent-e'));
-  await s.fill('#s-partial_refund_percent', '50'); await s.click('form:has(#s-partial_refund_percent) button[type=submit]'); await s.waitForSelector('text=Saved');
+  await s.fill('#s-partial_refund_percent', '55'); await s.click('#ssave'); await s.waitForFunction(() => document.querySelector('#stxt').textContent.startsWith('Saved'));
+  await s.fill('#s-partial_refund_percent', '50'); await s.click('#ssave'); await s.waitForFunction(() => document.querySelector('#stxt').textContent.startsWith('Saved'));
   ok('settings save', true);
   await s.screenshot({ path: shots + '/11-staff-settings.png', fullPage: true });
   // Staff and roles: health access needs the confirmation, first password shown once

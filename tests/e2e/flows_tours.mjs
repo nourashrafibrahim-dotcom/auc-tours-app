@@ -156,6 +156,8 @@ try {
   // Customer care: sees the notice but cannot post it
   await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
   await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
+  // Customer care now lands on the service queue; the departures are one click away.
+  await s.goto(base + '/staff.html#/departures'); await s.waitForSelector('tbody tr >> nth=1 >> a:text("Open")');
   await s.click('tbody tr >> nth=1 >> a:text("Open")'); await s.waitForSelector('#rkh');
   ok('customer care cannot post a notice', (await s.locator('#rkf').count()) === 0 && (await s.textContent('#pane')).includes('Only the managing director posts these notices'));
   ok('customer care can still pick a guide', (await s.locator('#gf, .card:has(#mnh)').count()) >= 1);

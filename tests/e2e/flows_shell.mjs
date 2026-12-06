@@ -159,7 +159,8 @@ try {
   ok('cc: second tip is Log a call', (await tipText(c)).includes('phone call'));
   await c.screenshot({ path: shots + '/sh08-cc-tip-call.png' });
   ok('cc: five tips', (await walkTips(c)).length === 4);
-  await openFromMenu(c, 'queue');
+  // Customer care lands on the queue, so the queue's own tip shows the next time it opens.
+  await c.reload(); await c.waitForSelector('.views');
   ok('cc: the queue shows its own tip the first time', await waitTip(c) && (await tipText(c)).includes('who it waits on'));
   await c.screenshot({ path: shots + '/sh09-cc-queue-tip.png' });
   await walkTips(c);

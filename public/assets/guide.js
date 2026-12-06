@@ -5,6 +5,23 @@ $('#brand').innerHTML = logo() + '<span><b>AUC</b><span>GUIDE</span></span>';
 const app = $('#app');
 const S = { get: () => JSON.parse(localStorage.getItem('auc-guide') || 'null'), set: (v) => v ? localStorage.setItem('auc-guide', JSON.stringify(v)) : localStorage.removeItem('auc-guide') };
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token);
+// ---------- Saved copy: the last trip, guests and requests this phone loaded, for when there is no signal ----------
+// Kept for the signed-in guide only and removed on sign-out. Health details are never in it (the API never sends them).
+const C = {
+  all: () => { const v = JSON.parse(localStorage.getItem('auc-guide-copy') || 'null'); return v && v.who === ((S.get() || {}).staff || {}).email ? v : { who: ((S.get() || {}).staff || {}).email, items: {} }; },
+  get: (k) => C.all().items[k] || null,
+  put: (k, data) => { const v = C.all(); v.items[k] = { at: new Date().toISOString(), data }; try { localStorage.setItem('auc-guide-copy', JSON.stringify(v)); } catch { /* phone storage full: the app still works online */ } },
+  clear: () => localStorage.removeItem('auc-guide-copy'),
+};
+// Loads from the office; without signal, from the copy saved on this phone ({ data, savedAt }).
+async function load(path) {
+  try { const data = await call('GET', path); C.put(path, data); return { data, savedAt: null }; }
+  catch (e) { const hit = e.status === 0 && C.get(path); if (hit) return { data: hit.data, savedAt: hit.at }; throw e; }
+}
+const savedLine = (at) => { if (!at) return ''; const d = new Date(at), same = d.toDateString() === new Date().toDateString();
+  return `<p class="note offline-copy" role="status" id="stale"><b>Offline, showing what was saved at ${when(at)}${same ? '' : ' on ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' })}.</b> Ticks and messages you send now wait on this phone and go out when the signal is back.</p>`; };
+// The app's own files stay on the phone too, so it opens without signal (network first, see /guide-sw.js).
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/guide-sw.js', { scope: '/guide' }).catch(() => { /* the app still works online */ });
 const when = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
 let routeHash = '';
 const stale = () => (location.hash || '#/') !== routeHash;
@@ -108,59 +125,101 @@ function guideTips() {
 
 // ---------- Today ----------
 let T = null; // last loaded today payload
+let saved = null; // when Today shows the copy saved on this phone, the time it was saved
 const tel = (n) => esc(String(n).replace(/\s/g, ''));
+const first = (n) => esc(String(n || '').split(' ')[0]);
 const cancelledCard = (c) => `<section class="card" aria-labelledby="cx-${esc(c.trip_id)}"><div class="row spread"><h2 id="cx-${esc(c.trip_id)}">Cancelled by the office</h2><span class="chip red">Cancelled</span></div>
   <p><b>${esc(c.tour_name)}</b>, ${day(c.start_date)} to ${day(c.end_date)}</p>${c.cancel_reason ? `<p class="small muted">Reason: ${esc(c.cancel_reason)}</p>` : ''}<p class="small muted">You do not need to go. The office looks after the guests.</p></section>`;
+// Ticks waiting on this phone for a signal: stop id -> ticked or not.
+const pendingTicks = () => Object.fromEntries(Q.get().filter((x) => x.p === '/guide/milestones').map((x) => [x.b.stop_id, x.b.done !== false]));
+const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+const daysUntil = (iso) => Math.round((new Date(iso + 'T12:00:00Z') - new Date(cairoToday() + 'T12:00:00Z')) / 86400000);
+const tripChip = (t) => t.status === 'Completed' ? '<span class="chip green">Finished</span>' : t.running ? `<span class="chip">Today, day ${t.day_number} of ${t.days}</span>`
+  : `<span class="chip grey">${daysUntil(t.start_date) === 1 ? 'Tomorrow' : `In ${daysUntil(t.start_date)} days`}</span>`;
+// The plan, one group per day (G-07). Days with stops still to tick stay open; finished days fold away with their count.
+function planHtml(stops, o = {}) {
+  const pend = o.editable ? pendingTicks() : {};
+  const groups = [];
+  stops.forEach((st) => { const k = st.planned_day ? 'Day ' + st.planned_day : st.day_label; let g = groups.find((x) => x.k === k); if (!g) { g = { k, n: st.planned_day, stops: [] }; groups.push(g); } g.stops.push(st); });
+  return groups.map((g) => {
+    const isDone = (st) => st.id in pend ? pend[st.id] : !!st.done_at;
+    const done = g.stops.filter(isDone).length, all = done === g.stops.length, isToday = o.dayNow && g.n === o.dayNow;
+    const open = o.openAll || (o.editable ? !all || isToday : g.n === 1 || groups.length <= 3);
+    return `<details class="gday" ${open ? 'open' : ''}><summary><span class="gday-t"><b>${esc(g.k)}</b>${isToday ? '<span class="chip">Today</span>' : ''}</span><span class="small muted">${done} of ${g.stops.length} done</span></summary>
+      <ul class="ticklist">${g.stops.map((st) => { const p = st.id in pend; const on = isDone(st); return `<li${p ? ' class="pending"' : ''}><label class="check"><input type="checkbox" data-stop="${st.id}" ${on ? 'checked' : ''} ${o.editable ? '' : 'disabled'} aria-describedby="sd-${st.id}">
+        <span><b>${esc(st.title)}</b><span class="small muted" id="sd-${st.id}">${esc(st.day_label)}${st.detail ? ', ' + esc(st.detail) : ''}${st.done_at && !p ? `. Done ${when(st.done_at)}` : ''}${p ? '. Saved on this phone, sends when you are back online' : ''}</span>
+        ${p ? '<span class="chip pend">Waiting to send</span>' : ''}</span></label></li>`; }).join('')}</ul></details>`;
+  }).join('');
+}
+// Guests in pick-up order with a full-size call button each (G-03). Health details never reach the guide app.
+function guestsHtml(guests, pick) {
+  if (!guests.length) return '<p class="muted">No confirmed guests yet.</p>';
+  const n = guests.reduce((x, g) => x + g.num_travellers, 0);
+  return `<h3 class="small muted">${n} guest${n === 1 ? '' : 's'} in ${guests.length} booking${guests.length === 1 ? '' : 's'}. Pick-up order${pick ? `, from ${esc(pick)}` : ''}</h3><ol class="msgs pickup">${guests.map((g, i) => `<li><span class="num" aria-hidden="true">${i + 1}</span><div class="stack tight">
+      <b>${esc(g.lead)}${g.num_travellers > 1 ? ` +${g.num_travellers - 1}` : ''}</b>
+      <p class="small">${esc(g.pickup_location || 'Pick-up not given yet')}${g.travellers.length > 1 ? `<br><span class="muted">${g.travellers.map(esc).join(', ')}</span>` : ''}</p>
+      ${g.guest_notes || g.health_note ? `<div class="row tags">${g.guest_notes ? '<span class="chip">Note</span>' : ''}${g.health_note ? '<span class="chip">Health note, ask the office</span>' : ''}</div>` : ''}
+      ${g.guest_notes ? `<p class="small">${esc(g.guest_notes)}</p>` : ''}
+      ${g.phone || g.whatsapp ? `<div class="row callrow">${g.phone ? `<a class="btn ghost call" href="tel:${tel(g.phone)}" aria-label="Call ${esc(g.lead)}, ${esc(g.phone)}">${icon('phone')}Call ${first(g.lead)}</a>` : ''}${g.whatsapp && g.whatsapp !== g.phone ? `<a class="btn ghost call" href="tel:${tel(g.whatsapp)}" aria-label="Call ${esc(g.lead)} on their WhatsApp number, ${esc(g.whatsapp)}">${icon('phone')}WhatsApp number</a>` : ''}</div>
+        <p class="small muted">${esc(g.phone || g.whatsapp)}</p>` : '<p class="small muted">No phone number given.</p>'}</div></li>`).join('')}</ol>
+      <p class="small muted">Health details stay with trained office staff. You only see that a guest has a note.</p>`;
+}
+const transportHtml = (tr) => tr.length ? `<ul class="plain small">${tr.map((x) => `<li>Transport: <b>${esc(x.supplier || 'Supplier to confirm')}</b>${x.booking_reference ? `, booking ${esc(x.booking_reference)}` : ''}${x.description ? `, ${esc(x.description)}` : ''} <span class="chip ${x.status === 'To do' ? 'grey' : 'green'}">${esc(x.status)}</span>${x.supplier_phone ? `<div class="row callrow"><a class="btn ghost call" href="tel:${tel(x.supplier_phone)}">${icon('phone')}Call ${esc(x.supplier || 'transport')}</a></div>` : ''}</li>`).join('')}</ul>` : '';
+// A request is the guide's to answer when the guest wrote last; after a "keep open" reply it waits, and the office takes over at the time shown.
+const needsMe = (r) => r.waiting_on === 'Staff' && r.last_from_guest !== false;
+const takeover = (r) => when(new Date(Date.now() + (r.minutes_left || 0) * 60000).toISOString());
+const reqState = (r) => r.waiting_on === 'Guest' ? 'Replied, waiting for the guest' : needsMe(r) ? `${r.minutes_left} min left` : `You replied, still open. Office takes over at ${takeover(r)}`;
+const tripsLink = () => { const n = (T && T.upcoming || []).length; return n > 1 ? `<a class="btn ghost" href="#/trips">${icon('calendar')}All my trips (${n})</a>` : ''; };
+
 async function today() {
   account('today');
   view('<p class="loading">Loading your trip</p>', 'Today');
-  T = await call('GET', '/guide/today');
+  const r = await load('/guide/today'); T = r.data; saved = r.savedAt;
+  paintToday();
+}
+function paintToday() {
   const t = T.trip; const cx = (T.cancelled || []).map(cancelledCard).join('');
-  if (!t) { gnav('today'); view(`<h1>No trip today</h1><p class="muted">Your trips show here when the office assigns you a departure.</p>${cx}<section class="card"><h2>No trip assigned</h2><p class="muted">When the office assigns you a departure it appears here with its guests and milestones.</p></section>`, 'Today'); return; }
+  if (!t) { gnav('today'); view(`<h1>No trip today</h1><p class="muted">Your trips show here when the office assigns you a departure.</p>${savedLine(saved)}${cx}<section class="card"><h2>No trip assigned</h2><p class="muted">When the office assigns you a departure it appears here with its guests and milestones.</p></section>`, 'Today'); return; }
   const pick = t.pickup_time ? String(t.pickup_time).slice(0, 5) : null;
   const guestsN = T.guests.reduce((n, g) => n + g.num_travellers, 0);
-  const open = T.requests.filter((r) => r.waiting_on === 'Staff');
+  const open = T.requests.filter(needsMe);
   const finished = t.status === 'Completed', last = t.running && !finished && t.day_number === t.days;
   const head = finished ? 'Trip finished' : t.running ? `Day ${t.day_number} of ${t.days}` : 'No trip today';
   const chip = finished ? '<span class="chip green">Finished</span>' : last ? '<span class="chip">Last day</span>' : t.running ? '<span class="chip">Running</span>' : `<span class="chip grey">Next: ${esc(day(t.start_date))}</span>`;
   const tr = T.transport || [];
-  // Pick-up order: guests in the order of their pick-up place, those without one last.
+  const pend = Object.keys(pendingTicks()).length;
+  const live = t.running && !finished;
   gnav('today');
   view(`<div class="row spread"><h1>${head}</h1>${chip}</div>
-  <p class="muted">${t.running && !finished ? 'Your trip today: tick the milestones, reply to guests and tell the office about problems.' : t.running ? 'This trip is finished. Thank you for guiding it.' : `Your next trip: ${esc(t.tour_name)}, ${day(t.start_date)}.`}</p>
+  <p class="muted">${live ? 'Your trip today: tick the milestones, reply to guests and tell the office about problems.' : t.running ? 'This trip is finished. Thank you for guiding it.' : `Your next trip: ${esc(t.tour_name)}, ${day(t.start_date)}. Check the plan and guests before you leave.`}</p>
+  ${savedLine(saved)}
   ${cx}
   <section class="card" aria-labelledby="th"><h2 id="th">${esc(t.tour_name)}</h2>
     <div class="facts"><div class="fact"><span>Dates</span><b>${day(t.start_date)} to ${day(t.end_date)}</b></div><div class="fact"><span>Guests</span><b>${guestsN}</b></div>${pick ? `<div class="fact"><span>First pick-up</span><b>${esc(pick)}</b></div>` : ''}${tr.length ? '<div class="fact"><span>Jeeps</span><b>See transport booking</b></div>' : ''}</div>
-    ${tr.length ? `<ul class="plain small">${tr.map((x) => `<li>Transport: <b>${esc(x.supplier || 'Supplier to confirm')}</b>${x.booking_reference ? `, booking ${esc(x.booking_reference)}` : ''}${x.description ? `, ${esc(x.description)}` : ''} <span class="chip ${x.status === 'To do' ? 'grey' : 'green'}">${esc(x.status)}</span>${x.supplier_phone ? ` <a href="tel:${tel(x.supplier_phone)}">Call</a>` : ''}</li>`).join('')}</ul>` : ''}
+    ${transportHtml(tr)}
     ${last ? '<p class="note">Last day. When you tick the last milestone the trip is finished, and guests can score it.</p>' : ''}
-    ${t.running ? '' : `<p class="muted">Milestones and guest requests open on the first day of the trip.</p>`}</section>
+    ${t.running ? '' : `<p class="muted">Milestones and guest requests open on the first day of the trip.</p>`}
+    ${tripsLink() ? `<div class="row">${tripsLink()}</div>` : ''}</section>
   ${t.running && finished ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip grey">Trip finished</span></div>
     ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div><p>${esc(r.last_message || r.subject)}</p></li>`).join('')}</ul>` : ''}
     <p class="muted">The trip is finished, so the office answers guests from now on.${T.requests.length ? ' These requests stay with you until the office takes them.' : ''}</p></section>` : ''}
-  ${t.running && !finished ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip ${open.length ? 'red' : 'green'}">${open.length ? `${open.length} need${open.length === 1 ? 's' : ''} you` : 'None waiting'}</span></div>
-    ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b><span class="small muted">${r.waiting_on === 'Staff' ? `${r.minutes_left} min left` : 'Replied, waiting for the guest'}</span></div>
-      <p>${esc(r.last_message || r.subject)}</p><div class="row"><a class="btn ghost" href="#/request/${esc(r.reference)}">${r.waiting_on === 'Staff' ? 'Answer' : 'Open'}</a>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Guests on this trip message you first. A request you do not answer within ' + T.escalate_minutes + ' minutes moves to the office.</p>'}</section>` : ''}
-  <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh" tabindex="-1">Milestones</h2><span class="chip ${T.done === T.stops.length && T.stops.length ? 'green' : ''}">${T.done} of ${T.stops.length} done</span></div>
-    <p class="muted">${finished ? 'Trip finished. The milestones are kept as they were marked.' : t.running ? 'Tick each stop when it is done. Guests and the office see it straight away.' : 'The plan for this trip.'}</p>
-    <ul class="ticklist" id="ml">${T.stops.map((s) => `<li><label class="check"><input type="checkbox" data-stop="${s.id}" ${s.done_at ? 'checked' : ''} ${t.running && !finished ? '' : 'disabled'} aria-describedby="sd-${s.id}">
-      <span><b>${esc(s.title)}</b><span class="small muted" id="sd-${s.id}">${esc(s.day_label)}${s.detail ? ', ' + esc(s.detail) : ''}${s.done_at ? `. Done ${when(s.done_at)}` : ''}</span></span></label></li>`).join('')}</ul><div id="mm"></div></section>
-  ${t.running && !finished ? `<form class="card" id="pf" novalidate aria-labelledby="ph"><h2 id="ph" tabindex="-1">Report a problem</h2><p class="muted">Something gone wrong on the road? The office sees it on the trip straight away and calls you if needed.</p>
+  ${live ? `<section class="card" aria-labelledby="rh"><div class="row spread"><h2 id="rh">Requests</h2><span class="chip ${open.length ? 'red' : 'green'}">${open.length ? `${open.length} need${open.length === 1 ? 's' : ''} you` : 'None waiting'}</span></div>
+    ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b><span class="small muted">${reqState(r)}</span></div>
+      <p>${esc(r.last_message || r.subject)}</p><div class="row"><a class="btn ${needsMe(r) ? '' : 'ghost'}" href="#/request/${esc(r.reference)}">${needsMe(r) ? 'Answer' : 'Open'}</a>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Guests on this trip message you first. A request you do not answer within ' + T.escalate_minutes + ' minutes moves to the office.</p>'}</section>` : ''}
+  <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh" tabindex="-1">Milestones</h2><span class="row tight"><span class="chip ${T.done === T.stops.length && T.stops.length ? 'green' : ''}">${T.done} of ${T.stops.length} done</span>${pend ? `<span class="chip pend">${pend} waiting to send</span>` : ''}</span></div>
+    <p class="muted">${finished ? 'Trip finished. The milestones are kept as they were marked.' : t.running ? 'Tick each stop when it is done. Guests and the office see it straight away.' : 'The plan for this trip, day by day.'}</p>
+    <div id="ml">${planHtml(T.stops, { editable: live, dayNow: t.running ? t.day_number : null })}</div><div id="mm"></div></section>
+  ${live ? `<form class="card" id="pf" novalidate aria-labelledby="ph"><h2 id="ph" tabindex="-1">Report a problem</h2><p class="muted">Something gone wrong on the road? The office sees it on the trip straight away and calls you if needed.</p>
     <div class="field"><label for="pd">What happened?</label><textarea id="pd" rows="3"></textarea><span class="err" id="pd-e" hidden></span></div>
     <div id="pm"></div><div class="row"><button class="btn" type="submit">Send to the office</button></div>
     ${T.problems.length ? `<h3>Sent</h3><ul class="msgs">${T.problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip">With the office</span>'}</div><p>${esc(p.description)}</p>${p.resolution ? `<p class="small muted">Office: ${esc(p.resolution)}</p>` : ''}</li>`).join('')}</ul>` : ''}</form>` : ''}
-  <section class="card" aria-labelledby="gh"><h2 id="gh" tabindex="-1">Guests and needs</h2>
-    ${T.guests.length ? `<h3 class="small muted">Pick-up order${pick ? `, from ${esc(pick)}` : ''}</h3><ol class="msgs pickup">${T.guests.map((g, i) => `<li><span class="num" aria-hidden="true">${i + 1}</span><div class="stack tight">
-      <div class="row spread"><b>${esc(g.lead)}${g.num_travellers > 1 ? ` +${g.num_travellers - 1}` : ''}</b>${g.phone ? `<a class="small" href="tel:${tel(g.phone)}">${esc(g.phone)}</a>` : ''}</div>
-      <p class="small">${esc(g.pickup_location || 'Pick-up not given yet')}${g.travellers.length > 1 ? `<br><span class="muted">${g.travellers.map(esc).join(', ')}</span>` : ''}${g.whatsapp && g.whatsapp !== g.phone ? `<br><span class="muted">WhatsApp</span> <a href="tel:${tel(g.whatsapp)}">${esc(g.whatsapp)}</a>` : ''}</p>
-      ${g.guest_notes || g.health_note ? `<div class="row tags">${g.guest_notes ? '<span class="chip">Note</span>' : ''}${g.health_note ? '<span class="chip">Health note, ask the office</span>' : ''}</div>` : ''}
-      ${g.guest_notes ? `<p class="small">${esc(g.guest_notes)}</p>` : ''}</div></li>`).join('')}</ol>
-      <p class="small muted">Health details stay with trained office staff. You only see that a guest has a note.</p>` : '<p class="muted">No confirmed guests yet.</p>'}</section>`, 'Today');
+  <section class="card" aria-labelledby="gh"><h2 id="gh" tabindex="-1">Guests and needs</h2>${guestsHtml(T.guests, pick)}</section>`, 'Today');
   app.querySelectorAll('#ml input').forEach((cb) => cb.addEventListener('change', async () => {
     cb.disabled = true;
     try {
       const r = await send('POST', '/guide/milestones', { trip_id: t.trip_id, stop_id: cb.dataset.stop, done: cb.checked });
-      $('#mm').innerHTML = r.queued ? notice('Saved on your phone. It sends when you are back online.', '') : '';
-      if (!r.queued) { T.stops = r.stops; T.done = r.done; T.trip.status = r.trip_status; await today(); $('#mh').focus?.(); return; }
+      if (r.queued) { paintToday(); $('#mm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); return; }
+      T.stops = r.stops; T.done = r.done; T.trip.status = r.trip_status; C.put('/guide/today', T); await today(); $('#mh').focus?.(); return;
     } catch (err) { cb.checked = !cb.checked; $('#mm').innerHTML = notice(err.message); }
     cb.disabled = false;
   }));
@@ -175,29 +234,74 @@ async function today() {
   });
 }
 
+// ---------- My trips: every trip of mine from today on, today first (G-02), each with its plan and guests ----------
+async function trips() {
+  account('today');
+  view('<p class="loading">Loading your trips</p>', 'My trips');
+  const r = await load('/guide/today'); T = r.data;
+  const list = T.upcoming || [];
+  const months = [];
+  list.forEach((t) => { const m = new Date(t.start_date + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }); let g = months.find((x) => x.m === m); if (!g) { g = { m, trips: [] }; months.push(g); } g.trips.push(t); });
+  view(`<a class="back" href="#/">‹ Today</a><div class="row spread"><h1>My trips</h1><span class="chip grey">${list.length} trip${list.length === 1 ? '' : 's'}</span></div>
+  <p class="muted">Every trip the office assigned you, soonest first. Open one to see its plan and guest list before you go.</p>
+  ${savedLine(r.savedAt)}
+  ${list.length ? `<label class="search"><span class="sr">Search my trips</span><input id="tq" type="search" placeholder="Search by tour or date" autocomplete="off"></label><p class="small muted" id="tcount" role="status"></p>
+  ${months.map((g) => `<section class="stack" aria-label="${esc(g.m)}"><h2 class="small muted mhead">${esc(g.m)}</h2><ul class="tlist plain-list">${g.trips.map((t) => `<li data-q="${esc((t.tour_name + ' ' + day(t.start_date) + ' ' + day(t.end_date)).toLowerCase())}"><a class="trip-card" href="${t.running ? '#/' : '#/trip/' + esc(t.trip_id)}">
+      <span class="row spread nowrap"><b>${esc(t.tour_name)}</b>${tripChip(t)}</span>
+      <span class="small muted">${day(t.start_date)} to ${day(t.end_date)} · ${t.booked} guest${t.booked === 1 ? '' : 's'} booked</span>${icon('down').replace('class="ic"', 'class="ic chev"')}</a></li>`).join('')}</ul></section>`).join('')}`
+    : '<section class="card"><h2>No trips yet</h2><p class="muted">When the office assigns you a departure it appears here.</p></section>'}`, 'My trips');
+  const q = $('#tq');
+  if (q) { const run = () => { const v = q.value.trim().toLowerCase(); let n = 0; app.querySelectorAll('[data-q]').forEach((li) => { const hit = !v || li.dataset.q.includes(v); li.hidden = !hit; if (hit) n++; });
+    app.querySelectorAll('section[aria-label]').forEach((sec) => { sec.hidden = ![...sec.querySelectorAll('[data-q]')].some((li) => !li.hidden); });
+    $('#tcount').textContent = v ? `${n} of ${list.length} trips` : ''; }; q.addEventListener('input', run); }
+}
+async function tripView(id) {
+  account('today');
+  view('<p class="loading">Loading the trip</p>', 'Trip');
+  const r = await load('/guide/trips/' + encodeURIComponent(id)); const { trip: t, guests, stops, transport } = r.data;
+  if (t.running && t.status !== 'Completed') { location.hash = '#/'; return; }
+  const pick = t.pickup_time ? String(t.pickup_time).slice(0, 5) : null;
+  const n = guests.reduce((x, g) => x + g.num_travellers, 0);
+  view(`<a class="back" href="#/trips">‹ My trips</a><div class="row spread"><h1>${esc(t.tour_name)}</h1>${tripChip(t)}</div>
+  <p class="muted">${t.status === 'Completed' ? 'A trip you guided. The plan and guests as they were.' : 'Read only: the plan and guest list to prepare. Milestones and requests open on the first day.'}</p>
+  ${savedLine(r.savedAt)}
+  <section class="card" aria-labelledby="th"><h2 id="th">Trip</h2>
+    <div class="facts"><div class="fact"><span>Dates</span><b>${day(t.start_date)} to ${day(t.end_date)}</b></div><div class="fact"><span>Guests</span><b>${n}</b></div>${pick ? `<div class="fact"><span>First pick-up</span><b>${esc(pick)}</b></div>` : ''}</div>
+    ${transportHtml(transport || [])}</section>
+  <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh">Plan</h2><span class="chip grey">${stops.length} stops</span></div>
+    <div id="ml">${planHtml(stops, { editable: false })}</div></section>
+  <section class="card" aria-labelledby="gh"><h2 id="gh">Guests and needs</h2>${guestsHtml(guests, pick)}</section>`, t.tour_name);
+}
+
 // ---------- One request ----------
-const QUICK = ['On my way, {n} minutes', 'I will call you now', 'The jeep is at the hotel entrance'];
+const QUICK = [['On my way, 5 minutes', '5 min'], ['On my way, 10 minutes', '10 min'], ['On my way, 20 minutes', '20 min']];
+const QUICK2 = ['I will call you now', 'The jeep is at the hotel entrance'];
 const OUTCOME = { solved: 'Send and mark solved', open: 'Send and keep open' };
 async function request(ref) {
   account('request');
   view('<p class="loading">Loading request</p>', ref);
-  let r; try { ({ request: r } = await call('GET', '/guide/requests/' + encodeURIComponent(ref))); }
-  catch (err) { view(`<a class="back" href="#/">‹ Today</a><div class="card">${notice(err.status === 404 ? 'This request is no longer with you. The office has it.' : err.message)}</div>`, ref); return; }
-  const mine = r.waiting_on === 'Staff'; const first = esc(r.contact_name.split(' ')[0]);
+  let r, savedAt = null;
+  try { const x = await load('/guide/requests/' + encodeURIComponent(ref)); r = x.data.request; savedAt = x.savedAt; }
+  catch (err) { if (err.cancelled) throw err; view(`<a class="back" href="#/">‹ Today</a><div class="card">${notice(err.status === 404 ? 'This request is no longer with you. The office has it.' : err.status === 0 ? 'No signal, and this request was not saved on this phone yet. Open it again when you have signal.' : err.message)}</div>`, ref); return; }
+  const mine = needsMe(r); const name = first(r.contact_name);
   const first_at = r.updates.length ? r.updates[0].created_at : r.created_at;
   view(`<a class="back" href="#/">‹ Today</a>
-  <div class="row tags" aria-label="About this request">${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}<span class="chip grey">${esc(sentence(r.type))}</span><span class="chip grey">${esc(r.channel === 'App' ? 'In the app' : r.channel)}</span><span class="chip ${mine ? '' : 'green'}">${mine ? 'Needs your reply' : 'Waiting for the guest'}</span></div>
+  <div class="row tags" aria-label="About this request">${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}<span class="chip grey">${esc(sentence(r.type))}</span><span class="chip grey">${esc(r.channel === 'App' ? 'In the app' : r.channel)}</span><span class="chip ${mine ? '' : 'green'}">${mine ? 'Needs your reply' : r.waiting_on === 'Staff' ? 'You replied, still open' : 'Waiting for the guest'}</span></div>
   <h1>${esc(r.subject)}</h1>
   <p class="muted"><b>${esc(r.contact_name)}</b> · ${when(first_at)}${r.pickup_location ? ' · ' + esc(r.pickup_location) : ''}${r.num_travellers ? ` · ${r.num_travellers} guest${r.num_travellers === 1 ? '' : 's'}` : ''}</p>
-  <section class="card" aria-label="Conversation"><ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? first : u.automatic ? 'AUC Tours, automatic reply' : 'You'}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
-    ${r.phone || r.whatsapp ? `<div class="row">${r.phone ? `<a class="btn ghost" href="tel:${esc(r.phone.replace(/\s/g, ''))}">Call ${first}</a>` : ''}${r.whatsapp && r.whatsapp !== r.phone ? `<span class="small muted">WhatsApp ${esc(r.whatsapp)}</span>` : ''}</div>` : ''}</section>
+  <p class="small muted" id="refs">Request ${esc(r.reference)}${r.booking ? ` · booking ${esc(r.booking)}` : ''}</p>
+  ${savedLine(savedAt)}
+  <section class="card" aria-label="Conversation"><ul class="msgs">${r.updates.map((u) => `<li><div class="row spread"><b>${u.from_guest ? name : u.automatic ? 'AUC Tours, automatic reply' : 'You'}</b><span class="small muted">${when(u.created_at)}</span></div><p>${esc(u.body)}</p></li>`).join('')}</ul>
+    ${r.phone || r.whatsapp ? `<div class="row callrow">${r.phone ? `<a class="btn ghost call" href="tel:${tel(r.phone)}">${icon('phone')}Call ${name}</a>` : ''}${r.whatsapp && r.whatsapp !== r.phone ? `<a class="btn ghost call" href="tel:${tel(r.whatsapp)}">${icon('phone')}WhatsApp number</a>` : ''}</div>` : ''}</section>
   <form class="card" id="rf" novalidate aria-labelledby="rfh"><h2 id="rfh">Reply</h2>
-    ${mine ? `<p class="small muted">If it is not solved in ${T ? T.escalate_minutes : 15} minutes, it moves to the office automatically.${r.minutes_left != null ? ` ${r.minutes_left} min left.` : ''}</p>` : ''}
-    <div class="row" id="quick">${QUICK.map((q) => `<button type="button" class="btn ghost small" data-q="${esc(q)}">${esc(q.replace('{n} minutes', '…'))}</button>`).join('')}</div>
-    <div class="field"><label for="rm">Message to ${first}</label><textarea id="rm" rows="3"></textarea><span class="err" id="rm-e" hidden></span></div>
+    ${mine ? `<p class="small muted">If it is not solved in ${T ? T.escalate_minutes : 15} minutes, it moves to the office automatically.${r.minutes_left != null ? ` ${r.minutes_left} min left.` : ''}</p>`
+      : r.waiting_on === 'Staff' ? `<p class="small muted">You replied and kept it open. If it is not solved by ${takeover(r)}, the office takes over with the whole conversation.</p>` : ''}
+    <div class="stack tight"><span class="small muted" id="qmh">On my way, in</span><div class="row" id="quick" role="group" aria-labelledby="qmh">${QUICK.map(([q, l]) => `<button type="button" class="btn ghost small" data-q="${esc(q)}" aria-label="${esc(q)}">${esc(l)}</button>`).join('')}</div>
+    <div class="row">${QUICK2.map((q) => `<button type="button" class="btn ghost small" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>
+    <div class="field"><label for="rm">Message to ${name}</label><textarea id="rm" rows="3"></textarea><span class="err" id="rm-e" hidden></span></div>
     <div id="rmm"></div><div class="row"><button class="btn" type="submit" data-outcome="solved">${OUTCOME.solved}</button><button class="btn ghost" type="submit" data-outcome="open">${OUTCOME.open}</button><button class="btn ghost" type="button" id="toffice">Pass to office</button></div>
     <p class="small muted">"Solved" asks the guest to confirm. "Keep open" sends your reply and the request stays with you. "Pass to office" hands it to customer care with your message.</p></form>`, r.reference);
-  $('#quick').querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.q.replace('{n}', '10'); $('#rm').focus(); }));
+  app.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('#rm').value = b.dataset.q; $('#rm').focus(); }));
   $('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); const m = $('#rm').value.trim(); const btn = e.submitter; const outcome = btn.dataset.outcome || 'solved';
     setErr('rm', m.length >= 2 ? '' : 'Write your reply'); if (m.length < 2) { $('#rm').focus(); return; }
@@ -228,7 +332,7 @@ async function settings() {
     privacy: 'Guests\' health details are never shown in the guide app. Your copy holds your staff record, your trips and what you did in the app, never guests\' details.' })}</div>`, 'Settings');
   $('.stack').insertAdjacentHTML('beforeend', `<section class="card" aria-labelledby="soh"><h2 id="soh">Sign out</h2><p class="small muted">Sign out of the guide app on this phone.</p><div class="row"><button class="btn ghost" type="button" id="out">${icon('out')}Sign out</button></div></section>`);
   $('#tipsb').addEventListener('click', () => { localStorage.removeItem(tipsKey()); location.hash = '#/'; });
-  $('#out').addEventListener('click', async () => { closeTips(); try { await call('POST', '/staff/logout'); } catch { /* already ended */ } S.set(null); location.hash = '#/'; route(); });
+  $('#out').addEventListener('click', async () => { closeTips(); try { await call('POST', '/staff/logout'); } catch { /* already ended */ } C.clear(); S.set(null); location.hash = '#/'; route(); });
   wireMySettings(call, me, (st) => { const s = S.get(); S.set({ ...s, staff: { ...s.staff, full_name: st.full_name } }); account('settings'); });
 }
 
@@ -240,11 +344,13 @@ async function route() {
   const [, page, a] = (location.hash || '#/').split('/');
   try {
     if (page === 'request') await request(a);
+    else if (page === 'trips') await trips();
+    else if (page === 'trip' && a) await tripView(a);
     else if (page === 'settings') await settings();
     else await today();
   } catch (e) {
     if (e.cancelled || stale()) return;
-    if (e.status === 401) { S.set(null); login(e.message); }
+    if (e.status === 401) { C.clear(); S.set(null); login(e.message); }
     else view(`<div class="card">${notice(e.message)}<a class="btn ghost" href="#/">Back to today</a></div>`, 'Problem');
   }
 }

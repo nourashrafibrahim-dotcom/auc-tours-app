@@ -44,7 +44,7 @@ ok('request shows type and channel chips', (await g.textContent('.tags')).includ
 ok('request has send and keep open', (await g.locator('button[data-outcome="open"]').count()) === 1 && (await g.locator('button[data-outcome="solved"]').count()) === 1);
 await g.screenshot({ path: shots + '/p3-guide-request.png', fullPage: true });
 await g.fill('#rm', 'The main entrance, I am there in 10 minutes'); await g.click('button[data-outcome="open"]'); await g.waitForSelector('#rmm .note.ok');
-ok('keep open: still needs the guide', (await g.textContent('.tags')).includes('Needs your reply') && (await g.textContent('.msgs')).includes('The main entrance'), (await g.textContent('.tags')) + ' / ' + (await g.textContent('.msgs')));
+ok('keep open: stays with the guide, marked as his reply', (await g.textContent('.tags')).includes('You replied, still open') && (await g.textContent('.msgs')).includes('The main entrance'), (await g.textContent('.tags')) + ' / ' + (await g.textContent('.msgs')));
 await g.fill('#rm', 'I am at the entrance now'); await g.click('button[data-outcome="solved"]'); await g.waitForSelector('#ml');
 ok('mark solved goes back to Today', (await g.textContent('#rh')) === 'Requests');
 

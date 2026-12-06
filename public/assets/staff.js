@@ -8,7 +8,9 @@ let pageCtrl = new AbortController();
 const call = (m, p, b) => api(m, p, b, (S.get() || {}).token, pageCtrl.signal);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
 const MENU = [['queue', 'Service queue'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
-const menu = () => { const me = (S.get() || {}).staff || {}; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
+const isReviewer = () => (S.get() || {}).staff?.role === 'Reviewer';
+const home = () => isReviewer() ? '#/database' : '#/departures';
+const menu = () => { const me = (S.get() || {}).staff || {}; if (me.role === 'Reviewer') return [['database', 'Database']]; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings'], ['database', 'Database']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
 
 // The hash the current route was started for; a page the user has already left must not paint over the new one.
 let routeHash = '';
@@ -41,7 +43,7 @@ function login(msg) {
     setErr('em', validEmail(email) ? '' : 'Enter your work email'); setErr('pw', password ? '' : 'Enter your password');
     if (!validEmail(email) || !password) return;
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Signing in';
-    try { const r = await api('POST', '/staff/login', { email, password }); S.set({ token: r.token, staff: r.staff }); location.hash = '#/departures'; route(); }
+    try { const r = await api('POST', '/staff/login', { email, password }); S.set({ token: r.token, staff: r.staff }); location.hash = home(); route(); }
     catch (err) { $('#msg').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Sign in'; }
   });
 }
@@ -323,7 +325,7 @@ async function saveStaff(method, path, body, id, btn, onDone) {
 async function adminStaff(bar) {
   const { staff, roles } = await call('GET', '/staff/admin/staff');
   const me = S.get().staff;
-  pane(`${bar}<section class="card" aria-labelledby="sth"><h2 id="sth">Staff and roles</h2><p class="muted">Who works in the console, their role, and who may read guests' health questions. Guides use the guide app.</p>
+  pane(`${bar}<section class="card" aria-labelledby="sth"><h2 id="sth">Staff and roles</h2><p class="muted">Who works in the console, their role, and who may read guests' health questions. Guides use the guide app. A reviewer can only browse the database and cannot change anything.</p>
     <div class="table-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Health questions</th><th scope="col">Status</th><th scope="col"><span class="sr">Edit</span></th></tr></thead><tbody>
     ${staff.map((x) => `<tr data-id="${x.id}"><td><b>${esc(x.full_name)}</b><br><span class="small muted">${esc(x.email)}</span></td><td>${esc(x.role)}</td><td>${x.health_access ? '<span class="chip">Yes</span>' : '<span class="muted">No</span>'}</td>
       <td>${x.is_active ? (x.has_password ? '<span class="chip green">Active</span>' : '<span class="chip">No password yet</span>') : '<span class="chip grey">Removed</span>'}</td><td><button type="button" class="linkbtn" data-edit="${x.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>
@@ -757,6 +759,59 @@ async function week(from) {
 }
 const shift = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
+// ---------- Database (view only): managing director and reviewers ----------
+const TABLE_NOTE = {
+  tour: 'Tours as designed in Tour design.', tour_itinerary_day: 'Each tour\'s itinerary, day by day.', tour_inclusion: 'What each tour includes and leaves out.',
+  destination: 'Places the tours go.', trip: 'Departures of a tour on given dates.', trip_seats: 'Seats booked and left on each departure (view).',
+  minimum_check: 'Whether each departure has reached its minimum (view).', trip_preparation: 'Preparation checklist items per departure.',
+  trip_milestone: 'Itinerary stops the guide has ticked on a running trip.', trip_problem: 'Problems guides reported on a trip.',
+  tourist: 'Traveller accounts and guests who booked.', booking: 'Bookings, payments and refunds.', booking_traveller: 'The people travelling on each booking.',
+  guest_message: 'Messages sent to guests about their booking.', request: 'Guest requests, the service queue and approvals.', request_update: 'Replies and notes on each request.',
+  feedback: 'Scores guests gave after a trip.', public_review: 'Public reviews and the replies to them.', health_question: 'Health questions; the question and answer are stored encrypted.',
+  staff: 'Office staff, guides and reviewers.', guide_destination: 'Which destinations each guide covers.', guide_day_off: 'Days guides cannot work.',
+  supplier: 'Hotels, transport and other suppliers.', message_template: 'Wording of the messages the system sends.', setting: 'Rules and targets from Admin settings.' };
+const dbIntro = '<p class="muted">Every table in the AUC Tours database, as it is now. View only: nothing here can be changed. Passwords and health text are never shown.</p>';
+const dbArgs = (id) => { const [name, qs = ''] = String(id || '').split('?'); const u = new URLSearchParams(qs); return { name: decodeURIComponent(name), q: u.get('q') || '', page: Math.max(1, parseInt(u.get('page'), 10) || 1) }; };
+const dbHref = (name, q = '', page = 1) => `#/database/${encodeURIComponent(name)}${q || page > 1 ? '?' + new URLSearchParams({ ...(q ? { q } : {}), ...(page > 1 ? { page } : {}) }) : ''}`;
+async function database(id) {
+  shell('database', '<h1>Database</h1><p class="loading">Loading tables</p>', 'Database');
+  if (id) return dbTable(dbArgs(id));
+  const { tables } = await call('GET', '/staff/db');
+  const t = tables.filter((x) => x.kind === 'table'), v = tables.filter((x) => x.kind === 'view');
+  const tile = (x) => `<a class="card dbtile" href="${dbHref(x.name)}"><span class="row spread"><b class="mono">${esc(x.name)}</b><span class="chip ${x.rows ? '' : 'grey'}">${x.rows} row${x.rows === 1 ? '' : 's'}</span></span>
+    <span class="small muted">${esc(TABLE_NOTE[x.name] || '')}</span></a>`;
+  pane(`<h1>Database</h1>${dbIntro}
+    <section aria-labelledby="dbt"><h2 id="dbt">Tables <span class="muted small">${t.length}</span></h2><div class="grid">${t.map(tile).join('')}</div></section>
+    ${v.length ? `<section aria-labelledby="dbv"><h2 id="dbv">Views <span class="muted small">${v.length}</span></h2><p class="small muted">Worked out from the tables each time they are read.</p><div class="grid">${v.map(tile).join('')}</div></section>` : ''}`);
+}
+const dbCell = (c, v) => {
+  if (v === null) return '<span class="muted">empty</span>';
+  if (c.masked) return `<span class="chip grey">${esc(v)}</span>`;
+  const short = v.length > 60 ? v.slice(0, 57) + '…' : v;
+  if (c.links_to) return `<a class="mono" href="${dbHref(c.links_to, v)}" title="Open in ${esc(c.links_to)}">${esc(v.slice(0, 8))}</a>`;
+  if (c.type === 'uuid') return `<span class="mono" title="${esc(v)}">${esc(v.slice(0, 8))}</span>`;
+  return `<span ${short !== v ? `title="${esc(v)}"` : ''}>${esc(short)}</span>`;
+};
+async function dbTable({ name, q, page }) {
+  const r = await call('GET', `/staff/db/${encodeURIComponent(name)}?${new URLSearchParams({ q, page })}`);
+  const t = r.table, from = r.rows.length ? (r.page - 1) * r.page_size + 1 : 0, to = from ? from + r.rows.length - 1 : 0;
+  pane(`<a class="back" href="#/database">‹ All tables</a>
+    <div class="row spread"><h1>${esc(t.name)}</h1><span class="chip ${t.kind === 'view' ? 'grey' : ''}">${t.kind === 'view' ? 'View' : 'Table'}</span></div>
+    <p class="muted">${esc(TABLE_NOTE[t.name] || '')} View only.</p>
+    <section class="card" aria-labelledby="dbr"><div class="row spread"><h2 id="dbr">Rows</h2><span class="muted small" id="dbn">${t.rows ? `${from} to ${to} of ${t.rows}` : 'None'}${q ? ` matching “${esc(q)}”` : ''}</span></div>
+      <form class="row dbsearch" id="dbs" role="search" novalidate><div class="field"><label for="dbq">Search this table</label><input id="dbq" type="search" value="${esc(q)}" maxlength="100"></div>
+        <button class="btn ghost" type="submit">Search</button>${q ? `<a class="linkbtn" href="${dbHref(t.name)}">Clear</a>` : ''}</form>
+      ${r.rows.length ? `<div class="table-wrap"><table class="dbrows"><thead><tr>${t.columns.map((c) => `<th scope="col" class="mono">${esc(c.name)}</th>`).join('')}</tr></thead><tbody>
+      ${r.rows.map((row) => `<tr>${t.columns.map((c) => `<td>${dbCell(c, row[c.name])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      : `<p class="muted">${q ? 'No rows match that search.' : 'This table has no rows yet.'}</p>`}
+      ${r.pages > 1 ? `<nav class="row" aria-label="Pages">${r.page > 1 ? `<a class="btn ghost" href="${dbHref(t.name, q, r.page - 1)}">‹ Previous</a>` : ''}<span class="small muted">Page ${r.page} of ${r.pages}</span>${r.page < r.pages ? `<a class="btn ghost" href="${dbHref(t.name, q, r.page + 1)}">Next ›</a>` : ''}</nav>` : ''}
+    </section>
+    <section class="card" aria-labelledby="dbc"><h2 id="dbc">Columns <span class="muted small">${t.columns.length}</span></h2>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Key</th><th scope="col">Links to</th></tr></thead><tbody>
+      ${t.columns.map((c) => `<tr><td class="mono">${esc(c.name)}</td><td class="muted">${esc(c.type)}${c.masked ? ' <span class="chip grey">Not shown</span>' : ''}</td><td>${c.key ? '<span class="chip">Primary key</span>' : ''}</td><td>${c.links_to ? `<a class="mono" href="${dbHref(c.links_to)}">${esc(c.links_to)}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></section>`);
+  $('#dbs').addEventListener('submit', (e) => { e.preventDefault(); location.hash = dbHref(t.name, $('#dbq').value.trim()); });
+}
+
 // ---------- Router ----------
 async function route() {
   const s = S.get();
@@ -765,7 +820,9 @@ async function route() {
   routeHash = location.hash || '#/';
   pageCtrl.abort(); pageCtrl = new AbortController();
   try {
-    if (page === 'week') await week(id);
+    if (page === 'database') await database(id);
+    else if (isReviewer()) { history.replaceState(null, '', '#/database'); routeHash = '#/database'; await database(); }
+    else if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);
     else if (page === 'queue') await queue();
     else if (page === 'reviews') await reviews();

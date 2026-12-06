@@ -219,6 +219,8 @@
     <pre>{ "name": "Safaga clinic partner", "supplier_type": "Clinic", "destination_id": "…", "phone": "+20 65 000 0000" }</pre></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/admin/templates</code></div><p>Message templates. <code>PUT …/{code}</code> changes the name and the message; the fields in braces that the system fills in must stay (the database refuses otherwise).</p>
     <pre>{ "name": "Booking confirmation", "body": "Hi {name}, your booking for {tour} on {date} is confirmed. Reference {ref}." }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/db</code></div><p>Database browser, view only (managing director or reviewer): every table and view with its row count, columns, primary key and the table each foreign key links to. Sign-in tokens are not listed.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/db/{table}?q=&amp;page=</code></div><p>One table's rows, 25 a page, newest or in reference order; <code>q</code> searches every shown column. Password hashes show as <code>Hidden</code> and encrypted health text as <code>Encrypted</code>. A reviewer can open only these two endpoints.</p></div>
 </section>
 
 <section>

@@ -72,7 +72,7 @@ try {
   const dbText = await s.textContent('.dbrows');
   ok('reviewer: asker and topic hidden', dbText.includes('Health team only') && !dbText.includes('Hidden Asker') && !dbText.includes('Medication and travel') && dbText.includes(hq.body.reference));
   await s.screenshot({ path: shots + '/f4-db-health-masked.png', fullPage: true });
-  await s.click('#out'); await s.waitForSelector('#em');
+  await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
   await signIn(s, 'hassan.omar@auctours.example', MD_PW, true);
   ok('ticked: kept on this computer', await s.evaluate(() => !!localStorage.getItem('auc-staff') && !sessionStorage.getItem('auc-staff')));
 

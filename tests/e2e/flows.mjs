@@ -281,7 +281,7 @@ if (process.env.E2E_CC_PW) {
   ok('lina sees tours but cannot create', (await s.locator('text=New tour').count()) === 0);
   await s.click('#pane article >> text=View >> nth=0'); await s.waitForSelector('#tf');
   ok('lina tour form read-only', await s.isDisabled('#tn') && (await s.locator('text=Save changes').count()) === 0);
-  await s.click('#out'); await s.waitForSelector('#pw'); ok('sign out', true);
+  await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#pw'); ok('sign out', true);
 }
 if (process.env.E2E_MD_PW) {
   await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
@@ -358,7 +358,7 @@ if (process.env.E2E_MD_PW) {
   ok('unpublished tour hidden', !(await v.textContent('main')).includes('Fayoum Lakes'));
 }
 if (process.env.E2E_HT_PW) {
-  await s.click('#out'); await s.waitForSelector('#em');
+  await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
   await s.fill('#em', 'salma.nabil@auctours.example'); await s.fill('#pw', process.env.E2E_HT_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
   ok('health team sees the menu item', (await s.locator('.side >> text=Health questions').count()) === 1);
   await s.click('.side >> text=Health questions'); await s.waitForSelector('form[data-ref]');
@@ -368,7 +368,7 @@ if (process.env.E2E_HT_PW) {
   await p.goto(base + '/#/health'); await p.waitForSelector('#lr'); await p.fill('#lr', hqRef); await p.fill('#le', 'e2e.guest@example.com');
   await p.click('text=Check answer'); await p.waitForSelector('text=Answer from the health team');
   ok('guest reads the answer', (await p.textContent('#lm')).includes('Bring your tablets'));
-  await s.click('#out'); await s.waitForSelector('#pw');
+  await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#pw');
   await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
   ok('customer care has no health menu', (await s.locator('.side >> text=Health questions').count()) === 0);
 }
@@ -446,7 +446,7 @@ ok('tour page shows the review by first name', (await p.textContent('main')).inc
 await p.screenshot({ path: shots + '/19-tour-reviews.png', fullPage: true });
 await s.click('.side >> text=Reviews'); await s.waitForSelector('#pane >> text=Needs an answer');
 ok('customer care reads reviews without a reply box', (await s.locator('form[data-id]').count()) === 0 && (await s.textContent('#pane')).includes('Ana Lopez'));
-await s.click('#out'); await s.waitForSelector('#em');
+await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
 await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 await s.click('.side >> text=Reviews'); await s.waitForSelector('form[data-id]');
 const ana = s.locator('.card.soft:has-text("Ana Lopez")'); const vf = ana.locator('form[data-id]'); await vf.locator('button[type=submit]').click(); ok('reply needed', (await s.locator('.err:not([hidden])').count()) >= 1);
@@ -465,12 +465,12 @@ ok('summary shows contacts', wk.includes('How people contacted us'));
 await s.screenshot({ path: shots + '/21-this-week.png', fullPage: true });
 await s.click('text=Earlier week'); await s.waitForSelector('text=Later week');
 ok('earlier week opens', !(await s.textContent('#pane h1')).startsWith('This week'));
-await s.click('#out'); await s.waitForSelector('#em');
+await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
 await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 ok('customer care has no This week item', (await s.locator('.side >> text=This week').count()) === 0);
 
 // Prepare a trip (checklist) and cancel a departure with guest choices (managing director)
-await s.click('#out'); await s.waitForSelector('#em');
+await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em');
 await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 await s.click('.side >> text=Tour management'); await s.waitForSelector('tbody tr');
 await s.click('tr:has-text("Siwa Oasis"):has-text("20 Dec") >> text=Open'); await s.waitForSelector('#pf');
@@ -584,7 +584,7 @@ await d.click('text=Next ›'); await d.waitForSelector('text=Page 2 of');
 ok('paging works', (await d.textContent('#dbn')).startsWith('26 to'));
 ok('no edit controls on Database', (await d.locator('#pane input:not(#dbq), #pane textarea, #pane select').count()) === 0);
 await d.close();
-await s.click('#out').catch(() => {}); await s.waitForSelector('#em').catch(() => {});
+await s.click('#acctb'); await s.click('#out').catch(() => {}); await s.waitForSelector('#em').catch(() => {});
 await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 ok('managing director has Database in the menu', (await s.locator('.side >> text=Database').count()) === 1);
 ok('no page script errors', errors.length === 0, errors.join(' | '));

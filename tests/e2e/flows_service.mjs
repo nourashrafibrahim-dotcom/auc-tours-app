@@ -14,8 +14,8 @@ const api = async (method, path, body, token) => { const r = await fetch(base + 
 const uniq = String(Date.now()).slice(-6);
 const s = await newPage();
 const signIn = async (email, pw) => {
-  await s.goto(base + '/staff.html#/'); await s.waitForSelector('#em, #out');
-  if (await s.locator('#out').count()) { await s.click('#out'); await s.waitForSelector('#em'); }
+  await s.goto(base + '/staff.html#/'); await s.waitForSelector('#em, #acctb');
+  if (await s.locator('#acctb').count()) { await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#em'); }
   await s.fill('#em', email); await s.fill('#pw', pw); await s.click('button[type=submit]'); await s.waitForSelector('.side');
 };
 const pane = () => s.textContent('#pane');
@@ -27,11 +27,11 @@ const { body: made } = await api('POST', '/requests', { name: 'Tess Ticket', ema
 await signIn('lina.emad@auctours.example', process.env.E2E_CC_PW);
 const lina = (await api('POST', '/staff/login', { email: 'lina.emad@auctours.example', password: process.env.E2E_CC_PW })).body.token;
 await s.waitForSelector('.side .badge[data-badge="queue"]', { timeout: 5000 }).catch(() => {});
-ok('side menu has Log a phone call', (await s.locator('.side a[href="#/calls"]').count()) === 1);
+ok('Log a call is a button in the top bar, not a menu item', (await s.locator('#logcall[href="#/calls"]').count()) === 1 && (await s.locator('.side a[href="#/calls"]').count()) === 0);
 ok('side menu shows the queue count', /\d+/.test(await s.textContent('.side a[href="#/queue"] .badge').catch(() => '')) && (await s.locator('.side a[href="#/approvals"] .badge').count()) === 0);
 
 // Phone call log: look up a guest by number, save and log another
-await s.click('.side a[href="#/calls"]'); await s.waitForSelector('#cq');
+await s.click('#logcall'); await s.waitForSelector('#cq');
 ok('call log opens with the lookup focused', (await s.evaluate(() => document.activeElement.id)) === 'cq' && (await s.textContent('h1')) === 'Log a phone call');
 await s.fill('#cq', '07700 900123'); await s.waitForSelector('#cd :text("Hannah Clarke")');
 ok('lookup by phone shows the guest, bookings and earlier contacts', (await s.textContent('#cd')).includes('AT-4182') && (await s.textContent('#cd')).includes('Earlier contacts') && (await s.textContent('#cd')).includes('Manchester'));

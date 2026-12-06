@@ -82,8 +82,8 @@ await s.fill('#pw', 'abc'); await s.click('[data-pwshow="pw"]');
 ok('staff sign-in: Show password toggle', (await s.getAttribute('#pw', 'type')) === 'text' && (await s.getAttribute('[data-pwshow="pw"]', 'aria-pressed')) === 'true');
 await s.screenshot({ path: shots + '/p6-staff-signin.png' });
 await s.fill('#em', 'lina.emad@auctours.example'); await s.fill('#pw', process.env.E2E_CC_PW); await s.click('button[type=submit]'); await s.waitForSelector('.side');
-await s.click('#acct .who'); await s.waitForSelector('#mpf');
-ok('staff: name in header opens My settings', s.url().endsWith('#/me') && (await s.textContent('#pane h1')) === 'My settings');
+await s.click('#acctb'); await s.click('#acctm a[href="#/me"]'); await s.waitForSelector('#mpf');
+ok('staff: account menu opens My settings', s.url().endsWith('#/me') && (await s.textContent('#pane h1')) === 'My settings');
 ok('work email is read-only', await s.isDisabled('#me-mail'));
 await s.fill('#ml', 'Arabic, English, French'); await s.click('#mpf button[type=submit]'); await s.waitForSelector('#mpm .note.ok');
 ok('staff profile saved', (await s.textContent('#mpm')).includes('All changes saved'));
@@ -101,7 +101,7 @@ ok('changed back', (await call('POST', '/staff/me/password', { current_password:
 // The reviewer reaches My settings too.
 const r = await newPage(1440, 900); await r.goto(base + '/staff.html'); await r.waitForSelector('#em');
 await r.fill('#em', 'reviewer@auctours.example'); await r.fill('#pw', process.env.E2E_RV_PW); await r.click('button[type=submit]'); await r.waitForSelector('.dbtile');
-await r.click('#acct .who'); await r.waitForSelector('#mpf');
+await r.click('#acctb'); await r.click('#acctm a[href="#/me"]'); await r.waitForSelector('#mpf');
 ok('reviewer opens My settings', r.url().endsWith('#/me') && (await r.locator('.side a').count()) === 1);
 await r.close();
 

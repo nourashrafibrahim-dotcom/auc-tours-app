@@ -1,5 +1,6 @@
 import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince } from './common.js';
 import { tourChecks, fixMessage } from './tourcheck.js';
+import { dashboard } from './dashboard.js';
 
 $('#brand').innerHTML = logo() + '<span><b>AUC</b><span>STAFF</span></span>';
 // Under the logo, as in the prototype: "Staff console · Sun 6 Dec" (Cairo's day).
@@ -22,7 +23,7 @@ const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
 const isReviewer = () => (S.get() || {}).staff?.role === 'Reviewer';
 // The health team's role only opens Health questions (and their own settings); the office roles open the rest.
 const isHealthOnly = () => (S.get() || {}).staff?.role === 'Health Team';
-const home = () => isReviewer() ? '#/database' : isHealthOnly() ? '#/health' : '#/departures';
+const home = () => isReviewer() ? '#/database' : isHealthOnly() ? '#/health' : isMD() ? '#/dashboard' : '#/queue'; // MD lands on the business dashboard, customer care on the service queue
 // ---------- Navigation: every page in one list, grouped per role. The rail shows the groups; "Log a phone call" is a
 // button in the top bar and the service queue, and the person's own settings are in the account menu. ----------
 const PAGES = {
@@ -1772,6 +1773,7 @@ async function route() {
     if (page === 'me') await mine();
     else if (page === 'database') await database(id);
     else if (isReviewer()) { history.replaceState(null, '', '#/database'); routeHash = '#/database'; await database(); }
+    else if (page === 'dashboard' && isMD()) await dashboard({ shell, pane, call }, qs);
     else if (page === 'health') await healthQueue(id);
     else if (isHealthOnly()) { history.replaceState(null, '', '#/health'); routeHash = '#/health'; await healthQueue(); }
     else if (page === 'week') await week(id);
@@ -1785,6 +1787,7 @@ async function route() {
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);
+    else if (page !== 'departures' && isMD()) { history.replaceState(null, '', '#/dashboard'); routeHash = '#/dashboard'; await dashboard({ shell, pane, call }, ''); }
     else { if (page !== 'departures') { history.replaceState(null, '', '#/departures'); routeHash = '#/departures'; } await departures(page === 'departures' ? qs : ''); }
   } catch (e) {
     if (e.cancelled || stale()) return;

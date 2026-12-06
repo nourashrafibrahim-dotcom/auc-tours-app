@@ -100,7 +100,9 @@ test('the figures add up, by hand and by SQL', async () => {
   assert.deepEqual([by.si.departures, by.si.departures_cancelled, by.si.revenue, by.si.profit, by.si.cancelled, by.si.fill], [0, 1, 0, 0, 1, null]);
   assert.deepEqual(r.body.ranking, { by: 'profit', best: ['he'], worst: ['si'] }); // every departure that ran has its costs
   // By week (Monday weeks): White & Black in the first, Safaga and Siwa in the second.
-  assert.deepEqual(r.body.series.map((w) => [w.week, w.revenue, w.profit, w.guests]), [[FROM, 33250, 25749.5, 3], [plus(FROM, 7), 84000, 54000, 2]]);
+  assert.deepEqual(r.body.series.map((w) => [w.week, w.revenue, w.profit, w.guests, w.fill, w.departures_cancelled]), [[FROM, 33250, 25749.5, 3, 30, 0], [plus(FROM, 7), 84000, 54000, 2, 25, 1]]);
+  // By month: the fill per month for the trend's tooltip and table.
+  assert.deepEqual(r.body.months.map((m) => [m.month, m.fill, m.guests]), [[FROM.slice(0, 7), 28, 5]]);
 
   // The same figures straight from the tables.
   const [q] = await sql`
@@ -138,12 +140,29 @@ test('departures at risk: below the minimum and starting within 30 days', async 
   const [{ min }] = await sql`select min_travellers as min from tour where code = 'wb'`;
   assert.equal(mine.booked, 1); assert.equal(mine.short_by, min - 1); assert.equal(mine.decide_now, false); assert.equal(mine.state, 'Waiting for check date');
   assert.ok(r.body.at_risk.trips.every((t) => t.start_date <= r.body.at_risk.to && t.booked < t.min_travellers));
+  // "Needs you now" is not narrowed by the filters: a Safari departure at risk still shows with Health chosen.
   const h = await call('GET', '/api/staff/dashboard', null, md, { type: 'Health' });
-  assert.ok(!h.body.at_risk.trips.find((t) => t.trip_id === R), 'the tour type filter applies');
+  assert.ok(h.body.at_risk.trips.find((t) => t.trip_id === R), 'not narrowed by the tour type');
+  const old = await call('GET', '/api/staff/dashboard', null, md, { from: FROM, to: TO });
+  assert.ok(old.body.at_risk.trips.find((t) => t.trip_id === R), 'not narrowed by the date range');
+  // Those to decide now come first, then by start date.
+  const order = r.body.at_risk.trips.map((t) => [t.decide_now ? 0 : 1, t.start_date].join(' '));
+  assert.deepEqual(order, [...order].sort());
   // Once the minimum is met it is no longer at risk.
   await booking(R, min - 1, 9500 * (min - 1), 'Confirmed', 'Paid');
   const r2 = await call('GET', '/api/staff/dashboard', null, md);
   assert.ok(!r2.body.at_risk.trips.find((t) => t.trip_id === R));
   // Leave the shared database as it was for the other tests.
   await sql`update booking set status = 'Cancelled' where trip_id = ${R}`; await sql`update trip set status = 'Cancelled', reason_code = 'Other' where id = ${R}`;
+});
+
+test('needs you now: approvals waiting, reviews to answer and the unread weekly summary, as in the side menu', async () => {
+  const md = await tok(STAFF[0]);
+  const [r, b] = await Promise.all([call('GET', '/api/staff/dashboard', null, md), call('GET', '/api/staff/badges', null, md)]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.body.needs).sort(), ['approvals', 'reviews', 'week_unread']);
+  const [q] = await sql`select (select count(*)::int from request where approval_status = 'Waiting') as approvals, (select count(*)::int from public_review where replied_at is null) as reviews`;
+  assert.equal(r.body.needs.approvals, q.approvals); assert.equal(r.body.needs.reviews, q.reviews);
+  assert.equal(r.body.needs.week_unread, b.body.week, 'the same "ready to read" as the side menu');
+  assert.equal(typeof r.body.needs.week_unread, 'boolean');
 });

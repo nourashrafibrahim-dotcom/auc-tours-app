@@ -287,7 +287,7 @@ if (process.env.E2E_CC_PW) {
   await s.click('#acctb'); await s.click('#out'); await s.waitForSelector('#pw'); ok('sign out', true);
 }
 if (process.env.E2E_MD_PW) {
-  await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('table');
+  await s.fill('#em', 'hassan.omar@auctours.example'); await s.fill('#pw', process.env.E2E_MD_PW); await s.click('button[type=submit]'); await s.waitForSelector('[data-dash] .dash-kpis'); // his home page, the dashboard (no table until "Show as table")
   await s.click('text=Approvals'); await s.waitForSelector('[data-d]');
   const before = await s.locator('[data-d="Approved"]').count();
   await s.click('[data-d="Approved"] >> nth=0'); await s.waitForSelector('text=Approved.');

@@ -1,4 +1,5 @@
 import { $, esc, egp, day, api, LOGO, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings } from './common.js';
+import { tourChecks, fixMessage } from './tourcheck.js';
 
 $('#brand').innerHTML = LOGO + '<span><b>AUC</b><span>STAFF</span></span>';
 const root = $('#root');
@@ -64,22 +65,44 @@ function login(msg) {
 
 // ---------- Tour management ----------
 const minChip = (m) => !m ? '' : `<span class="chip ${m === 'Minimum met' ? 'green' : m.startsWith('Below') ? 'red' : m.startsWith('Running') ? '' : 'grey'}">${esc(m)}</span>`;
-async function departures() {
+// Preparation column: "Ready" once every standard item is booked, otherwise how many are booked.
+const prepChip = (x) => x.prep_ready ? '<span class="chip green">Ready</span>' : `<span class="chip grey nowrap">${x.prep_done} of ${x.prep_items + x.prep_missing} booked</span>`;
+// The alerts strip (D-tours): what needs the office, each with a button to its departure.
+const ALERT = {
+  problem: (a) => ['red', 'Guide problem', `${esc(a.tour)}, ${day(a.start_date)}: ${esc(a.reported_by || 'the guide')} reported "${esc(a.description)}"`, 'Review'],
+  minimum: (a) => ['red', 'Below minimum', `${esc(a.tour)}, ${day(a.start_date)} has ${a.booked} booked against a minimum of ${a.min_travellers}. Decide whether it runs.`, 'Decide'],
+  guide: (a) => ['', 'Needs a guide', `${esc(a.tour)}, ${day(a.start_date)} has no guide yet.`, 'Assign guide'],
+  prep: (a) => ['', 'Preparation', `${esc(a.tour)}, ${day(a.start_date)}: the checklist is not ready (${a.prep_done} of ${a.prep_total} booked).`, 'Open checklist'],
+};
+const canPickGuide = (x) => ['Open', 'Confirmed'].includes(x.status) && x.start_date > today();
+async function departures(qs = '') {
   shell('departures', '<h1>Tour management</h1><p class="loading">Loading departures</p>', 'Tour management');
-  const { departures: d } = await call('GET', '/staff/departures');
+  const { departures: d, alerts, prep_days: prepDays } = await call('GET', '/staff/departures');
+  const below = new URLSearchParams(qs).get('view') === 'below';
   const upcoming = d.filter((x) => x.status !== 'Cancelled' && x.status !== 'Completed');
+  const shown = below ? upcoming.filter((x) => x.minimum && x.minimum.startsWith('Below')) : upcoming;
   const { tours } = await call('GET', '/staff/tours');
   pane(`<div class="row spread"><h1>Tour management</h1><span class="muted">${upcoming.length} departures</span></div>
+  <p class="muted">Departures, guides, the minimum check and each trip's preparation in one place. Tours and prices are set in <a href="#/design">Tour design</a>.</p>
+  <section class="card" aria-labelledby="alh"><div class="row spread"><h2 id="alh">Needs attention</h2><span class="small muted">Checklists are flagged ${prepDays} days before departure</span></div>
+    ${alerts.length ? `<ul class="alerts">${alerts.map((a) => { const [cl, kind, text, act] = ALERT[a.kind](a); return `<li><span><span class="chip ${cl}">${kind}</span><span>${text}</span></span>
+      ${a.kind === 'guide' ? `<button type="button" class="btn ghost small" data-pick="${a.trip_id}">${act}</button>` : `<a class="btn ghost small" href="#/departures/${a.trip_id}" aria-label="${act}: ${esc(a.tour)}, ${day(a.start_date)}">${act}</a>`}</li>`; }).join('')}</ul>`
+      : '<p class="note ok" role="status">Nothing needs you right now.</p>'}</section>
+  <div id="dm"></div>
   <form class="card" id="addf" novalidate aria-labelledby="addh"><h2 id="addh">Add a departure</h2>
     <div class="two">
       <div class="field"><label for="at">Tour</label><select id="at">${tours.map((t) => `<option value="${esc(t.code)}" data-max="${t.max_capacity}">${esc(t.short_name)}</option>`).join('')}</select><span class="err" id="at-e" hidden></span></div>
       ${field({ id: 'ad', label: 'Start date', type: 'date', attrs: `min="${tomorrow()}"` })}
       ${field({ id: 'ac', label: 'Seats', value: tours[0] ? tours[0].max_capacity : '', hint: tours[0] ? `Up to ${tours[0].max_capacity} for this tour` : '', attrs: 'inputmode="numeric" class="narrow"' })}
-    </div><div id="addm"></div><div class="row"><button class="btn" type="submit">Add departure</button></div></form>
-  <section class="card"><h2>Departures</h2>${upcoming.length ? '' : '<p class="muted">No departures are planned yet.</p>'}<div class="table-wrap" ${upcoming.length ? '' : 'hidden'}><table>
-    <thead><tr><th scope="col">Date</th><th scope="col">Tour</th><th scope="col">Seats</th><th scope="col">Minimum</th><th scope="col">Guide</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
-    <tbody>${upcoming.map((x) => `<tr><td>${day(x.start_date)}</td><td>${esc(x.tour)}</td><td>${x.booked} of ${x.capacity}</td><td>${x.status === 'Running' ? '<span class="chip">Running</span>' : minChip(x.minimum)}</td><td>${x.guide ? esc(x.guide) : '<span class="chip">Not assigned</span>'}</td>
+    </div><p class="small muted">Published tours only. Tours appear here once you publish them in Tour design.</p><div id="addm"></div><div class="row"><button class="btn" type="submit">Add departure</button></div></form>
+  <section class="card"><div class="row spread"><h2>${below ? 'Departures below their minimum' : 'Departures'}</h2>${below ? '<a href="#/departures">Show all departures</a>' : ''}</div>
+    ${shown.length ? '' : `<p class="muted">${below ? 'No departure is below its minimum.' : 'No departures are planned yet.'}</p>`}<div class="table-wrap" ${shown.length ? '' : 'hidden'}><table>
+    <thead><tr><th scope="col">Date</th><th scope="col">Tour</th><th scope="col">Seats</th><th scope="col">Guide</th><th scope="col">Minimum</th><th scope="col">Preparation</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+    <tbody>${shown.map((x) => `<tr><td class="nowrap">${day(x.start_date)}</td><td>${esc(x.tour)}${x.risk_at ? '<br><span class="chip">At risk: guests told</span>' : ''}</td><td class="nowrap">${x.booked} of ${x.capacity}</td>
+      <td>${x.guide ? esc(x.guide) : '<span class="chip">Needs a guide</span>'}${canPickGuide(x) ? `<br><button type="button" class="linkbtn" data-pick="${x.trip_id}" aria-label="${x.guide ? 'Change guide for' : 'Assign a guide to'} ${esc(x.tour)}, ${day(x.start_date)}">${x.guide ? 'Change' : 'Assign guide'}</button>` : ''}</td>
+      <td>${x.status === 'Running' ? '<span class="chip">Running</span>' : minChip(x.minimum)}</td><td>${prepChip(x)}</td>
       <td><a class="btn ghost" href="#/departures/${x.trip_id}" aria-label="Open ${esc(x.tour)}, ${day(x.start_date)}">Open</a></td></tr>`).join('')}</tbody></table></div></section>`);
+  $('#pane').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => guidePicker(b.dataset.pick, b, async (msg) => { await departures(qs); $('#dm').innerHTML = notice(msg, 'ok'); })));
   const sel = $('#at'), seats = $('#ac');
   sel.addEventListener('change', () => { const m = sel.selectedOptions[0].dataset.max; seats.value = m; $('#ac-h').textContent = `Up to ${m} for this tour`; });
   $('#addf').addEventListener('submit', async (e) => {
@@ -93,11 +116,60 @@ async function departures() {
     catch (err) { $('#addm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Add departure'; }
   });
 }
+
+// Guide picker (D-tours): each guide who knows the destination, with destinations, languages and why someone cannot be picked.
+const guideWhy = (g, cur) => g.busy_with ? `Busy: guiding ${g.busy_with}` : g.day_off ? 'Day off on these dates' : g.id === cur ? 'Assigned now' : 'Free';
+const guideChoices = (dep, guides, name) => {
+  const fit = guides.filter((g) => g.covers);
+  return `<fieldset class="picks"><legend>Guides who know ${esc(dep.destination || 'this destination')}</legend>
+    ${fit.length ? fit.map((g) => { const off = (g.busy_with || g.day_off) && g.id !== dep.guide_id; return `<label class="choice"><input type="radio" name="${name}" value="${g.id}" ${g.id === dep.guide_id ? 'checked' : ''} ${off ? 'disabled' : ''}>
+      <span class="ct"><b>${esc(g.full_name)}</b><span class="small muted">${esc(g.destinations || 'No destinations set')}${g.languages ? ' · ' + esc(g.languages) : ''}</span></span><span class="small ${off ? '' : 'muted'}">${esc(guideWhy(g, dep.guide_id))}</span></label>`; }).join('')
+      : '<p class="muted">No guide covers this destination yet. Set guides\' destinations in Admin settings.</p>'}
+    ${dep.guide_id ? `<label class="choice"><input type="radio" name="${name}" value=""><span class="ct"><b>No guide for now</b><span class="small muted">The departure shows as needing a guide</span></span></label>` : ''}
+  </fieldset><p class="small muted">Guides who do not know this destination are not listed. Busy guides and guides on a day off cannot be picked.</p>`;
+};
+async function guidePicker(tripId, opener, onSaved) {
+  let dlg = $('#gpick'); if (dlg) dlg.remove();
+  document.body.insertAdjacentHTML('beforeend', '<dialog class="picker" id="gpick" aria-labelledby="gph"><p class="loading">Loading guides</p></dialog>');
+  dlg = $('#gpick'); dlg.showModal();
+  dlg.addEventListener('close', () => { dlg.remove(); opener && opener.focus(); });
+  let dep, guides;
+  try { ({ departure: dep, guides } = await call('GET', `/staff/departures/${tripId}/guides`)); }
+  catch (err) { if (err.cancelled) { dlg.close(); return; } dlg.innerHTML = `${notice(err.message)}<div class="row"><button type="button" class="btn ghost" id="gpx">Close</button></div>`; $('#gpx').addEventListener('click', () => dlg.close()); return; }
+  const cur = dep.guide_id || '';
+  dlg.innerHTML = `<form method="dialog" class="stack" id="gpf" novalidate><div class="row spread"><h2 id="gph">${cur ? 'Change the guide' : 'Assign a guide'}: ${esc(dep.tour)}, ${day(dep.start_date)}</h2>
+    <button type="button" class="linkbtn" id="gpx" aria-label="Close">×</button></div>
+    <p class="small muted">${dep.booked} ${dep.booked === 1 ? 'guest' : 'guests'} booked. The guide is told in the guide app.</p>
+    ${guideChoices(dep, guides, 'gp')}<div id="gpm"></div>
+    <div class="row"><button type="submit" class="btn" id="gpgo" disabled>Pick a guide</button><button type="button" class="btn ghost" id="gpc">Cancel</button></div></form>`;
+  const go = $('#gpgo'), picked = () => (dlg.querySelector('input[name="gp"]:checked') || {}).value;
+  const label = () => { const v = picked(); const g = guides.find((x) => x.id === v);
+    go.disabled = v === undefined || v === cur; go.textContent = v === undefined ? 'Pick a guide' : v === cur ? (g ? `${g.full_name} is already assigned` : 'Pick a guide') : !v ? 'Remove the guide' : cur ? `Change to ${g.full_name}` : `Assign ${g.full_name}`; };
+  label(); dlg.addEventListener('change', label);
+  (dlg.querySelector('input[name="gp"]:checked:not(:disabled)') || dlg.querySelector('input[name="gp"]:not(:disabled)') || $('#gpc')).focus();
+  $('#gpx').addEventListener('click', () => dlg.close()); $('#gpc').addEventListener('click', () => dlg.close());
+  $('#gpf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const v = picked(); if (v === undefined || v === cur) return;
+    go.disabled = true; go.textContent = 'Saving';
+    try {
+      const r = await call('PUT', `/staff/departures/${tripId}/guide`, { guide_id: v || null });
+      opener = null; dlg.close();
+      await onSaved(r.guide ? `${r.guide.full_name} ${cur ? 'now guides' : 'is assigned to'} ${dep.tour}, ${day(dep.start_date)}.` : `${dep.tour}, ${day(dep.start_date)} has no guide now.`);
+    } catch (err) { $('#gpm').innerHTML = notice(err.message); label(); }
+  });
+}
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 const tomorrow = () => { const t = new Date(today() + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
-const preview = (d, reason) => `Hi [name], we have had to cancel ${d.tour} on ${longDayOf(d.start_date)} because ${reason || '[reason]'}. Choose a new date or a full refund in My trip by [deadline].`;
+// "2026-12-09T20:00" (Cairo time, as typed) -> "Wednesday, 9 December, 20:00"
+const cairoAt = (v) => v ? `${longDayOf(v.slice(0, 10))}, ${v.slice(11, 16)}` : '[deadline]';
+// What guests are told: cancelled with a choice, cancelled with a refund only, or moved to a new date.
+const preview = (d, reason, o = {}) => o.mode === 'move'
+  ? `Hi [name], we have had to move ${d.tour} to ${o.to ? longDayOf(o.to) : '[new date]'} because ${reason || '[reason]'}. Your booking is now [new reference], at the same price, with nothing more to pay. See the details in My trip.`
+  : o.offer === 'none'
+    ? `Hi [name], we have had to cancel ${d.tour} on ${longDayOf(d.start_date)} because ${reason || '[reason]'}. You get a full refund: choose it in My trip, or we refund you in full automatically on ${cairoAt(o.deadline)}.`
+    : `Hi [name], we have had to cancel ${d.tour} on ${longDayOf(d.start_date)} because ${reason || '[reason]'}. Choose a new date or a full refund in My trip by ${cairoAt(o.deadline)}.`;
 const longDayOf = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-function minimumCard(d, alternatives) {
+function minimumCard(d, alternatives, guests = []) {
   if (d.end_date < today() || d.status === 'Completed') return '';
   if (d.status === 'Running' || d.start_date <= today()) return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(d.booked >= d.min_travellers ? 'Minimum met' : 'Running below minimum')}</div>
     <p>${d.booked} booked, ${d.min_travellers} needed. The trip is under way${d.booked < d.min_travellers ? ' below its minimum, as decided' : ''}.</p></section>`;
@@ -110,19 +182,47 @@ function minimumCard(d, alternatives) {
     : `${d.booked} booked, ${d.min_travellers} needed. The check date has passed: run it anyway, or cancel and offer guests a new date or a full refund.`;
   const decide = state === 'Below minimum: decide';
   const next = alternatives.find((a) => a.seats_left > 0);
+  const room = alternatives.filter((a) => a.seats_left >= d.booked);
   return `<section class="card" aria-labelledby="mnh"><div class="row spread"><h2 id="mnh">Minimum check</h2>${minChip(state)}</div><p>${text}</p><div id="mnm"></div>
     <div class="row">${decide && isMD() ? '<button type="button" class="btn" id="runb">Run anyway</button>' : ''}${isMD() ? '<button type="button" class="btn ghost" id="cxo">Cancel or move</button>' : '<span class="small muted">Only the managing director can run a trip below its minimum or cancel it.</span>'}</div>
-    ${isMD() ? `<form id="cf" class="stack" hidden novalidate aria-labelledby="cxh"><div id="cxw"><h3 id="cxh">Cancel or move this departure</h3>
+    ${isMD() ? `<form id="cf" class="stack" hidden novalidate aria-labelledby="cxh"><div id="cxw" class="stack"><h3 id="cxh">Cancel or move this departure</h3>
+      <fieldset class="offer"><legend>What to do</legend>
+        <label class="check"><input type="radio" name="cxa" value="cancel" checked><span>Cancel it and let each guest choose a new date or a full refund</span></label>
+        <label class="check"><input type="radio" name="cxa" value="move"><span>Move everyone to another date</span></label></fieldset>
       <div class="field"><label for="cxc">Reason</label><select id="cxc">${['Weather or safety warning', 'Too few guests', 'Guide unavailable', 'Other'].map((r) => `<option ${r === 'Too few guests' && below ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
       ${area({ id: 'cxr', label: 'What guests are told', rows: 2, hint: 'Finish the sentence "because …", in plain words' })}
-      <p class="small muted">Guests are offered ${next ? `the next date with seats (${day(next.start_date)}, ${next.seats_left} left), any other date, ` : 'any other date of this tour, '}or a full refund. Whoever has not chosen by 20:00 the day before departure is refunded in full automatically.</p>
-      <p class="small"><b>Preview of the guest message</b><br><span id="cxp" class="muted">${esc(preview(d, ''))}</span></p>
-      <div id="cxm"></div><div class="row"><button class="btn danger" type="submit">Cancel departure and tell guests</button><button class="btn ghost" type="button" id="cxk">Keep it running</button></div></div></form>` : ''}</section>`;
+      <div id="cxcancel" class="stack"><fieldset class="offer"><legend>Offer guests</legend>
+        <label class="check"><input type="checkbox" id="ofn" checked><span>Move to the next date with seats${next ? ` (${day(next.start_date)}, ${next.seats_left} ${next.seats_left === 1 ? 'seat' : 'seats'})` : ' (none has seats right now)'}</span></label>
+        <label class="check"><input type="checkbox" id="ofa" checked><span>Pick any other date</span></label>
+        <label class="check"><input type="checkbox" checked disabled><span>Full refund (always offered)</span></label></fieldset>
+        ${field({ id: 'cxd', label: 'If a guest does not choose by', type: 'datetime-local', value: d.default_deadline, hint: 'Cairo time. Usually 20:00 the day before departure. After it, everyone who has not chosen is refunded in full automatically.', attrs: `max="${d.latest_deadline}"` })}</div>
+      <div id="cxmove" class="stack" hidden>
+        <div class="field"><label for="cxt">Move to</label><select id="cxt" aria-describedby="cxt-h"><option value="">A new date</option>${alternatives.map((a) => `<option value="${a.trip_id}" ${a.seats_left >= d.booked ? '' : 'disabled'}>${day(a.start_date)}, ${a.seats_left} ${a.seats_left === 1 ? 'seat' : 'seats'} left${a.seats_left >= d.booked ? '' : ' (not enough)'}</option>`).join('')}</select>
+          <span class="hint" id="cxt-h">${room.length ? 'An existing departure with room for everyone, or a new date.' : 'No existing departure has room for everyone, so pick a new date.'}</span><span class="err" id="cxt-e" hidden></span></div>
+        ${field({ id: 'cxn', label: 'New start date', type: 'date', attrs: `min="${tomorrow()}"` })}
+        <p class="small muted">Every confirmed booking moves with the same price; nobody pays again. Guests get a message with their new booking reference. Pick a guide for the new date afterwards.</p></div>
+      <div class="small"><b>Who is affected</b>${guests.length ? `<ul class="ticks">${guests.map((g) => `<li>${esc(g.lead)}${g.num_travellers > 1 ? ` +${g.num_travellers - 1}` : ''} <span class="muted">(${esc(g.reference)})</span></li>`).join('')}</ul>` : '<p class="muted">No confirmed bookings.</p>'}</div>
+      <p class="small"><b>Preview of the guest message</b><br><span id="cxp" class="muted">${esc(preview(d, '', { deadline: d.default_deadline }))}</span></p>
+      <div id="cxm"></div><div class="row"><button class="btn danger" type="submit" id="cxs">Cancel departure and tell guests</button><button class="btn ghost" type="button" id="cxk">Keep it running</button></div></div></form>` : ''}</section>`;
 }
+// "At risk" notice (D-mytrip watch banner): warn booked guests before deciding to run, move or cancel.
+function riskCard(d, guests) {
+  if (['Cancelled', 'Completed'].includes(d.status) || d.end_date < today()) return '';
+  const n = guests.length;
+  return `<section class="card" aria-labelledby="rkh"><div class="row spread"><h2 id="rkh">Trip at risk</h2>${d.risk_at ? '<span class="chip">Guests told</span>' : ''}</div>
+    <p class="muted">Warn booked guests early, for example of a weather watch, while you decide whether it runs. They see it in My trip and in Messages.</p>
+    ${d.risk_at ? `<div class="note" role="status"><b>On My trip since ${when(d.risk_at)}${d.risk_by ? ', from ' + esc(d.risk_by) : ''}</b><br>${esc(d.risk_note)}</div>` : ''}
+    ${isMD() ? `<form id="rkf" class="stack" novalidate>${area({ id: 'rkt', label: d.risk_at ? 'Send an update' : 'Message for booked guests', rows: 2, hint: 'Say what is happening and when you will decide. Up to 400 characters.', attrs: 'maxlength="400"' })}
+      <p class="small"><b>Preview</b><br><span class="muted" id="rkp">Hi [name], an update about ${esc(d.tour)} on ${longDayOf(d.start_date)}: [your message]</span></p>
+      <div id="rkm"></div><div class="row"><button class="btn" type="submit" ${n ? '' : 'disabled aria-describedby="rkn"'}>Send to ${n} ${n === 1 ? 'booking' : 'bookings'}</button>${d.risk_at ? '<button type="button" class="btn ghost" id="rkc">Take it off My trip</button>' : ''}${n ? '' : '<span class="small muted" id="rkn">Nobody has booked yet.</span>'}</div></form>`
+      : '<p class="small muted">Only the managing director posts these notices.</p>'}</section>`;
+}
+const OFFER_TEXT = { any: 'a new date or a full refund', next: 'the next date with seats or a full refund', none: 'a full refund' };
 function cancelledCard(d, choices) {
   const dl = d.choice_deadline ? when(d.choice_deadline) : '';
-  return `<section class="card" aria-labelledby="cch"><h2 id="cch">Cancelled ${d.cancelled_at ? when(d.cancelled_at) : ''}${d.cancelled_by ? ' by ' + esc(d.cancelled_by) : ''}</h2>
-    <p>${esc(d.reason_code || '')}: guests were told "${esc(d.cancel_reason || '')}". They choose a new date or a full refund by ${dl}; after that, everyone left is refunded in full automatically.</p>
+  return `<section class="card" aria-labelledby="cch"><h2 id="cch">${d.moved_to_trip_id ? 'Moved' : 'Cancelled'} ${d.cancelled_at ? when(d.cancelled_at) : ''}${d.cancelled_by ? ' by ' + esc(d.cancelled_by) : ''}</h2>
+    ${d.moved_to_trip_id ? `<p>${esc(d.reason_code || '')}: guests were told "${esc(d.cancel_reason || '')}". Every confirmed booking moved to <a href="#/departures/${d.moved_to_trip_id}">${day(d.moved_to_date)}</a> at the same price.</p>`
+      : `<p>${esc(d.reason_code || '')}: guests were told "${esc(d.cancel_reason || '')}". They were offered ${OFFER_TEXT[d.offer_dates] || OFFER_TEXT.any}, to choose by ${dl}; after that, everyone left is refunded in full automatically.</p>`}
     ${choices.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Travellers</th><th scope="col">Choice</th></tr></thead><tbody>
       ${choices.map((c) => `<tr><td>${esc(c.lead)}<br><span class="small muted">${esc(c.reference)}</span></td><td>${c.num_travellers}</td><td>${c.status === 'Moved' ? `<span class="chip green">Moved to ${day(c.moved_to)}</span>` : c.status === 'Cancelled' ? `<span class="chip grey">Refunded ${egp(c.refund_amount)}</span>` : '<span class="chip">Not chosen yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No paid bookings were affected.</p>'}</section>`;
 }
@@ -136,12 +236,8 @@ function prepCard(p, ready, suppliers, locked, missing = []) {
 }
 function guideCard(d, guides) {
   if (d.start_date <= today() || ['Cancelled', 'Completed'].includes(d.status)) return '';
-  const fit = guides.filter((g) => g.covers);
-  const why = (g) => g.busy_with ? ` (busy: ${g.busy_with})` : g.day_off ? ' (day off)' : '';
   return `<form class="card" id="gf" novalidate aria-labelledby="gh"><h2 id="gh">Guide</h2>
-    <div class="field"><label for="gs">Guide for this departure</label>
-    <select id="gs" aria-describedby="gs-h"><option value="">Not assigned</option>${fit.map((g) => `<option value="${g.id}" ${g.id === d.guide_id ? 'selected' : ''} ${(g.busy_with || g.day_off) && g.id !== d.guide_id ? 'disabled' : ''}>${esc(g.full_name + why(g))}</option>`).join('')}</select>
-    <span class="hint" id="gs-h">${fit.length ? 'Only guides who cover this destination are listed. Busy guides cannot be picked.' : 'No guide covers this destination yet.'}</span></div>
+    ${guideChoices(d, guides, 'gs')}
     <div id="gm"></div><div class="row"><button class="btn ghost" type="submit">Save guide</button></div></form>`;
 }
 function pretripCard(d, pre) {
@@ -179,7 +275,8 @@ async function departure(id) {
   <div class="row spread"><h1>${esc(d.tour)}, ${day(d.start_date)}</h1><span class="chip ${chip}">${cancelled ? 'Cancelled, guests told' : d.status === 'Completed' ? 'Finished' : esc(d.status)}</span></div>
   <div class="facts"><div class="fact"><span>Booked</span><b>${d.booked} of ${d.capacity}</b></div><div class="fact"><span>Seats left</span><b>${d.seats_left}</b></div><div class="fact"><span>Guide</span><b>${esc(d.guide || 'Not assigned')}</b></div><div class="fact"><span>Preparation cost</span><b>${egp(cost)}</b></div></div>
   ${cancelled ? '' : liveCard(d, progress, problems, requests, step_in)}
-  ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives)}
+  ${cancelled ? cancelledCard(d, choices) : minimumCard(d, alternatives, guests)}
+  ${cancelled ? '' : riskCard(d, guests)}
   ${cancelled ? '' : guideCard(d, guides)}
   <section class="card"><h2>Guests</h2>${guests.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Reference</th><th scope="col">Lead</th><th scope="col">Travellers</th><th scope="col">Contact</th><th scope="col">Pick-up and notes</th></tr></thead><tbody>
     ${guests.map((g) => `<tr><td>${esc(g.reference)}</td><td>${esc(g.lead)}</td><td>${g.travellers.map(esc).join('<br>')}</td><td>${esc(g.email)}${g.phone ? '<br>' + esc(g.phone) : ''}${g.whatsapp && g.whatsapp !== g.phone ? '<br>WhatsApp ' + esc(g.whatsapp) : ''}</td><td>${esc(g.pickup_location || 'Not given yet')}${g.guest_notes ? `<br><span class="small muted">Note: ${esc(g.guest_notes)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No confirmed guests yet.</p>'}</section>
@@ -194,16 +291,56 @@ async function departure(id) {
   }));
   const cf = $('#cf');
   if (cf) {
-    $('#cxr').addEventListener('input', () => { $('#cxp').textContent = preview(d, $('#cxr').value.trim()); });
+    const mode = () => cf.querySelector('input[name="cxa"]:checked').value;
+    const offer = () => $('#ofa').checked ? 'any' : $('#ofn').checked ? 'next' : 'none';
+    const target = () => { return $('#cxt').value ? alternatives.find((a) => a.trip_id === $('#cxt').value).start_date : $('#cxn').value || ''; };
+    const idle = () => mode() === 'move' ? 'Move departure and tell guests' : 'Cancel departure and tell guests';
+    const draw = () => {
+      const m = mode(); $('#cxcancel').hidden = m === 'move'; $('#cxmove').hidden = m !== 'move'; $('#cxn').closest('.field').hidden = !!$('#cxt').value;
+      $('#cxp').textContent = preview(d, $('#cxr').value.trim(), { mode: m, offer: offer(), deadline: $('#cxd').value, to: target() });
+      if (cf.dataset.sure) { delete cf.dataset.sure; $('#cxm').innerHTML = ''; }
+      $('#cxs').textContent = idle();
+    };
+    cf.addEventListener('input', draw); cf.addEventListener('change', draw); draw();
     cf.addEventListener('submit', async (e) => {
-      e.preventDefault(); const reason = $('#cxr').value.trim();
-      setErr('cxr', reason.length >= 5 ? '' : 'Write what guests are told'); if (reason.length < 5) { $('#cxr').focus(); return; }
-      if (!cf.dataset.sure) { cf.dataset.sure = '1'; $('#cxm').innerHTML = notice(`Cancel ${d.tour} on ${day(d.start_date)} and tell ${d.booked ? d.booked + ' booked travellers' : 'nobody (no bookings)'}? This cannot be undone.`, ''); e.submitter.textContent = 'Yes, cancel and tell guests'; return; }
-      const btn = e.submitter; btn.disabled = true; btn.textContent = 'Cancelling';
-      try { await call('POST', `/staff/departures/${id}/cancel`, { reason_code: $('#cxc').value, reason }); await departure(id); }
-      catch (err) { $('#cxm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Cancel departure and tell guests'; }
+      e.preventDefault(); const reason = $('#cxr').value.trim(), m = mode();
+      setErr('cxr', reason.length >= 5 ? '' : 'Write what guests are told');
+      if (m === 'move') { const to = target(); setErr('cxn', $('#cxt').value ? '' : !to ? 'Pick the new date' : to <= today() ? 'Pick a date after today' : to === d.start_date ? 'Pick a different date' : ''); }
+      else setErr('cxd', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test($('#cxd').value) ? '' : 'Enter the date and time');
+      const badf = cf.querySelector('[aria-invalid="true"]'); if (badf) { badf.focus(); return; }
+      const btn = $('#cxs');
+      if (!cf.dataset.sure) {
+        cf.dataset.sure = '1';
+        $('#cxm').innerHTML = notice(m === 'move' ? `Move ${d.tour} from ${day(d.start_date)} to ${day(target())} with ${d.booked ? d.booked + ' booked travellers' : 'nobody (no bookings)'}? This cannot be undone.`
+          : `Cancel ${d.tour} on ${day(d.start_date)} and tell ${d.booked ? d.booked + ' booked travellers' : 'nobody (no bookings)'}? This cannot be undone.`, '');
+        btn.textContent = m === 'move' ? 'Yes, move and tell guests' : 'Yes, cancel and tell guests'; return;
+      }
+      btn.disabled = true; btn.textContent = m === 'move' ? 'Moving' : 'Cancelling';
+      try {
+        if (m === 'move') {
+          const r = await call('POST', `/staff/departures/${id}/move`, { reason_code: $('#cxc').value, reason, ...($('#cxt').value ? { trip_id: $('#cxt').value } : { start_date: $('#cxn').value }) });
+          await departure(id); $('#cch').insertAdjacentHTML('afterend', notice(`${r.moved} ${r.moved === 1 ? 'booking' : 'bookings'} moved to ${day(r.departure.start_date)}. Guests have a message with their new reference.`, 'ok'));
+        } else { await call('POST', `/staff/departures/${id}/cancel`, { reason_code: $('#cxc').value, reason, offer: offer(), deadline: $('#cxd').value }); await departure(id); }
+      } catch (err) { delete cf.dataset.sure; $('#cxm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = idle(); }
     });
     $('#cxk').addEventListener('click', () => { cf.hidden = true; delete cf.dataset.sure; $('#cxm').innerHTML = ''; $('#cxo').hidden = false; $('#cxo').focus(); });
+  }
+  const rkf = $('#rkf');
+  if (rkf) {
+    $('#rkt').addEventListener('input', () => { $('#rkp').textContent = `Hi [name], an update about ${d.tour} on ${longDayOf(d.start_date)}: ${$('#rkt').value.trim() || '[your message]'}`; });
+    rkf.addEventListener('submit', async (e) => {
+      e.preventDefault(); const v = $('#rkt').value.trim();
+      setErr('rkt', v.length >= 10 ? '' : 'Write a sentence or two for guests'); if (v.length < 10) { $('#rkt').focus(); return; }
+      const btn = e.submitter; const label = btn.textContent; btn.disabled = true; btn.textContent = 'Sending';
+      try { const r = await call('POST', `/staff/departures/${id}/risk`, { message: v }); await departure(id); $('#rkm').innerHTML = notice(`Sent to ${r.told} ${r.told === 1 ? 'booking' : 'bookings'}. They see it in My trip and Messages.`, 'ok'); $('#rkh').scrollIntoView({ block: 'start' }); }
+      catch (err) { $('#rkm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
+    });
+    const rkc = $('#rkc');
+    if (rkc) rkc.addEventListener('click', async () => {
+      rkc.disabled = true; rkc.textContent = 'Removing';
+      try { await call('POST', `/staff/departures/${id}/risk/clear`); await departure(id); $('#rkm').innerHTML = notice('Taken off My trip. The messages guests already have stay in Messages.', 'ok'); }
+      catch (err) { $('#rkm').innerHTML = notice(err.message); rkc.disabled = false; rkc.textContent = 'Take it off My trip'; }
+    });
   }
   const cxo = $('#cxo');
   if (cxo) cxo.addEventListener('click', () => { $('#cf').hidden = false; cxo.hidden = true; $('#cxc').focus(); });
@@ -239,7 +376,9 @@ async function departure(id) {
   if (gf) gf.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.submitter; btn.disabled = true; btn.textContent = 'Saving';
-    try { await call('PUT', `/staff/departures/${id}/guide`, { guide_id: $('#gs').value || null }); await departure(id); $('#gm').innerHTML = notice('Guide saved.', 'ok'); }
+    const v = (gf.querySelector('input[name="gs"]:checked') || {}).value;
+    if (v === undefined) { $('#gm').innerHTML = notice('Pick a guide first.'); btn.disabled = false; btn.textContent = 'Save guide'; return; }
+    try { await call('PUT', `/staff/departures/${id}/guide`, { guide_id: v || null }); await departure(id); $('#gm').innerHTML = notice('Guide saved.', 'ok'); }
     catch (err) { $('#gm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Save guide'; }
   });
   const sb = $('#sendpre');
@@ -526,70 +665,91 @@ const area = ({ id, label, value = '', hint = '', rows = 3, attrs = '' }) => `<d
 const choose = ({ id, label, options, value, attrs = '' }) => `<div class="field"><label for="${id}">${esc(label)}</label>
   <select id="${id}" ${attrs}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="err" id="${id}-e" hidden></span></div>`;
 
+// Filter tabs on the tour list (D-design): all, published, drafts, retired.
+const DVIEWS = [['all', 'All tours', () => true], ['published', 'Published', (t) => t.published], ['draft', 'Drafts', (t) => !t.published && !t.retired], ['retired', 'Retired', (t) => t.retired]];
+let dview = 'all';
+const tourState = (t) => t.retired ? ['Retired', 'red'] : t.published ? ['Published', 'green'] : ['Draft', 'grey'];
 async function designList() {
   shell('design', '<h1>Tour design</h1><p class="loading">Loading tours</p>', 'Tour design');
   const { tours } = await call('GET', '/staff/design');
   const md = isMD();
+  const list = tours.filter(DVIEWS.find((v) => v[0] === dview)[2]);
   pane(`<div class="row spread"><h1>Tour design</h1>${md ? '<a class="btn" href="#/design/new">New tour</a>' : ''}</div>
-  <p class="muted">${md ? 'Create tours and change what travellers see. A draft stays hidden until you publish it.' : 'You can see every tour here; only the managing director can change them.'}</p>
-  <div class="grid">${tours.map((t) => `<article class="card">
-    <div class="row spread"><span class="chip ${t.published ? 'green' : 'grey'}">${t.published ? 'Published' : 'Draft'}</span><span class="small muted">${t.tour_type === 'Health' ? 'Health trip' : 'Desert safari'}</span></div>
+  <p class="muted">${md ? 'Design each tour day by day, then publish it so travellers see it in Explore. Dates, guides and preparation for each trip are in <a href="#/departures">Tour management</a>.' : 'You can see every tour here; only the managing director can change them.'}</p>
+  <nav class="views" aria-label="Tours">${DVIEWS.map(([k, l, f]) => `<a href="#/design" data-dv="${k}" ${k === dview ? 'aria-current="page"' : ''}>${l} <span class="count">${tours.filter(f).length}</span></a>`).join('')}</nav>
+  ${list.length ? `<div class="grid">${list.map((t) => { const [st, cl] = tourState(t); return `<article class="card">
+    <div class="row spread"><span class="chip ${cl}">${st}</span><span class="small muted">${t.tour_type === 'Health' ? 'Health trip' : 'Desert safari'}</span></div>
     <h2>${esc(t.name)}</h2>
-    <div class="facts"><div class="fact"><span>Price</span><b>${egp(t.price_per_person)}</b></div><div class="fact"><span>Length</span><b>${t.duration_days} days</b></div><div class="fact"><span>Group</span><b>${t.min_travellers} to ${t.max_capacity}</b></div></div>
-    <p class="small muted">${esc(t.destination)}. ${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure' : 'departures'}` : 'No upcoming departures'}.</p>
-    <div class="row"><a class="btn ghost" href="#/design/${esc(t.code)}" aria-label="${md ? 'Edit' : 'View'} ${esc(t.short_name)}">${md ? 'Edit' : 'View'}</a></div></article>`).join('')}</div>`);
+    <div class="facts"><div class="fact"><span>Price</span><b>${egp(t.price_per_person)}</b></div><div class="fact"><span>Length</span><b>${t.duration_days} ${t.duration_days === 1 ? 'day' : 'days'}</b></div><div class="fact"><span>Group</span><b>${t.min_travellers} to ${t.max_capacity}</b></div></div>
+    <p class="small muted">${esc(t.destination)}. ${t.stops} itinerary ${t.stops === 1 ? 'stop' : 'stops'}. ${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure' : 'departures'}${t.retired ? ' still run' : ''}` : 'No upcoming departures'}.${t.retired ? ` Retired ${day(String(t.retired_at).slice(0, 10))}.` : ''}</p>
+    <div class="row"><a class="btn ghost" href="#/design/${esc(t.code)}" aria-label="${md && !t.retired ? 'Edit' : 'View'} ${esc(t.short_name)}">${md && !t.retired ? 'Edit' : 'View'}</a></div></article>`; }).join('')}</div>`
+    : `<p class="muted card">${dview === 'retired' ? 'No retired tours. A retired tour leaves Explore for good and is listed here.' : 'No tours here yet.'}</p>`}
+  <p class="small muted">Published tours show in the traveller app under Explore. Drafts and retired tours do not.</p>`);
+  root.querySelectorAll('[data-dv]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); dview = a.dataset.dv; designList(); }));
 }
 
 const itinRow = (r, i, md) => `<li class="itin" data-row>
   <div class="field"><label for="dl${i}">Day</label><input id="dl${i}" value="${esc(r.day_label)}" ${md ? '' : 'disabled'} placeholder="" aria-describedby="dl${i}-e"><span class="err" id="dl${i}-e" hidden></span></div>
   <div class="field"><label for="dt${i}">Title</label><input id="dt${i}" value="${esc(r.title)}" ${md ? '' : 'disabled'}><span class="err" id="dt${i}-e" hidden></span></div>
   <div class="field"><label for="dd${i}">Details (optional)</label><input id="dd${i}" value="${esc(r.detail)}" ${md ? '' : 'disabled'}></div>
-  ${md ? `<button type="button" class="linkbtn" data-del aria-label="Remove itinerary row ${i + 1}">Remove</button>` : ''}</li>`;
+  ${md ? `<div class="row nowrap itin-acts"><button type="button" class="linkbtn" data-up aria-label="Move stop ${i + 1} up">↑</button><button type="button" class="linkbtn" data-down aria-label="Move stop ${i + 1} down">↓</button><button type="button" class="linkbtn" data-del aria-label="Remove itinerary row ${i + 1}">Remove</button></div>` : ''}</li>`;
+// The "Check and publish" list (E1.1 to E1.3), the same checks the API runs.
+const checkList = (cs) => { const miss = cs.filter((c) => !c.ok).length; return `<p class="${miss ? 'note' : 'note ok'}" id="cksum" role="status">${miss ? `${miss} ${miss === 1 ? 'thing' : 'things'} to fix before publishing` : 'Ready to publish'}</p>
+  <ul class="checklist">${cs.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}"><span class="mark" aria-hidden="true">${c.ok ? '✓' : '!'}</span><span><span class="sr">${c.ok ? 'Passed: ' : 'To fix: '}</span>${esc(c.label)}</span></li>`).join('')}</ul>`; };
 
 async function designEdit(code) {
   const isNew = code === 'new';
   shell('design', '<p class="loading">Loading tour</p>', 'Tour design');
-  const md = isMD();
-  if (isNew && !md) { location.hash = '#/design'; return; }
-  const data = isNew ? { tour: { name: '', short_name: '', tour_type: 'Safari', destination: '', summary: '', duration_days: '', price_per_person: '', max_capacity: '', min_travellers: '', pickup_note: '', pickup_time: '07:00', good_to_know: '', itinerary: [{ day_label: 'Day 1', title: '', detail: '' }], included: [], not_included: [], published: false }, destinations: (await call('GET', '/staff/design')).destinations }
-    : await call('GET', '/staff/design/' + encodeURIComponent(code));
-  const t = data.tour, dis = md ? '' : 'disabled';
+  if (isNew && !isMD()) { location.hash = '#/design'; return; }
+  let data;
+  if (isNew) { const l = await call('GET', '/staff/design'); data = { tour: { name: '', short_name: '', tour_type: 'Safari', destination: '', summary: '', duration_days: '', price_per_person: '', max_capacity: '', min_travellers: '', pickup_note: '', pickup_time: '07:00', good_to_know: '', itinerary: [{ day_label: 'Day 1', title: '', detail: '' }], included: [], not_included: [], published: false, retired: false }, destinations: l.destinations, taken_names: l.taken_names }; }
+  else data = await call('GET', '/staff/design/' + encodeURIComponent(code));
+  const t = data.tour, md = isMD() && !t.retired, dis = md ? '' : 'disabled';
   if (md && !t.itinerary.length) t.itinerary = [{ day_label: 'Day 1', title: '', detail: '' }];
+  const [st, cl] = tourState(t);
+  const estat = isNew ? 'Not saved yet' : t.retired ? `Retired ${day(String(t.retired_at).slice(0, 10))}${t.retired_by ? ' by ' + esc(t.retired_by) : ''}. Hidden from Explore; nobody new can book it.${t.upcoming ? ` Its ${t.upcoming} upcoming ${t.upcoming === 1 ? 'departure still runs' : 'departures still run'}.` : ''}`
+    : t.published ? (t.upcoming ? 'Published. Travellers can see and book it.' : 'Published. Travellers can see it. Add dates in <a href="#/departures">Tour management</a> so they can book.') : 'Draft. Only staff can see it.';
   pane(`<a class="back" href="#/design">‹ All tours</a>
-  <div class="row spread"><h1>${isNew ? 'New tour' : esc(t.name)}</h1>${isNew ? '' : `<span class="chip ${t.published ? 'green' : 'grey'}">${t.published ? 'Published' : 'Draft'}</span>`}</div>
-  ${md ? '' : notice('Only the managing director can change tours.', '')}
+  <div class="row spread"><h1>${isNew ? 'New tour' : esc(t.name)}</h1>${isNew ? '' : `<span class="chip ${cl}">${st}</span>`}</div>
+  <p class="muted" id="estat">${estat}</p>
+  ${isMD() ? '' : notice('Only the managing director can change tours.', '')}
+  ${t.retired && isMD() ? `<section class="card" aria-labelledby="rsh"><h2 id="rsh">Retired tour</h2><p>To change or sell it again, restore it. It comes back as a draft, to be checked and published again.</p><div id="rsm"></div><div class="row"><button type="button" class="btn ghost" id="rsb">Restore as a draft</button></div></section>` : ''}
   <form id="tf" class="stack" novalidate>
-  <section class="card" aria-labelledby="b1"><h2 id="b1">Basics</h2><div class="two">
+  <section class="card" aria-labelledby="b1"><h2 id="b1">1. About the tour</h2><div class="two">
     ${field({ id: 'tn', label: 'Tour name', value: t.name, hint: 'As travellers see it, for example "Siwa Oasis, 4 nights"', attrs: dis })}
     ${field({ id: 'ts', label: 'Short name', value: t.short_name, hint: 'Used in lists and messages', attrs: dis })}
     ${choose({ id: 'tt', label: 'Type', options: [['Safari', 'Desert safari'], ['Health', 'Health trip']], value: t.tour_type, attrs: dis })}
-    ${field({ id: 'tdst', label: 'Destination', value: t.destination, hint: 'Pick one or type a new one', attrs: `list="dests" ${dis}` })}
+    ${field({ id: 'tdst', label: 'Destination', value: t.destination, hint: 'Pick one or type a new one. Only guides who know it can be assigned.', attrs: `list="dests" ${dis}` })}
   </div><datalist id="dests">${data.destinations.map((d) => `<option value="${esc(d)}">`).join('')}</datalist></section>
-  <section class="card" aria-labelledby="b2"><h2 id="b2">Price and group</h2><div class="two">
+  <section class="card" aria-labelledby="b2"><h2 id="b2">2. Length, price and group size</h2><div class="two">
     ${field({ id: 'tp', label: 'Price per person (EGP)', value: t.price_per_person, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
     ${field({ id: 'tdays', label: 'Length (days)', value: t.duration_days, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
-    ${field({ id: 'tmax', label: 'Group size (most travellers)', value: t.max_capacity, attrs: `inputmode="numeric" class="narrow" ${dis}` })}
-    ${field({ id: 'tmin', label: 'Minimum travellers to run', value: t.min_travellers, hint: 'Checked before departure (see Admin settings)', attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+    ${field({ id: 'tmax', label: 'Group size (most travellers)', value: t.max_capacity, hint: 'Seats per trip', attrs: `inputmode="numeric" class="narrow" ${dis}` })}
+    ${field({ id: 'tmin', label: 'Minimum travellers to run', value: t.min_travellers, hint: 'Fewer by the check date: you decide to run or cancel', attrs: `inputmode="numeric" class="narrow" ${dis}` })}
   </div>${isNew ? '' : '<p class="small muted">A new price applies to new bookings. Existing bookings keep what they paid.</p>'}</section>
-  <section class="card" aria-labelledby="b3"><h2 id="b3">What travellers read</h2>
+  <section class="card" aria-labelledby="b3"><h2 id="b3">3. Pick-up and what travellers read</h2>
     ${area({ id: 'tsum', label: 'Summary', value: t.summary, hint: 'One or two sentences on the tour list and tour page', attrs: dis })}
     <div class="two">${field({ id: 'tpn', label: 'Where it starts', value: t.pickup_note, hint: 'For example "Hotel pick-up in Cairo, 7:00"', attrs: dis })}
     ${field({ id: 'tpt', label: 'Pick-up time', type: 'time', value: t.pickup_time, hint: 'Used for the refund clock and pre-trip details', attrs: `class="narrow" ${dis}` })}</div>
     ${area({ id: 'tgk', label: 'Good to know (optional)', value: t.good_to_know, attrs: dis })}</section>
-  <section class="card" aria-labelledby="b4"><h2 id="b4">Itinerary</h2><ol class="itins" id="rows">${t.itinerary.map((r, i) => itinRow(r, i, md)).join('')}</ol>
+  <section class="card" aria-labelledby="b4"><h2 id="b4">4. Itinerary, day by day</h2>
+    <p class="small muted">Each row is one stop. Guides tick them off during the trip and travellers follow along in My trip. The last stop is the return, on the last day.</p>
+    <ol class="itins" id="rows">${t.itinerary.map((r, i) => itinRow(r, i, md)).join('')}</ol>
     ${md ? '<div class="row"><button type="button" class="btn ghost" id="addrow">Add a row</button></div>' : ''}</section>
   <section class="card" aria-labelledby="b5"><h2 id="b5">Included and not included</h2><div class="two">
     ${area({ id: 'tin', label: 'Included', value: t.included.join('\n'), hint: 'One item per line', rows: 5, attrs: dis })}
     ${area({ id: 'tex', label: 'Not included', value: t.not_included.join('\n'), hint: 'One item per line', rows: 5, attrs: dis })}</div></section>
-  ${md ? `<div class="card savebar"><div id="tm"></div><div class="row"><button class="btn" type="submit">${isNew ? 'Create draft' : 'Save changes'}</button>
-    ${isNew ? '' : `<button class="btn ghost" type="button" id="pub" data-on="${t.published ? 'false' : 'true'}">${t.published ? 'Unpublish' : 'Publish'}</button>`}</div>
-    <p class="small muted">${isNew ? 'The new tour starts as a draft. Travellers cannot see it until you publish it.' : t.published ? 'Unpublishing hides the tour and its dates from travellers. Existing bookings stay as they are.' : 'Publishing shows the tour to travellers. Add dates in Tour management.'}</p></div>` : ''}
-  </form>`);
-  if (!md) return;
+  <section class="card" aria-labelledby="b6"><h2 id="b6">5. Check and publish</h2><div id="cks"></div></section>
+  ${md ? `<div class="card savebar"><div id="tm"></div><div class="row"><button class="btn" type="submit" id="save">${isNew ? 'Create draft' : t.published ? 'Save and update Explore' : 'Save changes'}</button>
+    ${isNew ? '' : `<button class="btn ghost" type="button" id="pub" data-on="${t.published ? 'false' : 'true'}">${t.published ? 'Unpublish, keep as draft' : 'Publish to Explore'}</button>`}
+    <button class="btn ghost" type="button" id="undo" disabled aria-describedby="dirty">Cancel, keep it as it was</button><span class="small muted" id="dirty" role="status">No unsaved changes</span></div>
+    <p class="small muted">${isNew ? 'The new tour starts as a draft. Travellers cannot see it until you publish it.' : t.published ? `Unpublishing hides the tour and its dates from travellers; it stays as a draft. ${t.booked ? `${t.booked} booked ${t.booked === 1 ? 'traveller sees' : 'travellers see'} a changed itinerary in My trip.` : ''}` : 'Publishing puts it in Explore once every check passes. Add its dates in Tour management.'}</p></div>` : ''}
+  </form>
+  ${md && !isNew ? `<section class="card" aria-labelledby="rth"><h2 id="rth">Retire this tour</h2>
+    <p>It leaves Explore for good and gets no new dates. Trips already booked still run, and their travellers keep their bookings.</p><div id="rtm"></div>
+    <div class="row" id="rtrow"><button type="button" class="btn ghost" id="rtb">Retire tour</button></div></section>` : ''}`);
+  // Read the form, as the API takes it.
   const rows = $('#rows');
-  const renum = () => rows.querySelectorAll('[data-row]').forEach((li, i) => { li.querySelectorAll('input').forEach((inp) => { const k = inp.id.slice(0, 2); const old = inp.id; inp.id = k + i; const lab = li.querySelector(`label[for="${old}"]`); if (lab) lab.htmlFor = inp.id; const er = li.querySelector('#' + old + '-e'); if (er) er.id = inp.id + '-e'; }); const d = li.querySelector('[data-del]'); if (d) d.setAttribute('aria-label', `Remove itinerary row ${i + 1}`); });
-  rows.addEventListener('click', (e) => { if (e.target.matches('[data-del]')) { e.target.closest('li').remove(); renum(); } });
-  $('#addrow').addEventListener('click', () => { const n = rows.children.length; rows.insertAdjacentHTML('beforeend', itinRow({ day_label: `Day ${n + 1}`, title: '', detail: '' }, n, true)); renum(); $('#dt' + n).focus(); });
   const read = () => ({
     name: $('#tn').value, short_name: $('#ts').value, tour_type: $('#tt').value, destination: $('#tdst').value,
     price_per_person: $('#tp').value, duration_days: $('#tdays').value, max_capacity: $('#tmax').value, min_travellers: $('#tmin').value,
@@ -597,6 +757,39 @@ async function designEdit(code) {
     itinerary: [...rows.querySelectorAll('[data-row]')].map((li) => { const v = li.querySelectorAll('input'); return { day_label: v[0].value, title: v[1].value, detail: v[2].value }; }),
     included: $('#tin').value.split('\n'), not_included: $('#tex').value.split('\n'),
   });
+  const checks = () => tourChecks(read(), data.taken_names || []);
+  const recheck = () => { $('#cks').innerHTML = checkList(checks()); };
+  recheck();
+  if (t.retired && isMD()) $('#rsb').addEventListener('click', async () => {
+    const b = $('#rsb'); b.disabled = true; b.textContent = 'Restoring';
+    try { await call('POST', `/staff/design/${encodeURIComponent(code)}/restore`); await designEdit(code); $('#tm').innerHTML = notice('Restored as a draft. Check it and publish it when it is ready.', 'ok'); }
+    catch (err) { $('#rsm').innerHTML = notice(err.message); b.disabled = false; b.textContent = 'Restore as a draft'; }
+  });
+  if (!md) return;
+  const start = JSON.stringify(read());
+  const dirty = () => JSON.stringify(read()) !== start;
+  const mark = () => { const d = dirty(); $('#undo').disabled = !d; $('#dirty').textContent = d ? 'Changes not saved yet' : 'No unsaved changes'; };
+  $('#tf').addEventListener('input', () => { recheck(); mark(); });
+  $('#tf').addEventListener('change', () => { recheck(); mark(); });
+  const renum = () => {
+    const all = rows.querySelectorAll('[data-row]');
+    all.forEach((li, i) => {
+      li.querySelectorAll('input').forEach((inp) => { const k = inp.id.slice(0, 2); const old = inp.id; inp.id = k + i; const lab = li.querySelector(`label[for="${old}"]`); if (lab) lab.htmlFor = inp.id; const er = li.querySelector('#' + old + '-e'); if (er) er.id = inp.id + '-e'; });
+      const d = li.querySelector('[data-del]'); if (d) d.setAttribute('aria-label', `Remove itinerary row ${i + 1}`);
+      const u = li.querySelector('[data-up]'), w = li.querySelector('[data-down]');
+      if (u) { u.setAttribute('aria-label', `Move stop ${i + 1} up`); u.disabled = i === 0; }
+      if (w) { w.setAttribute('aria-label', `Move stop ${i + 1} down`); w.disabled = i === all.length - 1; }
+    });
+    recheck(); mark();
+  };
+  renum();
+  rows.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; const li = b.closest('li');
+    if (b.matches('[data-del]')) { li.remove(); renum(); }
+    else if (b.matches('[data-up]') && li.previousElementSibling) { li.parentNode.insertBefore(li, li.previousElementSibling); renum(); const u = li.querySelector('[data-up]'); (u.disabled ? li.querySelector('[data-down]') : u).focus(); }
+    else if (b.matches('[data-down]') && li.nextElementSibling) { li.parentNode.insertBefore(li.nextElementSibling, li); renum(); const w = li.querySelector('[data-down]'); (w.disabled ? li.querySelector('[data-up]') : w).focus(); }
+  });
+  $('#addrow').addEventListener('click', () => { const n = rows.children.length; rows.insertAdjacentHTML('beforeend', itinRow({ day_label: `Day ${n + 1}`, title: '', detail: '' }, n, true)); renum(); $('#dt' + n).focus(); });
   const check = (v) => {
     const num = (x) => (String(x).trim() === '' ? NaN : Number(x));
     const e = {
@@ -610,21 +803,47 @@ async function designEdit(code) {
     Object.entries(e).forEach(([k, m]) => setErr(k, m));
     const first = Object.keys(e).find((k) => e[k]); if (first) { $('#' + first).focus(); return false; } return true;
   };
+  // Not publishable yet: say how many things to fix and take the person to the list.
+  const blocked = (lead) => { const m = fixMessage(checks(), lead); if (!m) return false; $('#tm').innerHTML = notice(m); $('#b6').scrollIntoView({ block: 'start' }); return true; };
   $('#tf').addEventListener('submit', async (ev) => {
     ev.preventDefault(); $('#tm').innerHTML = '';
     const v = read(); if (!check(v)) return;
-    const btn = ev.submitter; const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
+    if (t.published && blocked('This tour is in Explore, so it must stay complete. Before saving')) return;
+    const btn = ev.submitter || $('#save'); const label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving';
     try {
       if (isNew) { const r = await call('POST', '/staff/design', v); location.hash = '#/design/' + r.tour.code; return; }
-      await call('PUT', '/staff/design/' + encodeURIComponent(code), v); await designEdit(code); $('#tm').innerHTML = notice('Saved.', 'ok');
+      await call('PUT', '/staff/design/' + encodeURIComponent(code), v); await designEdit(code); $('#tm').innerHTML = notice(t.published ? 'Saved. Explore shows the change now.' : 'Saved.', 'ok');
     } catch (err) { $('#tm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
+  });
+  $('#undo').addEventListener('click', async () => {
+    if (isNew) { location.hash = '#/design'; return; }
+    await designEdit(code); $('#tm').innerHTML = notice('Changes discarded. The tour is as it was.', 'ok'); $('#save').focus();
   });
   const pub = $('#pub');
   if (pub) pub.addEventListener('click', async () => {
-    const on = pub.dataset.on === 'true'; const label = pub.textContent; pub.disabled = true; pub.textContent = on ? 'Publishing' : 'Unpublishing';
-    try { await call('POST', `/staff/design/${encodeURIComponent(code)}/publish`, { published: on }); await designEdit(code); $('#tm').innerHTML = notice(on ? 'Published. Travellers can see this tour now.' : 'Unpublished. Travellers no longer see this tour.', 'ok'); }
-    catch (err) { $('#tm').innerHTML = notice(err.message); pub.disabled = false; pub.textContent = label; }
+    const on = pub.dataset.on === 'true'; $('#tm').innerHTML = '';
+    const v = read(); if (on && (!check(v) || blocked('Before publishing'))) return;
+    const label = pub.textContent; pub.disabled = true; pub.textContent = on ? 'Publishing' : 'Unpublishing';
+    try {
+      if (on && dirty()) await call('PUT', '/staff/design/' + encodeURIComponent(code), v); // publish what is on screen
+      await call('POST', `/staff/design/${encodeURIComponent(code)}/publish`, { published: on }); await designEdit(code);
+      $('#tm').innerHTML = notice(on ? 'Published. Travellers can see this tour in Explore now.' : 'Unpublished. Travellers no longer see this tour; it is kept as a draft.', 'ok');
+    } catch (err) { $('#tm').innerHTML = notice(err.message); pub.disabled = false; pub.textContent = label; }
   });
+  // Retire (E1.5): confirm first, with how many booked travellers keep their trips.
+  const retireIdle = () => { const r = $('#rtrow'); if (!r) return; r.innerHTML = '<button type="button" class="btn ghost" id="rtb">Retire tour</button>'; $('#rtb').addEventListener('click', retireAsk); };
+  function retireAsk() {
+    $('#rtrow').innerHTML = `<p class="note" role="alert">Retire ${esc(t.short_name)}? ${t.booked ? `${t.booked} ${t.booked === 1 ? 'traveller' : 'travellers'} already booked keep their trips.` : 'Nobody has booked it yet.'} Nobody new can book it.</p>
+      <button type="button" class="btn danger" id="rty">Yes, retire it</button><button type="button" class="btn ghost" id="rtn">Keep it</button>`;
+    $('#rty').focus();
+    $('#rtn').addEventListener('click', () => { retireIdle(); $('#rtb').focus(); });
+    $('#rty').addEventListener('click', async () => {
+      const y = $('#rty'); y.disabled = true; y.textContent = 'Retiring';
+      try { const r = await call('POST', `/staff/design/${encodeURIComponent(code)}/retire`); await designEdit(code); $('#estat').insertAdjacentHTML('afterend', notice(`${t.short_name} is retired and hidden from Explore. ${r.kept ? `${r.kept} booked ${r.kept === 1 ? 'traveller keeps' : 'travellers keep'} their trips.` : ''}`, 'ok')); }
+      catch (err) { $('#rtm').innerHTML = notice(err.message); y.disabled = false; y.textContent = 'Yes, retire it'; }
+    });
+  }
+  retireIdle();
 }
 
 // ---------- Health questions (health team only) ----------
@@ -1028,36 +1247,79 @@ async function reviews() {
 }
 
 // ---------- Weekly summary (process 7, managing director) ----------
+// Where to act on each measure (D-dashboard): the requests behind the figure, the departures below their minimum, Tour design or Reviews.
+const figHref = (from, q) => `#/queue?${new URLSearchParams({ week: from, ...q })}`;
+const MEASURE_ACT = {
+  reply: (w) => [figHref(w, { f: 'reply' }), 'See the slowest first replies'],
+  online: (w) => [figHref(w, { f: 'phone' }), 'See the phone calls'],
+  fill: () => ['#/departures?view=below', 'See departures below their minimum'],
+  score: () => ['#/design', 'Change a tour in Tour design'],
+  reviews: () => ['#/reviews', 'Answer reviews'],
+};
 async function week(from) {
   shell('week', '<h1>This week</h1><p class="loading">Working it out</p>', 'This week');
   const d = await call('GET', '/staff/summary' + (from ? '?week=' + from : ''));
-  const prev = shift(d.week.from, -7), nxt = shift(d.week.from, 7);
+  const w = d.week.from, prev = shift(w, -7), nxt = shift(w, 7);
   const val = (m) => m.value === null ? 'None yet' : m.unit === '%' ? m.value + '%' : m.unit === 'min' ? m.value + ' min' : m.value + ' of 5';
-  const tgt = (m) => `Target: ${m.unit === '%' ? m.target + '% or more' : m.unit === 'min' ? m.target + ' min or less' : m.target + ' or more'}. ${m.detail}.`;
+  const tgtOf = (m) => m.unit === '%' ? m.target + '% or more' : m.unit === 'min' ? m.target + ' min or less' : m.target + ' or more';
+  const tgt = (m) => `Target: ${tgtOf(m)}. ${m.detail}.`;
   const num = (n) => Number(n || 0).toLocaleString('en-US');
   const totals = d.trips.reduce((a, t) => ({ revenue: a.revenue + t.revenue, cost: a.cost + t.cost, profit: a.profit + t.profit }), { revenue: 0, cost: 0, profit: 0 });
   const peak = d.service.hours.reduce((a, h) => (!a || h.n > a.n ? h : a), null);
+  // Headline: how many measures are on target, and the one furthest off.
+  const known = d.measures.filter((m) => m.on_target !== null), on = known.filter((m) => m.on_target);
+  const gap = (m) => (m.better === 'low' ? m.value - m.target : m.target - m.value) / (m.target || 1);
+  const worst = known.filter((m) => !m.on_target).sort((a, b) => gap(b) - gap(a))[0];
+  const low = d.trips.filter((t) => !t.meets_minimum && ['Open', 'Confirmed'].includes(t.status)).length; // still to decide
+  const headline = `<div class="note ${worst || low ? '' : 'ok'}" role="status" id="headline"><b>${on.length} of ${known.length} measures on target${known.length < d.measures.length ? ` (${d.measures.length - known.length} with no figures yet)` : ''}.</b>
+    ${worst ? ` Biggest issue: ${esc(sentence(worst.label))} is ${val(worst)} against a target of ${tgtOf(worst)}. <a href="${MEASURE_ACT[worst.key](w)[0]}">${MEASURE_ACT[worst.key](w)[1]}</a>.` : ''}
+    ${low ? ` ${low} ${low === 1 ? 'trip is' : 'trips are'} below the minimum. <a href="#/departures?view=below">Decide in Tour management</a>.` : ''}${!worst && !low ? ' Nothing needs you this week.' : ''}</div>`;
+  const pctPhone = d.service.contacts ? Math.round(100 * d.service.phone / d.service.contacts) : null;
+  const tiles = [
+    ['Contacts this week', num(d.service.contacts), d.service.channels.map((c) => `${esc(c.channel)} ${num(c.n)}`).join(' · ') || 'None', { f: 'contacts' }],
+    ['Open requests at the week\'s end', num(d.service.open), 'Not closed by Sunday midnight', { f: 'open' }],
+    ['Median first reply', d.service.median_reply === null ? 'None yet' : d.service.median_reply + ' min', 'App, website, WhatsApp and email', { f: 'reply' }],
+    ['Phone share', pctPhone === null ? 'None yet' : pctPhone + '%', `${num(d.service.phone)} of ${num(d.service.contacts)} contacts by phone`, { f: 'phone' }],
+  ];
   pane(`<div class="row spread"><h1>${d.week.is_current ? 'This week' : 'Week'}, ${day(d.week.from)} to ${day(d.week.to)}</h1>
     <nav class="row" aria-label="Week"><a class="btn ghost" href="#/week/${prev}">‹ Earlier week</a>${d.week.is_current ? '' : `<a class="btn ghost" href="#/week/${nxt}">Later week ›</a>`}<button type="button" class="btn ghost" id="print">Print or save as PDF</button></nav></div>
   <p class="muted">Worked out from bookings, trip costs, scores, reviews and requests as they stand now.</p>
+  ${headline}
   <section class="card" aria-labelledby="m1"><div class="row spread"><h2 id="m1">1. Measures against targets</h2><a href="#/settings">Targets are set in Admin settings</a></div>
-    <ul class="kpis">${d.measures.map((m) => `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}</li>`).join('')}</ul></section>
+    <ul class="kpis">${d.measures.map((m) => { const [href, act] = MEASURE_ACT[m.key] ? MEASURE_ACT[m.key](w) : []; return `<li class="kpi"><span class="small muted">${esc(m.label)}</span><b>${val(m)}</b><span class="small">${tgt(m)}</span>${m.on_target === null ? '' : `<span class="chip ${m.on_target ? 'green' : 'red'}">${m.on_target ? 'On target' : 'Off target'}</span>`}${href ? `<a class="small" href="${href}">${act}</a>` : ''}</li>`; }).join('')}</ul></section>
   <section class="card" aria-labelledby="m2"><div class="row spread"><h2 id="m2">2. Trips this week and next: bookings and profit</h2><a href="#/departures">Open Tour management</a></div>
     <p class="small muted">Profit is the money taken minus the trip costs recorded in each trip's preparation checklist. It stays an estimate until the trip has run.</p>
     ${d.trips.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Trip</th><th scope="col">Booked against minimum</th><th scope="col" class="num">Money taken</th><th scope="col" class="num">Costs recorded</th><th scope="col" class="num">Profit</th></tr></thead><tbody>
-      ${d.trips.map((t) => `<tr><td><b>${esc(t.tour)}</b><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed <span class="chip ${t.meets_minimum ? 'green' : 'red'}">${t.meets_minimum ? 'Minimum met' : 'Below minimum'}</span></td><td class="num">${egp(t.revenue)}</td><td class="num">${egp(t.cost)}</td><td class="num"><b>${egp(t.profit)}</b></td></tr>`).join('')}
+      ${d.trips.map((t) => `<tr><td><a href="#/departures/${t.trip_id}"><b>${esc(t.tour)}</b></a><br><span class="small muted">${day(t.start_date)}, ${esc(t.status)}</span></td><td>${t.booked} of ${t.min_travellers} needed <span class="chip ${t.meets_minimum ? 'green' : 'red'}">${t.meets_minimum ? 'Minimum met' : 'Below minimum'}</span></td><td class="num">${egp(t.revenue)}</td><td class="num">${egp(t.cost)}</td><td class="num"><b>${egp(t.profit)}</b></td></tr>`).join('')}
       <tr class="total"><td colspan="2"><b>All these trips</b></td><td class="num"><b>${egp(totals.revenue)}</b></td><td class="num"><b>${egp(totals.cost)}</b></td><td class="num"><b>${egp(totals.profit)}</b></td></tr></tbody></table></div>` : '<p class="muted">No trips run or start in these two weeks.</p>'}</section>
   <section class="card" aria-labelledby="m3"><div class="row spread"><h2 id="m3">3. Scores and reviews per tour</h2><a href="#/reviews">Open Reviews</a></div>
-    <p class="small muted">Public reviews and the in-app trip score, averaged per tour, all time.</p>
-    <ul class="kpis">${d.per_tour.map((t) => `<li class="kpi"><span class="small muted">${esc(t.tour)}</span><b>${t.score === null ? 'No scores yet' : t.score + ' of 5'}</b><span class="small">${t.scores} score${t.scores === 1 ? '' : 's'}, ${t.reviews} public review${t.reviews === 1 ? '' : 's'}${t.rating === null ? '' : ' at ' + t.rating + ' of 5'}</span></li>`).join('')}</ul></section>
-  <section class="card" aria-labelledby="m4"><div class="row spread"><h2 id="m4">4. Customer service</h2><a href="#/queue">See requests</a></div>
-    <p>${num(d.service.open)} request${d.service.open === 1 ? '' : 's'} still open at the end of the week.</p>
-    ${d.service.contacts ? `<div class="two start"><div><h3>How people contacted us</h3><ul class="ticks">${d.service.channels.map((c) => `<li>${esc(c.channel)}: <b>${num(c.n)}</b></li>`).join('')}</ul>
-      <h3>Most common reasons</h3><ul class="ticks">${d.service.reasons.map((x) => `<li>${esc(x.reason)}: <b>${num(x.n)}</b></li>`).join('')}</ul></div>
+    <p class="small muted">Public reviews and the in-app trip score, averaged per tour, all time. Open a tour to change, reprice or retire it.</p>
+    <ul class="kpis">${d.per_tour.map((t) => `<li class="kpi"><a class="small" href="#/design/${esc(t.code)}" aria-label="${esc(t.tour)} in Tour design">${esc(t.tour)}</a><b>${t.score === null ? 'No scores yet' : t.score + ' of 5'}</b><span class="small">${t.scores} score${t.scores === 1 ? '' : 's'}, ${t.reviews} public review${t.reviews === 1 ? '' : 's'}${t.rating === null ? '' : ' at ' + t.rating + ' of 5'}</span></li>`).join('')}</ul></section>
+  <section class="card" aria-labelledby="m4"><div class="row spread"><h2 id="m4">4. Customer service</h2><a href="#/queue">Open the service queue</a></div>
+    <ul class="kpis" id="stiles">${tiles.map(([l, v, sub, q]) => `<li class="kpi"><span class="small muted">${l}</span><b>${v}</b><span class="small">${sub}</span><a class="small" href="${figHref(w, q)}" aria-label="See the requests: ${esc(l)}">See the requests</a></li>`).join('')}</ul>
+    ${d.service.contacts ? `<div class="two start"><div><h3>How people contacted us</h3><ul class="ticks">${d.service.channels.map((c) => `<li><a href="${figHref(w, { channel: c.channel })}">${esc(c.channel)}</a>: <b>${num(c.n)}</b></li>`).join('')}</ul>
+      <h3>Most common reasons</h3><ul class="ticks">${d.service.reasons.map((x) => `<li><a href="${figHref(w, { reason: x.reason })}">${esc(x.reason)}</a>: <b>${num(x.n)}</b></li>`).join('')}</ul></div>
       <div><h3>When people contact us</h3><p class="small muted">Messages per two hours, all channels, Cairo time.${peak ? ` Busiest: ${peak.from_hour}:00 to ${peak.from_hour + 2}:00.` : ''}</p>
       <ul class="bars">${d.service.hours.map((h) => `<li><span>${String(h.from_hour).padStart(2, '0')}:00</span><span class="bar" style="width:${Math.round(100 * h.n / peak.n)}%"></span><b>${h.n}</b></li>`).join('')}</ul></div></div>` : '<p class="muted">No contacts this week.</p>'}
-    <p class="small muted">${d.waiting.reviews} review${d.waiting.reviews === 1 ? '' : 's'} waiting for an answer, ${d.waiting.approvals} approval${d.waiting.approvals === 1 ? '' : 's'} waiting for you.</p></section>`);
+    <p class="small muted">${d.waiting.reviews} review${d.waiting.reviews === 1 ? '' : 's'} waiting for an answer (<a href="#/reviews">Open Reviews</a>), ${d.waiting.approvals} approval${d.waiting.approvals === 1 ? '' : 's'} waiting for you (<a href="#/approvals">Open Approvals</a>).</p></section>`);
   $('#print').addEventListener('click', () => window.print());
+}
+
+// ---------- Requests behind a weekly-summary figure (#/queue?week=...): read only, kept apart from the service queue ----------
+const FIGURES = { contacts: 'All contacts', open: 'Open at the end of the week', reply: 'First replies, slowest first', phone: 'Phone calls' };
+async function queueFiltered(qs) {
+  const u = new URLSearchParams(qs);
+  const what = u.get('reason') ? `Reason: ${u.get('reason')}` : u.get('channel') ? `Channel: ${u.get('channel')}` : FIGURES[u.get('f') || 'contacts'] || 'Requests';
+  shell('queue', '<h1>Requests</h1><p class="loading">Loading</p>', 'Requests');
+  const { week: wk, requests: rows } = await call('GET', '/staff/requests?' + u.toString());
+  pane(`<a class="back" href="${isMD() ? `#/week/${wk.from}` : '#/queue'}">‹ ${isMD() ? 'Back to the week' : 'Service queue'}</a>
+  <div class="row spread"><h1>${esc(what)}</h1><span class="muted">${day(wk.from)} to ${day(wk.to)}</span></div>
+  <p class="muted">The requests behind this figure on the weekly summary. Open one to answer it in the service queue.</p>
+  <section class="card"><div class="row spread"><h2>${rows.length} ${rows.length === 1 ? 'request' : 'requests'}</h2><a href="#/queue">Open the service queue</a></div>
+    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Guest</th><th scope="col">Made</th><th scope="col">Request</th><th scope="col">Channel</th><th scope="col">First reply</th><th scope="col"><span class="sr">Open</span></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><b>${esc(r.contact_name)}</b><br><span class="small muted">${r.tour ? esc(r.tour) + ', ' + day(r.start_date) : 'No booking linked'}</span></td><td class="nowrap">${when(r.created_at)}</td>
+      <td>${esc(r.subject)}<br>${stateChip(r)}</td><td>${esc(r.channel)}</td><td class="nowrap">${r.reply_minutes === null ? '<span class="muted">Not yet</span>' : agoBetween(r.created_at, r.first_response_at)}</td>
+      <td><a class="btn ghost" href="#/queue/${esc(r.reference)}" aria-label="Open ${esc(r.reference)}, ${esc(r.contact_name)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No requests behind this figure.</p>'}</section>`);
 }
 const shift = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -1129,7 +1391,8 @@ async function mine() {
 async function route() {
   const s = S.get();
   if (!s) return login();
-  const [, page, id] = (location.hash || '#/').split('/');
+  const [, rawPage, id] = (location.hash || '#/').split('/');
+  const [page, qs = ''] = String(rawPage || '').split('?'); // "#/queue?week=..." and "#/departures?view=below" carry a filter
   routeHash = location.hash || '#/';
   pageCtrl.abort(); pageCtrl = new AbortController();
   try {
@@ -1138,6 +1401,7 @@ async function route() {
     else if (isReviewer()) { history.replaceState(null, '', '#/database'); routeHash = '#/database'; await database(); }
     else if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);
+    else if (page === 'queue' && qs) await queueFiltered(qs);
     else if (page === 'queue') await queue();
     else if (page === 'calls') await calls();
     else if (page === 'reviews') await reviews();
@@ -1147,7 +1411,7 @@ async function route() {
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);
-    else { if (page !== 'departures') { history.replaceState(null, '', '#/departures'); routeHash = '#/departures'; } await departures(); }
+    else { if (page !== 'departures') { history.replaceState(null, '', '#/departures'); routeHash = '#/departures'; } await departures(page === 'departures' ? qs : ''); }
   } catch (e) {
     if (e.cancelled) return;
     if (e.status === 401) { S.set(null); return login('Your session has ended. Please sign in again.'); }

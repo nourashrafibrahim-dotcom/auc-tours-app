@@ -614,10 +614,10 @@ function cancelledTripCard(b) {
   if (!c.choice_open) return '';
   return `<section class="card" aria-labelledby="cxh"><h2 id="cxh">Your trip cannot go ahead</h2>
     <p>We are sorry: ${esc(b.tour_name)} on ${longDay(b.start_date)} is cancelled because ${esc(c.reason || 'of circumstances beyond our control')}. Choose what suits you by <b>${when(c.deadline)}</b>. If you do not choose, we refund you in full automatically.</p>
-    <h3>Move to another date</h3>
+    ${c.offer_dates === 'none' ? '' : `<h3>Move to another date</h3>
     ${c.alternatives.length ? `<div class="dates" role="radiogroup" aria-label="New date">${c.alternatives.map((a) => `<button type="button" class="date" role="radio" aria-checked="false" data-trip="${a.trip_id}" aria-label="${day(a.start_date)}, ${a.seats_left} seats left"><span>${day(a.start_date).split(' ')[0]}</span><b>${day(a.start_date).split(' ').slice(1).join(' ')}</b><span>${a.seats_left} seats left</span></button>`).join('')}</div>
-      <div class="row"><button class="btn" type="button" id="mv" disabled>Move my booking</button><span class="small muted" id="mv-h">Pick a date first</span></div>` : '<p class="muted">No other dates have room for your group right now.</p>'}
-    <h3>Or get your money back</h3><p class="small muted">The full ${egp(b.total_amount)} goes back to your card.</p>
+      <div class="row"><button class="btn" type="button" id="mv" disabled>Move my booking</button><span class="small muted" id="mv-h">Pick a date first</span></div>` : '<p class="muted">No other dates have room for your group right now.</p>'}`}
+    <h3>${c.offer_dates === 'none' ? 'Get your money back' : 'Or get your money back'}</h3><p class="small muted">The full ${egp(b.total_amount)} goes back to your card.</p>
     <div id="rfx"><button class="btn ghost" type="button" id="rf1">Full refund</button></div><div id="cxm"></div></section>`;
 }
 function progressCard(b) {
@@ -691,6 +691,7 @@ function show(b, email, flags = {}) {
   ${flags.moved ? notice(`Your booking moved to ${longDay(b.start_date)}. Your new reference is ${b.reference}.`, 'ok') : ''}
   ${b.status === 'Confirmed' && b.progress && !b.progress.finished ? `<div class="note" role="status"><b>Your trip is on.</b> ${b.guide ? `${esc(b.guide)} messages you here if anything changes.` : 'Your guide messages you here if anything changes.'}</div>` : ''}
   ${b.can_score ? `<a class="note row nowrap spread linkplain wide" href="#/trip/${esc(b.reference)}/rate" id="ratego"><span><b>Your trip has finished. How was it?</b><br><span class="small">Score it in 30 seconds. It goes straight to our manager.</span></span>${I.chev}</a>` : ''}
+  ${b.risk ? `<div class="note" role="status" id="risk"><b>Your trip may change</b><br><span class="small">${esc(b.risk.message)}</span><br><span class="small">From AUC Tours, ${when(b.risk.posted_at)}. If it has to change, we tell you here and in Messages.</span></div>` : ''}
   ${b.trip_cancelled && b.trip_cancelled.choice_open ? `<a class="note bad row nowrap spread linkplain wide" href="#/trip/${esc(b.reference)}/update" id="updgo"><span><b>Trip update</b><br><span class="small">Your trip on ${day(b.start_date)} can't go ahead. Choose what suits you.</span></span>${I.chev}</a>` : ''}
   <section class="stack" aria-labelledby="bh">
     <span class="chip ${cls}">${label}</span>

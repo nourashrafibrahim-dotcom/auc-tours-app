@@ -264,9 +264,9 @@ if (process.env.E2E_CC_PW) {
   await s.fill('#ad', d60); await s.fill('#ac', '11'); await s.click('text=Add departure'); ok('seats over max refused', (await s.textContent('#ac-e')).includes('up to 10'));
   await s.fill('#ac', '8'); await s.click('text=Add departure'); await s.waitForSelector('#gf');
   ok('new departure opens', (await s.textContent('h1')).startsWith('Siwa Oasis') && (await s.textContent('.facts')).includes('0 of 8'));
-  const opts = await s.locator('#gs option').allTextContents();
-  ok('only Siwa guides offered', opts.some((o) => o.startsWith('Omar Saeed')) && !opts.some((o) => o.startsWith('Karim')), opts.join('|'));
-  await s.selectOption('#gs', { label: 'Omar Saeed' }); await s.click('text=Save guide'); await s.waitForSelector('text=Guide saved');
+  const opts = await s.locator('#gf .choice').allTextContents(); // the guide picker lists guides with destinations and languages
+  ok('only Siwa guides offered', opts.some((o) => o.includes('Omar Saeed')) && !opts.some((o) => o.includes('Karim')), opts.join('|'));
+  await s.click('#gf .choice:has-text("Omar Saeed")'); await s.click('text=Save guide'); await s.waitForSelector('text=Guide saved');
   ok('guide saved', (await s.textContent('.facts')).includes('Omar Saeed'));
   await s.screenshot({ path: shots + '/9b-staff-new-departure.png', fullPage: true });
   await s.goto(base + '/#/tour/si'); await s.waitForSelector('.date');

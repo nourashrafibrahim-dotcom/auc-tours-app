@@ -1,5 +1,6 @@
 import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings } from './common.js';
 import { tourChecks, fixMessage } from './tourcheck.js';
+import { dashboard } from './dashboard.js';
 
 $('#brand').innerHTML = logo() + '<span><b>AUC</b><span>STAFF</span></span>';
 // Under the logo, as in the prototype: "Staff console · Sun 6 Dec" (Cairo's day).
@@ -21,8 +22,8 @@ const call = (m, p, b) => api(m, p, b, (S.get() || {}).token, pageCtrl.signal);
 const isMD = () => (S.get() || {}).staff?.role === 'Managing Director';
 const MENU = [['queue', 'Service queue'], ['calls', 'Log a phone call'], ['reviews', 'Reviews'], ['departures', 'Tour management'], ['design', 'Tour design'], ['approvals', 'Approvals']];
 const isReviewer = () => (S.get() || {}).staff?.role === 'Reviewer';
-const home = () => isReviewer() ? '#/database' : '#/departures';
-const menu = () => { const me = (S.get() || {}).staff || {}; if (me.role === 'Reviewer') return [['database', 'Database']]; const m = me.role === 'Managing Director' ? [['week', 'This week'], ...MENU, ['settings', 'Admin settings'], ['database', 'Database']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
+const home = () => isReviewer() ? '#/database' : isMD() ? '#/dashboard' : '#/departures'; // the managing director lands on the business dashboard
+const menu = () => { const me = (S.get() || {}).staff || {}; if (me.role === 'Reviewer') return [['database', 'Database']]; const m = me.role === 'Managing Director' ? [['dashboard', 'Dashboard'], ['week', 'This week'], ...MENU, ['settings', 'Admin settings'], ['database', 'Database']] : [...MENU]; return me.health_access ? [...m, ['health', 'Health questions']] : m; };
 // Side menu counts: requests without a first reply, approvals waiting (managing director), reviews to answer. Fetched again on every page.
 // week (managing director): last week's summary is ready from Monday 08:00 Cairo and not opened yet.
 const BADGE = { queue: 'need a first reply', approvals: 'waiting for you', reviews: 'to answer' };
@@ -1644,6 +1645,7 @@ async function route() {
     if (page === 'me') await mine();
     else if (page === 'database') await database(id);
     else if (isReviewer()) { history.replaceState(null, '', '#/database'); routeHash = '#/database'; await database(); }
+    else if (page === 'dashboard' && isMD()) await dashboard({ shell, pane, call }, qs);
     else if (page === 'week') await week(id);
     else if (page === 'queue' && id) await request(id);
     else if (page === 'queue' && qs) await queueFiltered(qs);
@@ -1656,6 +1658,7 @@ async function route() {
     else if (page === 'design' && id) await designEdit(id);
     else if (page === 'design') await designList();
     else if (page === 'departures' && id) await departure(id);
+    else if (page !== 'departures' && isMD()) { history.replaceState(null, '', '#/dashboard'); routeHash = '#/dashboard'; await dashboard({ shell, pane, call }, ''); }
     else { if (page !== 'departures') { history.replaceState(null, '', '#/departures'); routeHash = '#/departures'; } await departures(page === 'departures' ? qs : ''); }
   } catch (e) {
     if (e.cancelled || stale()) return;

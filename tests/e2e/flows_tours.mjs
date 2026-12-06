@@ -22,7 +22,8 @@ const myTrip = async (ref, email) => {
 try {
   const s = await newPage();
   await signIn(s, 'hassan.omar@auctours.example', process.env.E2E_MD_PW);
-  await s.waitForSelector('table');
+  await s.waitForSelector('[data-dash]'); // the managing director lands on the business dashboard
+  await s.click('.side >> text=Tour management'); await s.waitForSelector('.alerts');
 
   // Tour management: alerts strip, preparation column, guide picker from the table
   ok('alerts strip with action buttons', (await s.locator('.alerts li').count()) >= 1 && (await s.locator('.alerts li .btn').count()) === (await s.locator('.alerts li').count()));

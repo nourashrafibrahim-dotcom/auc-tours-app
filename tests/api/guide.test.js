@@ -37,11 +37,26 @@ test('guide app: only guides; today shows the running trip, milestones mark done
   assert.equal(r.body.booking.progress.done, 1); assert.equal(r.body.booking.progress.total, 8); assert.ok(r.body.booking.progress.stops[0].done_at);
   // Undo, then mark everything: the trip is finished.
   r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[0].id, done: false }, karimT); assert.equal(r.body.done, 0);
-  for (const s of stops) r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: s.id }, karimT);
+  // In order only: a later stop waits for the one before it.
+  r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[1].id }, karimT);
+  assert.equal(r.status, 409); assert.match(r.body.error, /first/);
+  // Day 1 and day 2 stops can be ticked today (day 2); a day 3 stop waits for day 3.
+  const upTo2 = stops.filter((s) => !s.planned_day || s.planned_day <= 2);
+  for (const s of upTo2) { r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: s.id }, karimT); assert.equal(r.status, 200, JSON.stringify(r.body)); }
+  const day3 = stops[upTo2.length];
+  r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: day3.id }, karimT);
+  assert.equal(r.status, 409); assert.match(r.body.error, /day 3/);
+  // Only the last tick can be taken back.
+  r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[0].id, done: false }, karimT);
+  assert.equal(r.status, 409); assert.match(r.body.error, /Untick/);
+  // On day 3 the rest can be ticked, and the last one finishes the trip.
+  await sql`update trip set start_date = start_date - 1, end_date = end_date - 1 where id = ${trip.id}`;
+  for (const s of stops.slice(upTo2.length)) r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: s.id }, karimT);
   assert.equal(r.body.done, 8); assert.equal(r.body.trip_status, 'Completed');
   r = await call('GET', `/api/bookings/${bk.reference}`, null, null, { email: EMAIL });
   assert.equal(r.body.booking.progress.finished, true); assert.equal(r.body.booking.can_score, true);
-  r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[3].id, done: false }, karimT); assert.equal(r.body.trip_status, 'Running');
+  r = await call('POST', '/api/guide/milestones', { trip_id: trip.id, stop_id: stops[7].id, done: false }, karimT); assert.equal(r.body.trip_status, 'Running');
+  await sql`update trip set start_date = start_date + 1, end_date = end_date + 1 where id = ${trip.id}`;
 });
 
 test('a request during the trip goes to the guide first; reply, solved, not solved, pass to office; problems reach the office', async () => {

@@ -3,6 +3,7 @@
 // Usage: node tests/e2e/flows_people.mjs [baseUrl] [shotsDir]. Needs a fresh database with tests/e2e/running_trip.sql
 // and the staff passwords in E2E_MD_PW, E2E_CC_PW, E2E_GD_PW, E2E_RV_PW (as in tests/run-all.sh).
 import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const base = process.argv[2] || 'http://localhost:3000', shots = process.argv[3] || '/tmp/e2e';
 const results = []; const ok = (name, cond, extra = '') => { results.push([cond ? 'PASS' : 'FAIL', name, extra]); };
@@ -71,8 +72,18 @@ if (later) {
   ok('Today shows "Cancelled by the office"', (await g.textContent('main')).includes('Cancelled by the office') && (await g.textContent('main')).includes('Not enough travellers'));
 } else ok('a later open trip of Karim to cancel', false);
 // Ticking every milestone finishes the trip.
-for (let i = 0; i < 8; i++) { const cb = g.locator('#ml input >> nth=' + i); if (!(await cb.isChecked())) { await cb.check(); await g.waitForSelector(`text=${i + 1} of 8 done`); } }
-ok('all milestones done: trip finished', (await g.textContent('h1')) === 'Trip finished');
+// In order: only the next stop can be ticked; later ones say what comes first; day 3 stops wait for day 3.
+ok('progress bar and next stop with its own button', (await g.locator('.tbar[role=progressbar]').count()) === 1 && (await g.locator('#tickNext').count()) === 1);
+ok('only the next stop is open to tick', (await g.locator('#ml input:not([disabled])').count()) === 1 && (await g.textContent('#ml')).includes('After "'));
+let n = 0; while (await g.locator('#tickNext').count() && n < 8) { n++; await g.click('#tickNext'); await g.waitForSelector(`.tbar[aria-valuenow="${n}"]`); }
+ok('today\'s stops ticked with "Mark done"; a day 3 stop waits', n >= 1 && n < 8 && (await g.textContent('.tnext')).includes('Opens on day 3'), String(n));
+ok('only the last tick can be taken back', (await g.locator('#ml input:checked:not([disabled])').count()) === 1);
+await g.screenshot({ path: shots + '/p4b-guide-in-order.png', fullPage: true });
+// Day 3: the rest can be ticked, and the last one finishes the trip.
+execSync(`psql -q -d ${process.env.TEST_DB} -c "update trip set start_date = start_date - 1, end_date = end_date - 1 where id = '${td.trip.trip_id}'"`);
+await g.reload(); await g.waitForSelector('#ml');
+while (await g.locator('#tickNext').count() && n < 8) { n++; await g.click('#tickNext'); await g.waitForSelector(`.tbar[aria-valuenow="${n}"], h1:has-text("Trip finished")`); }
+ok('all milestones done: trip finished', (await g.textContent('h1')) === 'Trip finished', n + ' ' + await g.textContent('h1') + ' ' + (await g.textContent('.tnext').catch(() => '')));
 await g.screenshot({ path: shots + '/p5-guide-finished-cancelled.png', fullPage: true });
 
 // ---------- Staff console: My settings ----------

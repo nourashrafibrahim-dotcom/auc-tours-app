@@ -134,10 +134,10 @@ for code, d in [('he', '2026-11-09'), ('wb', '2026-11-26')]:
               ('Clinic', None, 'Sand therapy sessions', f'8200 * {g}'), ('Other', None, 'Guide fee', '11000')] if code == 'he' else
              [('Transport', 'Bahariya 4x4 partner', 'Jeeps, 3 days', f'4200 * ceil({g} / 4.0)'), ('Accommodation', 'White Desert camp partner', 'Camp, 2 nights', f'1300 * {g}'),
               ('Meals', 'Camp kitchen', 'All meals', f'1150 * {g}'), ('Other', None, 'Guide fee', '6000')])
-    out.append(f"delete from trip_preparation where trip_id = {tid} and not exists (select 1 from trip_preparation p where p.trip_id = {tid} and p.cost is not null);")
+    out.append(f"delete from trip_preparation where trip_id = {tid};")
     for it, sup, desc, cost in lines:
         out.append(f"insert into trip_preparation(trip_id, supplier_id, item_type, description, cost, status) select {tid}, {'(select id from supplier where name = ' + q(sup) + ')' if sup else 'null'}, "
-                   f"{q(it)}, {q(desc)}, {cost}, 'Confirmed' where {tid} is not null and not exists (select 1 from trip_preparation p where p.trip_id = {tid} and p.cost is not null);")
+                   f"{q(it)}, {q(desc)}, {cost}, 'Confirmed' where {tid} is not null;")
 
 # Scores (about 7 in 10 guests who travelled), public reviews for some, answered by Hassan (most within 48 hours).
 COMMENTS = {5: ['Unforgettable nights under the stars.', 'Karim made the trip, so much to learn.', 'Perfect organisation from pick-up to drop-off.', 'Worth every pound.', 'The springs and the food were wonderful.'],

@@ -1,4 +1,4 @@
-import { $, esc, egp, day, longDay, api as apiRaw, logo, notice, field, setErr, validEmail } from './common.js';
+import { $, esc, egp, day, longDay, api as apiRaw, logo, notice, field, setErr, validEmail, watch, keepTyping } from './common.js';
 // AUC Tours traveller app: a phone app (the prototype's screens) that also opens on a laptop as a centred phone-width app.
 // Requests belong to the page that started them: leaving the page cancels them, so a slow page never paints over the next one.
 let pageCtrl = new AbortController();
@@ -968,10 +968,10 @@ function show(b, email, flags = {}) {
 const cairoDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' });
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' });
 const QUICK = [['Pick-up is late', 'Problem during my trip', 'My pick-up is late. '], ['Change my booking', 'Change my booking', 'I would like to change my booking: ']];
-async function messages() {
+async function messages(quiet = false) {
   const m = me();
   if (!m) return guestMessages();
-  view('<p class="sr" role="status">Loading messages</p>', 'Messages', { title: 'AUC Tours and your guide', back: '#/', right: helpBtn() });
+  if (!quiet) view('<p class="sr" role="status">Loading messages</p>', 'Messages', { title: 'AUC Tours and your guide', back: '#/', right: helpBtn() });
   let c;
   try { c = await api('GET', '/account/conversation'); localStorage.setItem('auc-msgs-seen', new Date().toISOString()); const mt = tabs.querySelector('[data-nav="messages"]'); mt.classList.remove('dot'); mt.setAttribute('aria-label', 'Messages'); }
   catch (err) { if (err.status === 401) { auth.set(null); return guestMessages(); } throw err; }
@@ -997,6 +997,13 @@ async function messages() {
     </form>`, 'Messages', { title: 'AUC Tours and your guide', back: '#/', right: helpBtn() });
   const th = app.querySelector('.thread'); if (th) th.lastElementChild.scrollIntoView({ block: 'end' });
   let topic = null; const mt = $('#mt');
+  // New replies (from the office or the guide) appear by themselves, without losing what is being typed.
+  const csig = (x) => JSON.stringify([x.items.length, (x.items[x.items.length - 1] || {}).at, x.ask && x.ask.reference]);
+  const here = location.hash, s0 = csig(c);
+  watch({ current: () => location.hash === here && document.body.contains(mt), check: async () => {
+    const n = await api('GET', '/account/conversation');
+    if (csig(n) !== s0 && document.body.contains(mt)) await keepTyping(['#mt'], () => messages(true), { keepScroll: false });
+  } });
   const grow = () => { mt.style.height = 'auto'; mt.style.height = Math.min(mt.scrollHeight, 140) + 'px'; };
   mt.addEventListener('input', () => { grow(); setErr('mt', ''); });
   app.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => {
@@ -1359,6 +1366,13 @@ function showRequest(r, em) {
     try { const x = await api('POST', `/requests/${r.reference}/unsolved`, { email: em, message: $('#fa').value.trim() }); showRequest(x.request, em); $('#fam').innerHTML = notice(r.handled_by === 'Guide' ? 'Our customer care team takes it from here. You do not need to repeat yourself.' : 'Our team will come back to you.', 'ok'); }
     catch (err) { $('#fam').innerHTML = notice(err.message); not.disabled = false; not.textContent = 'Not yet'; }
   });
+  // The reply from our team or the guide appears by itself while this request is open.
+  const rsig = (x) => JSON.stringify([x.updates.length, x.status, x.waiting_on]);
+  const here = location.hash, s0 = rsig(r), box = $('#fres').firstElementChild;
+  watch({ current: () => location.hash === here && document.body.contains(box), check: async () => {
+    const { request: n } = await api('GET', `/requests/${encodeURIComponent(r.reference)}?email=${encodeURIComponent(em)}`);
+    if (rsig(n) !== s0 && document.body.contains(box)) await keepTyping(['#fa'], () => { kept.read(n.reference); showRequest(n, em); });
+  } });
 }
 
 // ---------- About pages: contact, booking terms, privacy. Figures come from the live settings. ----------

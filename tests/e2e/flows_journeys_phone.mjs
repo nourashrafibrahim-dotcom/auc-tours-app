@@ -188,7 +188,7 @@ try {
   await k.fill('#em', 'karim.mansour@auctours.example'); await k.fill('#pw', GD); await k.click('button[type=submit]'); await k.waitForSelector('#ml');
   await k.waitForTimeout(600); if (await k.locator('.tip').count()) await k.keyboard.press('Escape');
   ok('G-07: milestones grouped by day, today marked', (await k.locator('#ml .gday').count()) === 3 && (await k.textContent('#ml .gday:nth-child(2) summary')).includes('Today'));
-  ok('G-06: Settings is labelled in the bottom bar', (await k.textContent('#gnav a[href="#/settings"]')).trim() === 'Settings');
+  ok('G-06: Settings is the profile button in the header, as in the traveller app', (await k.getAttribute('#acct a[href="#/settings"]', 'aria-label')).startsWith('Settings and profile') && (await k.locator('#gnav a[href="#/settings"]').count()) === 0);
   const calls = await k.$$eval('#gh ~ .pickup a.btn.call, .pickup a.btn.call', (els) => els.map((e) => [e.getAttribute('href'), Math.round(e.getBoundingClientRect().height)]));
   ok('G-03: guests have 44px call buttons', calls.length >= 1 && calls.every(([hr, ht]) => hr.startsWith('tel:') && ht >= 44), JSON.stringify(calls));
   ok('karim: the late jeep request needs him', (await k.textContent('section[aria-labelledby="rh"] .msgs')).includes('Road Guest') && (await k.textContent('section[aria-labelledby="rh"] .chip')).includes('needs you'));
@@ -371,7 +371,7 @@ try {
     const small = await smallTargets(k, '#app');
     ok(`guide ${s}: one h1, 44px targets, no em dash, fits the phone`, await oneH1(k) && small.length === 0 && await noEmDash(k) && await noScroll(k), small.slice(0, 4).join(' | '));
   }
-} catch (e) { ok('flow ran to the end', false, e.message.split('\n')[0]); for (const pg of browser.contexts().flatMap((c) => c.pages())) await pg.screenshot({ path: `${shots}/j-fail-${browser.contexts().indexOf(pg.context())}.png`, fullPage: true }).catch(() => {}); }
+} catch (e) { ok('flow ran to the end', false, e.message.split('\n').slice(0,4).join(' | ')); for (const pg of browser.contexts().flatMap((c) => c.pages())) await pg.screenshot({ path: `${shots}/j-fail-${browser.contexts().indexOf(pg.context())}.png`, fullPage: true }).catch(() => {}); }
 ok('no browser dialogs', dialogs.length === 0, dialogs.join(' | '));
 ok('no page script errors', errors.length === 0, errors.join(' | '));
 await browser.close();

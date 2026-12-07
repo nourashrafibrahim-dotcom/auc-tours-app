@@ -161,12 +161,14 @@ try {
   await m.goto(base + '/#/trip'); await m.waitForSelector('#rf'); await m.fill('#rf', roadRef); await m.fill('#em', 'road.guest@example.com'); await m.click('#f button[type=submit]'); await m.waitForSelector('#guide');
   ok('My trip during the trip: no "evening before"', !(await m.textContent('#guide')).includes('evening before') && (await m.textContent('#guide')).includes('With you on the trip'));
   await call('POST', '/requests', { name: 'Road Guest', email: 'road.guest@example.com', topic: 'Question about a trip', message: 'Can we stop for photos at the crystal mountain?', booking_reference: roadRef });
+  // The last stop is on day 3: move the trip so today is its last day, then tick in order.
+  execFileSync('psql', ['-q', '-d', process.env.TEST_DB, '-c', `update trip set start_date = start_date - 1, end_date = end_date - 1 where id = '${road.trip.trip_id}'`]);
   for (const st of road.stops) if (!st.done_at) await call('POST', '/guide/milestones', { trip_id: road.trip.trip_id, stop_id: st.id, done: true }, gd);
   const g = await newPage(390, 844);
   await g.goto(base + '/guide.html'); await g.waitForSelector('#em'); await g.fill('#em', 'karim.mansour@auctours.example'); await g.fill('#pw', GD_PW); await g.click('button[type=submit]'); await g.waitForSelector('#ml');
   ok('guide: trip finished', (await g.textContent('h1')) === 'Trip finished' && (await g.textContent('.card:has(#mh) > p.muted')).includes('Trip finished'));
   ok('guide: milestones read-only (a plain list, no checkboxes: N-15)', (await g.locator('#ml input').count()) === 0 && (await g.locator('#ml .planlist li').count()) > 0);
-  ok('guide: no Report a problem', (await g.locator('#pf').count()) === 0);
+  ok('guide: no Report a problem form, a line saying why', (await g.locator('#pf').count()) === 0 && (await g.textContent('section:has(#ph)')).includes('The trip is finished'));
   ok('guide: requests without actions', (await g.locator('#rh').count()) === 1 && (await g.locator('a[href^="#/request/"]').count()) === 0);
   await g.screenshot({ path: shots + '/f12-guide-finished.png', fullPage: true });
 } catch (e) { ok('flow ran to the end', false, e.message.split('\n')[0]); }

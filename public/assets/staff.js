@@ -1,4 +1,4 @@
-import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince } from './common.js';
+import { $, esc, egp, day, api, logo, notice, field, setErr, validEmail, sentence, pwField, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince, watch, keepTyping } from './common.js';
 import { tourChecks, fixMessage } from './tourcheck.js';
 import { dashboard } from './dashboard.js';
 
@@ -48,6 +48,8 @@ const badgeSr = (k) => !badges[k] ? '' : k === 'week' ? ', last week\'s summary 
 const badgeHtml = (k) => !badges[k] ? '' : ` <span class="badge" data-badge="${k}" aria-hidden="true">${k === 'week' ? 'New' : badges[k]}</span>`;
 // Each rail item keeps its full name as its accessible name, the count included, so it reads the same when the rail shows icons only.
 function paintBadges() { document.querySelectorAll('.side a[data-k]').forEach((a) => { const k = a.dataset.k; a.querySelector('.badge')?.remove(); if (badges[k]) a.insertAdjacentHTML('beforeend', badgeHtml(k)); a.setAttribute('aria-label', PAGES[k][0] + badgeSr(k)); }); }
+// The menu counts stay current while the console is open.
+setInterval(() => { if (!document.hidden && (S.get() || {}).token) refreshBadges(); }, 20000);
 async function refreshBadges() {
   const me = (S.get() || {}).staff || {};
   if (badgeBusy || !['Managing Director', 'Customer Care'].includes(me.role)) return;
@@ -1379,8 +1381,8 @@ let hview = 'waiting';
 const HEALTH_F = { id: 'hq', aria: 'Search health questions', label: 'Search questions', hint: 'Name, email or reference (HQ-...)', noun: ['question', 'questions'], keep: () => ({ view: hview === 'waiting' ? '' : hview }) };
 const hLate = (q) => !q.answered_at && new Date(q.due_at) < new Date();
 const hChip = (q) => q.answered_at ? '<span class="chip green">Answered</span>' : hLate(q) ? '<span class="chip red">Reply overdue</span>' : `<span class="chip">Reply by ${when(q.due_at)}</span>`;
-async function healthQueue(ref) {
-  shell('health', '<h1>Health questions</h1><p class="loading">Loading</p>', 'Health questions');
+async function healthQueue(ref, quiet = false) {
+  if (!quiet) shell('health', '<h1>Health questions</h1><p class="loading">Loading</p>', 'Health questions');
   const { questions: all, moved = [] } = await call('GET', '/staff/health');
   if (ref) return healthOne(all, decodeURIComponent(ref).toUpperCase());
   const v = qsNow().get('view'); hview = HVIEWS.some((x) => x[0] === v) ? v : 'waiting';
@@ -1410,7 +1412,14 @@ async function healthQueue(ref) {
     root.querySelectorAll('[data-hv]').forEach((x) => { if (x === a) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     draw();
   }));
-  pageTips('health');
+  if (!quiet) pageTips('health');
+  // New questions show up in the list by themselves.
+  const hsig = (l) => JSON.stringify(l.map((x) => [x.reference, x.answered_at]));
+  const here = location.hash, s0 = hsig(all), mark = $('#pane').firstElementChild;
+  watch({ every: 10000, current: () => location.hash === here && document.body.contains(mark), check: async () => {
+    const { questions: n } = await call('GET', '/staff/health');
+    if (hsig(n) !== s0 && document.body.contains(mark)) await keepTyping(['#hq-q'], () => healthQueue(undefined, true));
+  } });
 }
 function healthOne(all, ref) {
   const q = all.find((x) => x.reference === ref);
@@ -1465,8 +1474,8 @@ const TYPE_LABEL = { 'Trip Request': 'Question', 'Complaint': 'Complaint', 'Exce
 const first = (n) => String(n || '').split(' ')[0];
 const PRI_ORDER = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
 let qview = 'open';
-async function queue() {
-  shell('queue', '<h1>Service queue</h1><p class="loading">Loading</p>', 'Service queue');
+async function queue(quiet = false) {
+  if (!quiet) shell('queue', '<h1>Service queue</h1><p class="loading">Loading</p>', 'Service queue');
   const { requests: all, health, cover } = await call('GET', '/staff/queue');
   const me = S.get().staff;
   const views = health ? [...VIEWS.slice(0, 5), ['health', 'Health', null], ...VIEWS.slice(5)] : VIEWS;
@@ -1536,7 +1545,14 @@ async function queue() {
     root.querySelectorAll('[data-v]').forEach((x) => { if (x === a) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     draw();
   }));
-  pageTips('queue');
+  if (!quiet) pageTips('queue');
+  // New requests and replies show up in the list by themselves.
+  const qsig = (l) => JSON.stringify(l.map((x) => [x.reference, x.status, x.last_update_at, x.waiting_on]));
+  const here = location.hash, s0 = qsig(all), mark = $('#pane').firstElementChild;
+  watch({ every: 10000, current: () => location.hash === here && document.body.contains(mark), check: async () => {
+    const { requests: n } = await call('GET', '/staff/queue');
+    if (qsig(n) !== s0 && document.body.contains(mark)) await keepTyping(['#q-q'], () => queue(true));
+  } });
 }
 
 // ---------- Log a call or message (D-calllog): every call, WhatsApp or email becomes a request (audit S-19: one form) ----------
@@ -1641,8 +1657,8 @@ const statusOf = (r) => r.status === 'Closed' ? 'Closed' : r.waiting_on === 'Gue
 const kvList = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 const callBtn = (r, g, k) => { const ph = (g && g.phone) || r.contact_phone; const n = first(r.contact_name);
   return ph ? `<a class="btn ghost" href="${telHref(ph)}" aria-label="Call ${esc(n)} on ${esc(ph)}">Call ${esc(n)}</a>` : `<button class="btn ghost" type="button" disabled aria-describedby="nocall${k}">Call ${esc(n)}</button><span class="small muted" id="nocall${k}">No phone number on file.</span><button class="btn ghost" type="button" data-write>Write to ${esc(n)} instead</button>`; };
-async function request(ref) {
-  shell('queue', `<a class="back" href="#/queue">‹ Service queue</a><p class="loading">Loading</p>`, ref);
+async function request(ref, quiet = false) {
+  if (!quiet) shell('queue', `<a class="back" href="#/queue">‹ Service queue</a><p class="loading">Loading</p>`, ref);
   const { request: r } = await call('GET', `/staff/queue/${encodeURIComponent(ref)}`);
   const { staff } = await call('GET', '/staff/queue');
   const me = S.get().staff;
@@ -1836,7 +1852,18 @@ async function request(ref) {
       } catch (err) { $('#mrm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = label; }
     });
   }
-  pageTips('request');
+  if (!quiet) pageTips('request');
+  // A guest's or guide's new message appears by itself; what is being typed stays.
+  const rsig = (x) => JSON.stringify([x.updates.length, x.status, x.waiting_on, x.approval_status, x.assigned_staff_id, x.priority]);
+  const here = location.hash, s0 = rsig(r), mark = $('#pane').firstElementChild;
+  watch({ current: () => location.hash === here && document.body.contains(mark), check: async () => {
+    const { request: n } = await call('GET', `/staff/queue/${encodeURIComponent(ref)}`);
+    if (rsig(n) === s0 || !document.body.contains(mark)) return;
+    // Busy in another form (More actions)? Offer the update instead of redrawing under them.
+    const busy = [...document.querySelectorAll('#pane textarea, #pane input[type=text], #pane input[type=number], #pane input:not([type])')].some((x) => x.id !== 'rm' && x.value.trim()) || !!document.querySelector('#pane .more-b [aria-expanded=true]');
+    if (!busy) return keepTyping(['#rm'], () => request(ref, true));
+    if (!$('#liveup')) { $('#pane').insertAdjacentHTML('afterbegin', '<p class="note" id="liveup" role="status">This request has a new message or change. <button type="button" class="linkbtn" id="liveupb">Show it</button></p>'); $('#liveupb').addEventListener('click', () => keepTyping(['#rm'], () => request(ref, true))); }
+  } });
 }
 const capFirst = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1);
 const agoBetween = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };

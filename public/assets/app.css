@@ -813,3 +813,12 @@ details.plan[open] > summary::after, .gday[open] > summary::after { transform: r
 .app .pad .tlist { padding: 0; }
 .trip-card .chip { white-space: nowrap; flex: none; }
 .row.nowrap.sortrow { align-items: center; }
+/* Guide app: where the trip stands, and the stop to tick next */
+.tprog { display: grid; gap: 10px; margin: 4px 0 12px; }
+.tbar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.tbar span { display: block; height: 100%; background: var(--green); border-radius: 4px; }
+.tnext { display: grid; gap: 4px; padding: 12px; border-radius: 10px; background: var(--page); border-left: 4px solid var(--orange); }
+.tnext .btn { justify-self: start; margin-top: 6px; }
+.ticklist li.next { background: var(--page); margin: 0 -8px; padding: 6px 8px; border-radius: 8px; }
+.ticklist li.locked .check { cursor: default; }
+.ticklist li.locked input:not(:checked) { opacity: .45; }

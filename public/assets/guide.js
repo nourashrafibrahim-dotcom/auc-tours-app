@@ -1,5 +1,5 @@
 // Guide app: today's trip on the guide's phone. Milestones, guests and pick-up order, requests during the trip, problems for the office.
-import { $, esc, day, api, logo, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince } from './common.js';
+import { $, esc, day, api, logo, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince, watch, keepTyping } from './common.js';
 
 $('#brand').innerHTML = logo() + '<span><b>AUC</b><span>GUIDE</span></span>';
 const app = $('#app');
@@ -86,27 +86,23 @@ function login(msg) {
 // Header: signal status and the guide's initials (opens Settings). Bottom bar: Today, quick jumps on Today, Settings.
 function account(cur) {
   const me = S.get().staff;
-  $('#acct').innerHTML = `<a class="who avlink" href="#/settings" aria-label="Settings: ${esc(me.full_name)}" ${cur === 'settings' ? 'aria-current="page"' : ''}><span class="av" aria-hidden="true">${esc(initials(me.full_name))}</span></a>`;
+  $('#acct').innerHTML = `<a class="who avlink" href="#/settings" aria-label="Settings and profile: ${esc(me.full_name)}" ${cur === 'settings' ? 'aria-current="page"' : ''}><span class="av" aria-hidden="true">${esc(initials(me.full_name))}</span></a>`;
   $('#sync').hidden = false; netBar();
   gnav(cur);
 }
 const JUMPS = [['mh', 'Milestones', 'check'], ['ph', 'Problem', 'alert'], ['gh', 'Guests', 'users']];
 let jumpTo = null; // a section of Today to show once Today has loaded
 function gnav(cur) {
-  const el = $('#gnav'), t = T && T.trip, running = !!(t && t.running && t.status !== 'Completed');
+  const el = $('#gnav');
   document.body.classList.add('has-gnav'); el.hidden = false;
   el.innerHTML = `<div class="gnav-in"><a href="#/" ${cur === 'today' ? 'aria-current="page"' : ''}>${icon('home')}<span>Today</span></a>
-    ${JUMPS.map(([id, l, ic]) => id === 'ph' && !running
-      ? `<button type="button" aria-disabled="true" aria-describedby="phwhy">${icon(ic)}<span>${l}</span><span class="sr" id="phwhy">Opens while your trip is running</span></button>`
-      : `<button type="button" data-jump="${id}" aria-label="${l}: go to the ${l === 'Problem' ? 'problem report' : l.toLowerCase()} on Today">${icon(ic)}<span>${l}</span></button>`).join('')}
-    <a href="#/settings" ${cur === 'settings' ? 'aria-current="page"' : ''}>${icon('user')}<span>Settings</span></a></div>`;
+    ${JUMPS.map(([id, l, ic]) => `<button type="button" data-jump="${id}" aria-label="${l}: go to the ${l === 'Problem' ? 'problem report' : l.toLowerCase()} on Today">${icon(ic)}<span>${l}</span></button>`).join('')}</div>`;
 }
 const jump = (id) => { const h = $('#' + id); if (!h) return false; h.scrollIntoView({ block: 'start' }); scrollBy(0, -76); h.focus({ preventScroll: true }); return true; };
 $('#gnav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-jump]'); if (!b) return;
   if (!jump(b.dataset.jump)) { jumpTo = b.dataset.jump; location.hash = '#/'; if ((location.hash || '#/') === routeHash) route(); }
 });
-$('#gnav').addEventListener('click', (e) => { if (e.target.closest('[aria-disabled="true"]')) e.preventDefault(); });
 
 // First-run tips: shown once per guide on this phone, again from Settings.
 const tipsKey = () => 'auc-guide-tips:' + ((S.get() || {}).staff || {}).email;
@@ -115,7 +111,8 @@ const GTIPS = [
   { at: 'section[aria-labelledby="mh"] > .row', t: 'Milestones', p: 'Tick each stop when it is done. Guests and the office see it straight away.' },
   { at: '#pf > h2', t: 'Report a problem', p: 'Something wrong on the road? Send it here and the office sees it on the trip at once.' },
   { at: '#sync', t: 'Works without signal', p: 'With no signal, your updates wait on this phone and send by themselves later. This shows if any are waiting.' },
-  { at: '#gnav', t: 'Get around quickly', p: 'Jump to milestones, problems or guests, or open your settings.' },
+  { at: '#gnav', t: 'Get around quickly', p: 'Jump to milestones, the problem report or guests.' },
+  { at: '#acct', t: 'Your profile and settings', p: 'Tap your initials for your profile, password, tips and signing out.' },
 ];
 function guideTips() {
   if (localStorage.getItem(tipsKey())) return;
@@ -137,6 +134,25 @@ const daysUntil = (iso) => Math.round((new Date(iso + 'T12:00:00Z') - new Date(c
 const tripChip = (t) => t.status === 'Completed' ? '<span class="chip green">Finished</span>' : t.running ? `<span class="chip">Today, day ${t.day_number} of ${t.days}</span>`
   : `<span class="chip grey">${daysUntil(t.start_date) === 1 ? 'Tomorrow' : `In ${daysUntil(t.start_date)} days`}</span>`;
 // The plan, one group per day (G-07). Days with stops still to tick stay open; finished days fold away with their count.
+// Stops are ticked in the order of the plan, each on or after its day; only the last tick can be taken back (the API checks the same).
+// Where the trip stands: a bar for the whole trip and the next stop to tick, with its own button.
+function progressHtml(stops, pend, dayNow) {
+  const isDone = (x) => x.id in pend ? pend[x.id] : !!x.done_at;
+  const n = stops.filter(isDone).length, nx = stops.find((x) => !isDone(x)), pc = stops.length ? Math.round(n / stops.length * 100) : 0;
+  const r = nx && tickRule(stops, nx, dayNow, pend);
+  return `<div class="tprog"><div class="tbar" role="progressbar" aria-label="Trip progress" aria-valuemin="0" aria-valuemax="${stops.length}" aria-valuenow="${n}" aria-valuetext="${n} of ${stops.length} stops done"><span style="width:${pc}%"></span></div>
+    ${nx ? `<div class="tnext"><span class="small muted">Next stop${nx.planned_day ? `, day ${nx.planned_day}` : ''}</span><b>${esc(nx.title)}</b>
+      ${r.can ? `<button type="button" class="btn" id="tickNext" data-stop="${nx.id}">${icon('check')}Mark done</button>` : `<span class="small muted">${esc(r.why)}. Today's stops are all done.</span>`}</div>`
+      : '<p class="small"><b>Every stop is done.</b> The trip is complete.</p>'}</div>`;
+}
+function tickRule(stops, st, dayNow, pend = {}) {
+  const isDone = (x) => x.id in pend ? pend[x.id] : !!x.done_at;
+  const i = stops.indexOf(st), next = stops.findIndex((x) => !isDone(x)), last = stops.map(isDone).lastIndexOf(true);
+  if (isDone(st)) return i === last ? { can: true } : { can: false, why: '' };
+  if (i !== next) return { can: false, why: `After "${stops[next].title}"` };
+  if (st.planned_day && dayNow && st.planned_day > dayNow) return { can: false, next: true, why: `Opens on day ${st.planned_day}` };
+  return { can: true, next: true };
+}
 function planHtml(stops, o = {}) {
   const pend = o.editable ? pendingTicks() : {};
   const groups = [];
@@ -151,8 +167,10 @@ function planHtml(stops, o = {}) {
     if (!o.editable) return `<details class="gday" ${open ? 'open' : ''}><summary><span class="gday-t"><b>${esc(g.k)}</b></span><span class="small muted">${o.showDone ? `${done} of ${g.stops.length} done` : `${g.stops.length} stop${g.stops.length === 1 ? '' : 's'}`}</span></summary>
       <ul class="planlist">${g.stops.map((st) => `<li><b>${esc(st.title)}</b>${sub(st) || (o.showDone && st.done_at) ? `<span class="small muted">${[sub(st), o.showDone && st.done_at ? `Done ${when(st.done_at)}` : ''].filter(Boolean).join('. ')}</span>` : ''}</li>`).join('')}</ul></details>`;
     return `<details class="gday" ${open ? 'open' : ''}><summary><span class="gday-t"><b>${esc(g.k)}</b>${isToday ? '<span class="chip">Today</span>' : ''}</span><span class="small muted">${done} of ${g.stops.length} done</span></summary>
-      <ul class="ticklist">${g.stops.map((st) => { const p = st.id in pend; const on = isDone(st); const line = [sub(st), st.done_at && !p ? `Done ${when(st.done_at)}` : '', p ? 'Saved on this phone, sends when you are back online' : ''].filter(Boolean).join('. '); return `<li${p ? ' class="pending"' : ''}><label class="check"><input type="checkbox" data-stop="${st.id}" ${on ? 'checked' : ''} aria-describedby="sd-${st.id}">
-        <span><b>${esc(st.title)}</b><span class="small muted" id="sd-${st.id}">${line}</span>
+      <ul class="ticklist">${g.stops.map((st) => { const p = st.id in pend; const on = isDone(st); const r = tickRule(stops, st, o.dayNow, pend);
+        const line = [sub(st), st.done_at && !p && on ? `Done ${when(st.done_at)}` : '', p ? 'Saved on this phone, sends when you are back online' : '', r.why].filter(Boolean).join('. ');
+        return `<li class="${[p ? 'pending' : '', r.next ? 'next' : '', !r.can ? 'locked' : ''].filter(Boolean).join(' ')}"><label class="check"><input type="checkbox" data-stop="${st.id}" ${on ? 'checked' : ''} ${r.can ? '' : 'disabled'} aria-describedby="sd-${st.id}">
+        <span><b>${esc(st.title)}</b>${r.next ? ' <span class="chip">Next</span>' : ''}<span class="small muted" id="sd-${st.id}">${line}</span>
         ${p ? '<span class="chip pend">Waiting to send</span>' : ''}</span></label></li>`; }).join('')}</ul></details>`;
   }).join('');
 }
@@ -176,15 +194,24 @@ const takeover = (r) => when(new Date(Date.now() + (r.minutes_left || 0) * 60000
 const reqState = (r) => r.waiting_on === 'Guest' ? 'Replied, waiting for the guest' : needsMe(r) ? `${r.minutes_left} min left` : `You replied, still open. Office takes over at ${takeover(r)}`;
 const tripsLink = () => { const n = (T && T.upcoming || []).length; return n > 1 ? `<a class="btn ghost" href="#/trips">${icon('calendar')}All my trips (${n})</a>` : ''; };
 
-async function today() {
-  account('today');
-  view('<p class="loading">Loading your trip</p>', 'Today');
+// Today refreshes itself while open: new guest messages and office replies show without leaving the page.
+const todaySig = (d) => JSON.stringify([d.trip && d.trip.status, (d.requests || []).map((r) => [r.reference, r.last_message, r.waiting_on, r.minutes_left > 0]), (d.problems || []).map((p) => [p.id, p.resolved_at]), (d.cancelled || []).length]);
+async function today(quiet = false) {
+  if (!quiet) { account('today'); view('<p class="loading">Loading your trip</p>', 'Today'); }
   const r = await load('/guide/today'); T = r.data; saved = r.savedAt;
   paintToday();
+  if (quiet) return;
+  const g = ++gen; let sig = todaySig(T);
+  watch({ every: 8000, current: () => g === gen && !stale(), check: async () => {
+    if (Q.get().length || saved || app.querySelector('#ml li:not(.locked) input:disabled')) return; // ticks still sending, or offline
+    const n = await call('GET', '/guide/today'); const ns = todaySig(n);
+    if (ns === sig || g !== gen) return; sig = ns; C.put('/guide/today', n); T = n;
+    await keepTyping(['#pd'], () => paintToday());
+  } });
 }
 function paintToday() {
   const t = T.trip; const cx = (T.cancelled || []).map(cancelledCard).join('');
-  if (!t) { gnav('today'); view(`<h1>No trip today</h1><p class="muted">Your trips show here when the office assigns you a departure.</p>${savedLine(saved)}${cx}<section class="card"><h2>No trip assigned</h2><p class="muted">When the office assigns you a departure it appears here with its guests and milestones.</p></section>`, 'Today'); return; }
+  if (!t) { gnav('today'); view(`<h1>No trip today</h1><p class="muted">Your trips show here when the office assigns you a departure.</p>${savedLine(saved)}${cx}<section class="card"><h2>No trip assigned</h2><p class="muted">When the office assigns you a departure it appears here with its guests and milestones.</p></section><section class="card" aria-labelledby="ph"><h2 id="ph" tabindex="-1">Report a problem</h2><p class="muted">Opens while you are guiding a trip.</p></section>`, 'Today'); return; }
   const pick = t.pickup_time ? String(t.pickup_time).slice(0, 5) : null;
   const guestsN = T.guests.reduce((n, g) => n + g.num_travellers, 0);
   const open = T.requests.filter(needsMe);
@@ -214,20 +241,22 @@ function paintToday() {
     ${T.requests.length ? `<ul class="msgs">${T.requests.map((r) => `<li><div class="row spread"><b>${esc(r.contact_name)}</b><span class="small muted">${reqState(r)}</span></div>
       <p>${esc(r.last_message || r.subject)}</p><div class="row"><a class="btn ${needsMe(r) ? '' : 'ghost'}" href="#/request/${esc(r.reference)}">${needsMe(r) ? 'Answer' : 'Open'}</a>${r.priority === 'High' || r.priority === 'Urgent' ? `<span class="chip red">${esc(r.priority)}</span>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Guests on this trip message you first. A request you do not answer within ' + T.escalate_minutes + ' minutes moves to the office.</p>'}</section>` : ''}
   <section class="card" aria-labelledby="mh"><div class="row spread"><h2 id="mh" tabindex="-1">Milestones</h2><span class="row tight"><span class="chip ${doneNow === T.stops.length && T.stops.length ? 'green' : ''}">${doneNow} of ${T.stops.length} done</span>${pend ? `<span class="chip pend">${pend} waiting to send</span>` : ''}</span></div>
-    <p class="muted">${finished ? 'Trip finished. The milestones are kept as they were marked.' : t.running ? 'Tick each stop when it is done. Guests and the office see it straight away.' : 'The plan for this trip, day by day.'}</p>
+    <p class="muted">${finished ? 'Trip finished. The milestones are kept as they were marked.' : t.running ? 'Tick each stop when it is done, in the order of the plan. Guests and the office see it straight away. Ticked one by mistake? Untick the last one.' : `The plan for this trip, day by day. Ticking opens when the trip starts on ${esc(day(t.start_date))}.`}</p>
+    ${live ? progressHtml(T.stops, pt, t.day_number) : ''}
     <div id="ml">${planHtml(T.stops, { editable: live, showDone: finished, dayNow: t.running ? t.day_number : null })}</div><div id="mm"></div></section>
   ${live ? `<form class="card" id="pf" novalidate aria-labelledby="ph"><h2 id="ph" tabindex="-1">Report a problem</h2><p class="muted">Something gone wrong on the road? The office sees it on the trip straight away and calls you if needed.</p>
     <div class="field"><label for="pd">What happened?</label><textarea id="pd" rows="3"></textarea><span class="err" id="pd-e" hidden></span></div>
     <div id="pm"></div><div class="row"><button class="btn" type="submit">Send to the office</button></div>
-    ${T.problems.length ? `<h3>Sent</h3><ul class="msgs">${T.problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip">With the office</span>'}</div><p>${esc(p.description)}</p>${p.resolution ? `<p class="small muted">Office: ${esc(p.resolution)}</p>` : ''}</li>`).join('')}</ul>` : ''}</form>` : ''}
+    ${T.problems.length ? `<h3>Sent</h3><ul class="msgs">${T.problems.map((p) => `<li><div class="row spread"><span class="small muted">${when(p.reported_at)}</span>${p.resolved_at ? '<span class="chip green">Handled</span>' : '<span class="chip">With the office</span>'}</div><p>${esc(p.description)}</p>${p.resolution ? `<p class="small muted">Office: ${esc(p.resolution)}</p>` : ''}</li>`).join('')}</ul>` : ''}</form>` : `<section class="card" aria-labelledby="ph"><h2 id="ph" tabindex="-1">Report a problem</h2><p class="muted">${finished ? 'The trip is finished. For anything still open, call the office.' : `Opens when the trip starts on ${esc(day(t.start_date))}. Before then, call the office about anything urgent.`}</p></section>`}
   <section class="card" aria-labelledby="gh"><h2 id="gh" tabindex="-1">Guests and needs</h2>${guestsHtml(T.guests, pick)}</section>`, 'Today');
+  $('#tickNext')?.addEventListener('click', (e) => { const cb = app.querySelector(`#ml input[data-stop="${e.currentTarget.dataset.stop}"]`); if (cb && !cb.disabled) { e.currentTarget.disabled = true; cb.click(); } });
   app.querySelectorAll('#ml input').forEach((cb) => cb.addEventListener('change', async () => {
     cb.disabled = true;
     try {
       const r = await send('POST', '/guide/milestones', { trip_id: t.trip_id, stop_id: cb.dataset.stop, done: cb.checked });
       if (r.queued) { paintToday(); $('#mm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); return; }
       T.stops = r.stops; T.done = r.done; T.trip.status = r.trip_status; C.put('/guide/today', T); await today(); $('#mh').focus?.(); return;
-    } catch (err) { cb.checked = !cb.checked; $('#mm').innerHTML = notice(err.message); }
+    } catch (err) { cb.checked = !cb.checked; $('#mm').innerHTML = notice(err.message); if ($('#tickNext')) $('#tickNext').disabled = false; }
     cb.disabled = false;
   }));
   if (jumpTo) { const id = jumpTo; jumpTo = null; jump(id); } else guideTips();
@@ -284,9 +313,9 @@ async function tripView(id) {
 const QUICK = [['On my way, 5 minutes', '5 min'], ['On my way, 10 minutes', '10 min'], ['On my way, 20 minutes', '20 min']];
 const QUICK2 = ['I will call you now', 'The jeep is at the hotel entrance'];
 const OUTCOME = { solved: 'Send and mark solved', open: 'Send and keep open' };
-async function request(ref) {
-  account('request');
-  view('<p class="loading">Loading request</p>', ref);
+const reqSig = (r) => JSON.stringify([r.updates.length, r.status, r.waiting_on]);
+async function request(ref, quiet = false) {
+  if (!quiet) { account('request'); view('<p class="loading">Loading request</p>', ref); }
   let r, savedAt = null;
   try { const x = await load('/guide/requests/' + encodeURIComponent(ref)); r = x.data.request; savedAt = x.savedAt; }
   catch (err) { if (err.cancelled) throw err; view(`<a class="back" href="#/">‹ Today</a><div class="card">${notice(err.status === 404 ? 'This request is no longer with you. The office has it.' : err.status === 0 ? 'No signal, and this request was not saved on this phone yet. Open it again when you have signal.' : err.message)}</div>`, ref); return; }
@@ -324,7 +353,15 @@ async function request(ref) {
     const btn = e.target; btn.disabled = true; btn.textContent = 'Passing';
     try { const x = await send('POST', `/guide/requests/${r.reference}/reply`, { message: $('#rm').value.trim(), outcome: 'office' }); if (x.queued) { $('#rmm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); btn.disabled = false; btn.textContent = 'Pass to office'; } else { location.hash = '#/'; } }
     catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Pass to office'; }
-  });
+  });  // New messages from the guest show by themselves while the request is open; what the guide is typing stays.
+  if (quiet || savedAt) return;
+  const g = ++gen; let sig = reqSig(r);
+  watch({ current: () => g === gen && !stale() && !!$('#rf'), check: async () => {
+    if (app.querySelector('#rf button:disabled')) return; // a reply is being sent
+    const n = (await call('GET', '/guide/requests/' + encodeURIComponent(ref))).request; const ns = reqSig(n);
+    if (ns === sig || g !== gen) return; sig = ns;
+    await keepTyping(['#rm'], () => request(ref, true));
+  } });
 }
 
 // ---------- Settings: profile, password, my data ----------
@@ -344,8 +381,10 @@ async function settings() {
 }
 
 // ---------- Router ----------
+// Each page load gets a number, so a page's live refresh stops as soon as the guide opens another page (or the same one again).
+let gen = 0;
 async function route() {
-  routeHash = location.hash || '#/';
+  routeHash = location.hash || '#/'; gen++;
   netBar();
   if (!S.get()) { login(); return; }
   const [, page, a] = (location.hash || '#/').split('/');

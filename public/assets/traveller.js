@@ -588,7 +588,7 @@ async function pay(ref) {
       <div class="note small" id="cvinfo" hidden><b>The security code</b> is the 3 digits printed on the back of your card, next to the signature strip. On American Express cards it is the 4 digits on the front, above the card number. It is only used to check the card and is not kept.</div>
       ${field({ id: 'nm', label: 'Name on card', attrs: 'autocomplete="cc-name"' })}
       <p class="small muted row nowrap"><span class="tick">${I.lock}</span><span>Paid securely. AUC Tours never sees your full card number.</span></p></fieldset>
-    <fieldset><label class="check"><input type="checkbox" id="agree"> <span>I have read the <a href="#/terms">cancellation and refund terms</a>: ${b.cancel_terms ? esc(termsText(b.cancel_terms).join('. ')) + '.' : policyLine(r)} If we cancel or move your trip, you choose a new date or a full refund.</span></label><span class="err" id="agree-e" hidden></span></fieldset>
+    <fieldset><label class="check"><input type="checkbox" id="agree"> <span>I have read the <a href="#/terms">cancellation and refund terms</a>: ${b.cancel_terms ? esc(termsText(b.cancel_terms).join('. ').replace(/\.$/, '')) + '.' : policyLine(r)} If we cancel or move your trip, you choose a new date or a full refund.</span></label><span class="err" id="agree-e" hidden></span></fieldset>
     <div id="msg"></div>
     <div class="actbar"><div><span class="small muted">Total for ${b.num_travellers} traveller${b.num_travellers === 1 ? '' : 's'}</span><br><b class="pr">${egp(b.total_amount)}</b></div><button class="btn" type="submit">${I.lock} Pay ${egp(b.total_amount)}</button></div>
   </form></div>`, 'Payment', { title: 'Book your tour', back: '#/tour/' + b.tour_code, tabs: false });
@@ -1213,6 +1213,7 @@ async function health() {
       $('#lr').value = r.reference; $('#le').value = v.email; $('#hfh').focus?.();
     } catch (err) { $('#hm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Send to the health team'; }
   });
+  let fromLink = false;
   $('#lf').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#lm').innerHTML = '';
     const ref = $('#lr').value.trim(), em = $('#le').value.trim();
@@ -1225,7 +1226,14 @@ async function health() {
         ${q.answer ? `<div class="note ok"><b>Answer from the health team</b><br>${esc(q.answer)}</div>` : notice('No answer yet. The health team will reply soon.', '')}</div>`;
     } catch (err) { $('#lm').innerHTML = notice(err.status === 404 ? 'We could not find a question with that reference and email. Check both and try again.' : err.message); }
     btn.disabled = false; btn.textContent = 'Check answer';
+    if (fromLink) { fromLink = false; $('#lfh').scrollIntoView({ block: 'start' }); }
   });
+  // "Read the answer" in Messages opens #/health?ref=HQ-...: fill in the reference and the signed-in email and show the answer.
+  const askRef = (pre.get('ref') || '').slice(0, 20), m = me();
+  if (/^HQ-\d+$/i.test(askRef) && m && m.email) {
+    $('#lr').value = askRef.toUpperCase(); $('#le').value = m.email;
+    fromLink = true; $('#lf').requestSubmit($('#lf button[type=submit]'));
+  }
 }
 
 // ---------- Help: message us and follow a request ----------

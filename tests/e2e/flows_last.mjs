@@ -37,7 +37,7 @@ try {
   ok('review hint: time left within the reply time', /left to answer within the \d+-hour reply time|Overdue/.test(ht), ht.slice(0, 120));
   ok('review hint: a suggested opening', ht.includes('Suggested opening:'));
   const low = s.locator('.card.soft:has(.stars[aria-label="2 out of 5"])').first();
-  ok('low review: hint links its recovery case', (await low.locator('.hints a[href^="#/queue/RQ-"]').count()) === 1 && (await low.locator('.hints').textContent()).includes('keep the case and any remedy private'));
+  ok('low review: hint links its recovery case', (await low.locator('.hints a[href^="#/queue/RQ-"]').count()) === 1 && (await low.locator('.hints').textContent()).includes('keep the case, any refund and any remedy private'));
   ok('health trip review: no health details in public', (await low.locator('.hints').textContent()).includes('say nothing about anyone\'s health in public'));
   await low.locator('[data-opening]').click();
   const draft = await low.locator('textarea').first().inputValue();

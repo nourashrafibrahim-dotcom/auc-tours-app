@@ -302,8 +302,10 @@ try {
   const badgeRatios = await rx.evaluate(() => [...document.querySelectorAll('.side a:not([aria-current]) .badge')].map((b) => { const s = getComputedStyle(b); return [s.color, s.backgroundColor]; }));
   ok('N-01 rail badges are at least 4.5:1', badgeRatios.length >= 2 && badgeRatios.every(([f, bg]) => ratio(f, bg) >= 4.5), badgeRatios.map(([f, bg]) => ratio(f, bg).toFixed(2)).join(','));
   // N-07: the running trip reads "Running now", one decimal for scores, 44px card links.
+  // The running trip (fixture) started yesterday, Cairo time.
+  const runDay = new Date(Date.now() - 864e5).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' });
   await go(rx, '#/week', '#headline');
-  const runRow = await rx.evaluate(() => [...document.querySelectorAll('#pane table tbody tr')].find((r) => r.textContent.includes('Sat 5 Dec'))?.textContent || '');
+  const runRow = await rx.evaluate((rd) => [...document.querySelectorAll('#pane table tbody tr')].find((r) => r.textContent.includes(rd))?.textContent || '', runDay);
   ok('N-07 the running trip says "Running now", not "Below minimum"', runRow.includes('Running now') && !runRow.includes('Below minimum'), runRow.slice(0, 120));
   ok('N-07 scores with one decimal', !/\d\.\d\d of 5/.test(await rx.textContent('#pane')));
   ok('N-07 card links on the week page are 44 px tall', await rx.evaluate(() => [...document.querySelectorAll('#pane .card > .row.spread > a, #pane .kpi a')].every((a) => a.getBoundingClientRect().height >= 44)));
@@ -313,7 +315,7 @@ try {
   await go(rx, '#/departures', '#deptable tbody tr');
   const prepCol = await rx.$$eval('#deptable tbody tr', (rs) => rs.map((r) => r.textContent));
   ok('N-10 preparation reads "Suppliers n of m", never "booked"', prepCol.some((t) => /Suppliers \d+ of \d+/.test(t)) && !prepCol.some((t) => /\d of \d booked/.test(t)));
-  ok('N-10 the running trip has no supplier chip', !/Suppliers/.test(prepCol.find((t) => t.includes('Sat 5 Dec')) || 'Suppliers'));
+  ok('N-10 the running trip has no supplier chip', !/Suppliers/.test(prepCol.find((t) => t.includes(runDay)) || 'Suppliers'));
   const fb = await rx.evaluate(() => { const ins = [...document.querySelectorAll('.fbar input[type=search], .fbar select, .fbar input[type=date]')].filter((e) => e.getBoundingClientRect().top < 9999); const d = [...document.querySelectorAll('.fbar input[type=date]')].map((e) => e.getBoundingClientRect().top);
     const row1 = ins.filter((e) => Math.abs(e.getBoundingClientRect().top - ins[0].getBoundingClientRect().top) < 30); return { sameBottom: row1.every((e) => Math.abs(e.getBoundingClientRect().bottom - row1[0].getBoundingClientRect().bottom) < 2), datesTogether: d.length === 2 && d[0] === d[1] }; });
   ok('N-11 filter fields line up at the bottom, and the date pair stays together', fb.sameBottom && fb.datesTogether, JSON.stringify(fb));

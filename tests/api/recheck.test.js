@@ -37,13 +37,16 @@ test('N-02: each open date carries its cancellation terms, from the live setting
 });
 
 test('N-02: a date 3 days away is not free to cancel, one 30 days away is; the tour page agrees with refund_for()', async () => {
-  const near = plus(cairoToday(), 3), far = plus(cairoToday(), 30);
+  // Pick dates with no White & Black departure yet (the seed already uses some near dates).
+  const free = async (offs) => { for (const n of offs) { const d = plus(cairoToday(), n); const [x] = await sql`select 1 from trip where tour_id = ${await tourId('wb')} and start_date = ${d}`; if (!x) return d; } throw new Error('no free date'); };
+  const near = await free([3, 4, 5, 6]), far = await free([30, 31, 32, 33]);
+  const nearDays = Math.round((Date.parse(near) - Date.parse(cairoToday())) / 864e5);
   const [a] = await sql`insert into trip(tour_id, start_date, end_date, capacity, status) values (${await tourId('wb')}, ${near}, ${plus(near, 2)}, 50, 'Open') returning id`;
   const [b] = await sql`insert into trip(tour_id, start_date, end_date, capacity, status) values (${await tourId('wb')}, ${far}, ${plus(far, 2)}, 50, 'Open') returning id`;
   try {
     const { tour } = (await call('GET', '/api/tours/wb')).body;
     const na = tour.departures.find((d) => d.trip_id === a.id), fa = tour.departures.find((d) => d.trip_id === b.id);
-    assert.equal(na.cancel_terms.refund_percent_now, fdays > 3 ? ppct : 100);
+    assert.equal(na.cancel_terms.refund_percent_now, fdays > nearDays ? ppct : 100);
     assert.equal(fa.cancel_terms.refund_percent_now, 100);
     assert.equal(fa.cancel_terms.free_until_day, plus(far, -fdays));
     // A booking on the near date: its terms and the refund rule give the same answer, before and after payment.

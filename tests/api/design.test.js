@@ -23,9 +23,10 @@ test('create, check, edit and publish a tour', async () => {
   const code = r.body.tour.code;
   assert.equal(code, 'fayoum-lakes'); assert.equal(r.body.tour.published, false);
   assert.equal((await call('POST', '/api/staff/design', draft, md)).body.tour.code, 'fayoum-lakes-2', 'codes stay unique');
+  await sql`delete from tour where code = 'fayoum-lakes-2'`; // a second tour with the same name could never be published
   assert.equal((await call('GET', `/api/tours/${code}`)).status, 404, 'drafts are hidden from travellers');
   r = await call('POST', `/api/staff/design/${code}/publish`, {}, md);
-  assert.equal(r.status, 400); assert.match(r.body.error, /summary, an itinerary and where it starts/);
+  assert.equal(r.status, 400); assert.match(r.body.error, /^Before publishing, fix \d+ things: write a summary, .*fill in where it starts and list what is included\.$/);
   r = await call('PUT', `/api/staff/design/${code}`, { ...draft, summary: 'Lakes and desert near Cairo.', pickup_note: 'Hotel pick-up in Cairo, 8:00', pickup_time: '08:00',
     itinerary: [{ day_label: 'Day 1', title: 'Wadi El Rayan', detail: 'Waterfalls' }, { day_label: 'Day 2', title: 'Back to Cairo' }],
     included: ['Guide', '', 'Camp'], not_included: ['Tips'] }, md);
@@ -42,7 +43,7 @@ test('create, check, edit and publish a tour', async () => {
   assert.equal(r.body.tour.published, false);
   assert.equal((await call('GET', `/api/tours/${code}`)).status, 404);
   r = await call('GET', '/api/staff/design', null, cc);
-  assert.equal(r.status, 200); assert.ok(r.body.tours.length >= 5); assert.ok(r.body.destinations.includes('Fayoum'));
+  assert.equal(r.status, 200); assert.ok(r.body.tours.length >= 4); assert.ok(r.body.destinations.includes('Fayoum'));
 });
 
 test('editing an existing tour changes what travellers see', async () => {

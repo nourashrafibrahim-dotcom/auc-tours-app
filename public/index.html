@@ -2,20 +2,29 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AUC Tours</title>
 <meta name="description" content="Book desert safaris and health trips in Egypt with AUC Tours.">
+<meta name="theme-color" content="#1B2F56">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AUC Tours">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
-<body>
-<header class="top"><div class="top-in">
-  <a class="brand" href="#/" id="brand" aria-label="AUC Tours, all tours"></a>
-  <nav aria-label="Main"><a href="#/" data-nav="explore">Tours</a><a href="#/trip" data-nav="trip">My trip</a><a href="#/help" data-nav="help">Help</a></nav>
-</div></header>
-<main id="app" tabindex="-1"><p class="loading">Loading</p></main>
-<footer class="foot"><span>AUC Tours. Desert safaris and health trips in Egypt.</span><nav aria-label="About AUC Tours"><a href="#/contact">Contact</a><a href="#/terms">Booking terms</a><a href="#/privacy">Privacy</a></nav></footer>
+<body class="app">
+<div class="frame">
+<header class="top" id="top"></header>
+<main id="app" tabindex="-1"><p class="loading pad">Loading</p></main>
+<nav class="tabs" id="tabs" aria-label="Main">
+  <a href="#/" data-nav="explore"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-2 6-4 2 2-6z"/></svg>Explore</a>
+  <a href="#/trip" data-nav="trip"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M10 6v12"/></svg>My trips</a>
+  <a href="#/messages" data-nav="messages"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v10H9l-5 4z"/></svg>Messages</a>
+</nav>
+</div>
 <script type="module" src="/assets/traveller.js"></script>
 </body>
 </html>

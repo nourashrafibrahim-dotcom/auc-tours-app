@@ -53,7 +53,8 @@
   <p class="lead">Booking takes two steps: hold the seats, then pay. A booking is found by its reference plus the email used to book.</p>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings</code></div>
     <p>Holds seats for the time set in Admin (15 minutes by default). Refused if the departure does not have enough seats left.</p>
-    <pre>{ "email": "guest@example.com", "trip_id": "…", "travellers": ["First guest", "Second guest"], "pickup": "Hotel name" }</pre></div>
+    <pre>{ "email": "guest@example.com", "trip_id": "…", "travellers": ["First guest", "Second guest"], "pickup": "Hotel name", "phone": "+20 100 123 4567", "whatsapp": "+44 7700 900123" }</pre>
+    <p><code>whatsapp</code> is optional: without it the WhatsApp number is the phone number. A different one starts with + and the country code.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/bookings/{reference}/pay</code></div>
     <p>Pays for a held booking. Payments are simulated: no money moves. Card <code>4000 0000 0000 0002</code> is always declined and the seats stay held; any other valid 16-digit card number (for example <code>4242 4242 4242 4242</code>) is accepted. The checkout page also asks for name, expiry and security code; these are checked in the browser and never sent.</p>
     <pre>{ "email": "guest@example.com", "card_number": "4242 4242 4242 4242" }</pre></div>
@@ -95,12 +96,41 @@
 </section>
 
 <section>
+  <h2>Traveller accounts</h2>
+  <p class="lead">Travellers can create an account with their email and a password (8 characters or more) and get a token, sent as <code>Authorization: Bearer {token}</code>. Sessions last 12 hours. A guest who booked before without an account keeps those bookings when they sign up with the same email.</p>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/account</code></div>
+    <p>Creates the account and signs in. Returns <code>token</code>, <code>expires_in_hours</code> and <code>tourist</code> (full_name, email, phone). An email that already has an account is refused with 409.</p>
+    <pre>{ "name": "Hannah Clarke", "email": "guest@example.com", "password": "…", "phone": "+44 7700 900123" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/account/login</code></div>
+    <pre>{ "email": "guest@example.com", "password": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/account/logout</code></div><p>Ends the session.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/account/me</code></div><p>The signed-in traveller: full_name, email, phone.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/account/me</code></div>
+    <p>Changes name, email and phone. An email used by another account is refused with 409.</p>
+    <pre>{ "name": "Hannah Clarke", "email": "guest@example.com", "phone": "+44 7700 900123" }</pre></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/account/password</code></div>
+    <p>Changes the password after checking the current one.</p>
+    <pre>{ "current_password": "…", "new_password": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/account/bookings</code></div>
+    <p>Every booking of the signed-in traveller with its tour and dates: upcoming trips first (soonest first), then past trips (latest first). Open a booking with <code>GET /api/bookings/{reference}?email=…</code>.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/account/messages</code></div>
+    <p>Every message sent to the traveller's bookings (confirmation, pre-trip details, cancellation), newest first, each with the booking reference, tour name and start date.</p></div>
+  <p>A booking (<code>GET /api/bookings/{reference}</code>) carries <code>guide</code>, the guide's name, from the day before the trip starts; before that it is null.</p>
+</section>
+
+<section>
   <h2>Staff</h2>
   <p class="lead">Staff sign in with their work email and password and get a token, sent as <code>Authorization: Bearer {token}</code>. Sessions last 12 hours.</p>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/login</code></div>
     <pre>{ "email": "your.name@auctours.example", "password": "…" }</pre></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/me</code></div><p>Who is signed in, and their role.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/logout</code></div><p>Ends the session.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/me/profile</code></div><p>My settings, for every role (guides and the reviewer too): name, work email, phone, languages, role.</p></div>
+  <div class="ep"><div class="row"><span class="m PUT">PUT</span><code class="path">/api/staff/me</code></div><p>Changes my own name, phone and languages. Email and role are changed only by the managing director.</p>
+    <pre>{ "full_name": "Lina Emad", "phone": "+20 100 222 3333", "languages": "Arabic, English" }</pre></div>
+  <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/me/password</code></div><p>Changes my own password: the current one is checked first (403 if wrong), the new one has at least 10 characters. My other sessions end; this one stays.</p>
+    <pre>{ "current_password": "…", "new_password": "…", "confirm_password": "…" }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/me/export</code></div><p>A copy of my own staff record and what I did (replies, decisions, review replies, health answers by reference, milestones, problems, trips guided, settings and templates changed). Never other people's details or password hashes.</p></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/queue</code></div>
     <p>Service queue, oldest waiting first: every open request and those closed in the last 30 days, with the owner, the booking and trip, whether the trip is running now, and whether the first reply is overdue (the escalation time in Settings). Requests with no reply after that time are marked Escalated. Guests silent for longer than the auto-close period after our last reply are closed.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/staff/queue</code></div>
@@ -163,7 +193,7 @@
   <h2 id="guide">Guide app</h2>
   <p>Guides sign in with the same <code>/api/staff/login</code> (role Guide) and use <code>/guide.html</code> on their phone. Trips start on their start date and finish after their end date (Cairo time) or when the last milestone is marked done.</p>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/guide/today</code></div>
-    <p>The guide's running trip, or the next one assigned: tour, day number, guests with pick-up place and phone (a flag says a guest has a health note; the note itself stays with the health team), the itinerary stops with what is done, requests from guests on the trip, problems reported, and the escalation time.</p></div>
+    <p>The guide's running trip, or the next one assigned: tour, day number, guests with pick-up place and phone (a flag says a guest has a health note; the note itself stays with the health team), the itinerary stops with what is done, requests from guests on the trip, problems reported, and the escalation time. Also <code>transport</code> (transport items of the preparation checklist that have a supplier: supplier, booking reference, status; no costs) and <code>cancelled</code> (the guide's trips the office cancelled that would have run from today on). Guests carry <code>guest_notes</code> and <code>whatsapp</code>.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/guide/milestones</code></div>
     <p>Marks a stop done, or undoes it with <code>"done": false</code>. Guests see it in My trip and the office on the departure page. The last stop done finishes the trip.</p>
     <pre>{ "trip_id": "…", "stop_id": "…", "note": "All guests on board" }</pre></div>
@@ -173,7 +203,7 @@
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/guide/requests/{reference}</code></div>
     <p>A request assigned to this guide: the guest's messages and the guide's replies. A request written by a guest whose trip is running goes to its guide first; with no reply after the escalation time it passes to the office automatically.</p></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/guide/requests/{reference}/reply</code></div>
-    <p><code>outcome</code> is <code>solved</code> (the reply is sent and the guest is asked to confirm) or <code>office</code> (the request passes to customer care with the message, if any, and a note).</p>
+    <p><code>outcome</code> is <code>solved</code> (the reply is sent and the guest is asked to confirm), <code>open</code> (the reply is sent and the request stays with the guide; with no further reply in the escalation time it passes to the office) or <code>office</code> (the request passes to customer care with the message, if any, and a note).</p>
     <pre>{ "message": "On my way, 10 minutes", "outcome": "solved" }</pre></div>
   <div class="ep"><div class="row"><span class="m POST">POST</span><code class="path">/api/requests/{reference}/unsolved</code></div>
     <p>The guest answers "Not yet" to "Is this solved?". The request goes back to staff; one the guide was handling passes to the office.</p>
@@ -196,6 +226,8 @@
     <pre>{ "name": "Safaga clinic partner", "supplier_type": "Clinic", "destination_id": "…", "phone": "+20 65 000 0000" }</pre></div>
   <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/admin/templates</code></div><p>Message templates. <code>PUT …/{code}</code> changes the name and the message; the fields in braces that the system fills in must stay (the database refuses otherwise).</p>
     <pre>{ "name": "Booking confirmation", "body": "Hi {name}, your booking for {tour} on {date} is confirmed. Reference {ref}." }</pre></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/db</code></div><p>Database browser, view only (managing director or reviewer): every table and view with its row count, columns, primary key and the table each foreign key links to. Sign-in tokens are not listed.</p></div>
+  <div class="ep"><div class="row"><span class="m GET">GET</span><code class="path">/api/staff/db/{table}?q=&amp;page=</code></div><p>One table's rows, 25 a page, newest or in reference order; <code>q</code> searches every shown column. Password hashes show as <code>Hidden</code> and encrypted health text as <code>Encrypted</code>. A reviewer can open only these two endpoints.</p></div>
 </section>
 
 <section>

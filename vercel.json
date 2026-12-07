@@ -1,3 +1,4 @@
 {
+  "regions": ["dub1"],
   "rewrites": [{ "source": "/api/:path*", "destination": "/api?path=:path*" }]
 }

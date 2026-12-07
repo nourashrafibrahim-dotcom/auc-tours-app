@@ -1,0 +1,10 @@
+{
+  "name": "AUC Tours",
+  "short_name": "AUC Tours",
+  "description": "Desert safaris and health trips in Egypt.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1B2F56",
+  "icons": [{ "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "/assets/icon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png" }]
+}

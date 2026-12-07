@@ -9,14 +9,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
-<body class="phone">
+<body class="phone guide">
 <header class="top"><div class="top-in">
   <a class="brand" href="#/" id="brand" aria-label="AUC Tours guide app"></a>
-  <nav aria-label="Account" id="acct"></nav>
+  <div class="gtop-r"><span id="sync" class="sync" hidden></span><span id="acct"></span></div>
 </div></header>
 <div id="net" class="offline" hidden role="status"></div>
 <main id="app" tabindex="-1"><p class="loading">Loading</p></main>
-<footer class="foot"><a href="/">Traveller site</a></footer>
+<nav class="gnav" id="gnav" aria-label="Guide app" hidden></nav>
 <script type="module" src="/assets/guide.js"></script>
 </body>
 </html>

@@ -51,7 +51,7 @@ test('a request during the trip goes to the guide first; reply, solved, not solv
   r = await call('GET', `/api/requests/${ref}`, null, null, { email: EMAIL }); assert.equal(r.body.request.handled_by, 'Guide'); assert.equal(r.body.request.guide, 'Karim Mansour');
   r = await call('GET', '/api/guide/today', null, karimT);
   const q = r.body.requests.find((x) => x.reference === ref); assert.ok(q, 'request listed for the guide'); assert.ok(q.minutes_left <= r.body.escalate_minutes);
-  r = await call('GET', `/api/guide/requests/${ref}`, null, karimT); assert.equal(r.status, 200); assert.equal(r.body.request.updates.length, 1);
+  r = await call('GET', `/api/guide/requests/${ref}`, null, karimT); assert.equal(r.status, 200); assert.equal(r.body.request.updates.length, 2); assert.equal(r.body.request.updates[1].automatic, true, 'BR6 acknowledgement stored');
   assert.equal((await call('GET', `/api/guide/requests/${ref}`, null, lina)).status, 403);
   assert.equal((await call('POST', `/api/guide/requests/${ref}/reply`, { message: 'x' }, karimT)).status, 400);
   r = await call('POST', `/api/guide/requests/${ref}/reply`, { message: 'On my way, 10 minutes', outcome: 'solved' }, karimT);

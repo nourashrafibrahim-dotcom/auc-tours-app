@@ -8,7 +8,7 @@ const { sql } = await import('../../lib/db.js');
 const call = (method, path, body, query, headers = {}) => handle({ method, path, body, query, headers });
 
 test('confirmation and cancellation messages appear in the booking', async () => {
-  const [{ id: trip }] = await sql`insert into trip(tour_id,start_date,end_date,capacity) select id, current_date+50, current_date+63, 6 from tour where code='he' returning id`;
+  const [{ id: trip }] = await sql`insert into trip(tour_id,start_date,end_date,capacity) select id, current_date+57, current_date+70, 6 from tour where code='he' returning id`;
   const email = 'msg.api@example.com';
   let r = await call('POST', '/api/bookings', { email, trip_id: trip, travellers: ['Rana Fathy'], pickup: 'MS 123' });
   const ref = r.body.reference;

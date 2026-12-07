@@ -13,7 +13,7 @@ const tok = async (e) => (await call('POST', '/api/staff/login', { email: e, pas
 test('staff and roles: managing director only, health access needs confirmation, first password shown once', async () => {
   const lina = await tok('lina.emad@auctours.example'), hassan = await tok('hassan.omar@auctours.example');
   assert.equal((await call('GET', '/api/staff/admin/staff', null, lina)).status, 403);
-  let r = await call('GET', '/api/staff/admin/staff', null, hassan); assert.equal(r.status, 200); assert.ok(r.body.staff.length >= 6); assert.deepEqual(r.body.roles.length, 4);
+  let r = await call('GET', '/api/staff/admin/staff', null, hassan); assert.equal(r.status, 200); assert.ok(r.body.staff.length >= 6); assert.deepEqual(r.body.roles.length, 4, 'Reviewer is no longer offered');
   const me = r.body.staff.find((x) => x.email === 'hassan.omar@auctours.example');
   r = await call('POST', '/api/staff/admin/staff', { full_name: 'Nadia Fathy', email: 'nadia.fathy@auctours.example', role: 'Customer Care', health_access: true }, hassan);
   assert.equal(r.status, 409); assert.equal(r.body.confirm, 'health');

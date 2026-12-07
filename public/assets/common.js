@@ -238,3 +238,26 @@ export function coach(steps, onEnd = () => {}) {
   show();
   return true;
 }
+
+// ---------- Live refresh: chats and queues update by themselves while the page is open ----------
+// Checks every few seconds while the tab is visible (and at once when it comes back), and stops when the page changes.
+export function watch({ every = 5000, current, check }) {
+  let busy = false, id = 0;
+  const stop = () => { clearInterval(id); document.removeEventListener('visibilitychange', vis); };
+  const tick = async () => {
+    if (!current()) return stop();
+    if (document.hidden || busy) return;
+    busy = true; try { await check(); } catch { /* try again on the next tick */ } finally { busy = false; }
+  };
+  const vis = () => { if (!document.hidden) tick(); };
+  id = setInterval(tick, every); document.addEventListener('visibilitychange', vis);
+  return stop;
+}
+// Redraw a page without losing what the person is typing (text, focus, cursor) or, if asked, the scroll position.
+export async function keepTyping(sels, render, { keepScroll = true } = {}) {
+  const saved = sels.map((s) => { const el = document.querySelector(s); return el && { s, v: el.value, f: document.activeElement === el, a: el.selectionStart, b: el.selectionEnd }; }).filter(Boolean);
+  const y = window.scrollY;
+  await render();
+  if (keepScroll) window.scrollTo(0, y);
+  saved.forEach(({ s, v, f, a, b }) => { const el = document.querySelector(s); if (!el) return; if (v) { el.value = v; el.dispatchEvent(new Event('input')); } if (f) { el.focus({ preventScroll: true }); try { el.setSelectionRange(a, b); } catch { /* not a text field */ } } });
+}

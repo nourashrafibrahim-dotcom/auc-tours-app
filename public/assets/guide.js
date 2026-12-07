@@ -1,5 +1,5 @@
 // Guide app: today's trip on the guide's phone. Milestones, guests and pick-up order, requests during the trip, problems for the office.
-import { $, esc, day, api, logo, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince } from './common.js';
+import { $, esc, day, api, logo, notice, field, setErr, validEmail, pwField, sentence, mySettings, wireMySettings, icon, initials, coach, closeTips, busySince, watch, keepTyping } from './common.js';
 
 $('#brand').innerHTML = logo() + '<span><b>AUC</b><span>GUIDE</span></span>';
 const app = $('#app');
@@ -176,11 +176,20 @@ const takeover = (r) => when(new Date(Date.now() + (r.minutes_left || 0) * 60000
 const reqState = (r) => r.waiting_on === 'Guest' ? 'Replied, waiting for the guest' : needsMe(r) ? `${r.minutes_left} min left` : `You replied, still open. Office takes over at ${takeover(r)}`;
 const tripsLink = () => { const n = (T && T.upcoming || []).length; return n > 1 ? `<a class="btn ghost" href="#/trips">${icon('calendar')}All my trips (${n})</a>` : ''; };
 
-async function today() {
-  account('today');
-  view('<p class="loading">Loading your trip</p>', 'Today');
+// Today refreshes itself while open: new guest messages and office replies show without leaving the page.
+const todaySig = (d) => JSON.stringify([d.trip && d.trip.status, (d.requests || []).map((r) => [r.reference, r.last_message, r.waiting_on, r.minutes_left > 0]), (d.problems || []).map((p) => [p.id, p.resolved_at]), (d.cancelled || []).length]);
+async function today(quiet = false) {
+  if (!quiet) { account('today'); view('<p class="loading">Loading your trip</p>', 'Today'); }
   const r = await load('/guide/today'); T = r.data; saved = r.savedAt;
   paintToday();
+  if (quiet) return;
+  const g = ++gen; let sig = todaySig(T);
+  watch({ every: 8000, current: () => g === gen && !stale(), check: async () => {
+    if (Q.get().length || saved || app.querySelector('#ml input:disabled')) return; // ticks still sending, or offline
+    const n = await call('GET', '/guide/today'); const ns = todaySig(n);
+    if (ns === sig || g !== gen) return; sig = ns; C.put('/guide/today', n); T = n;
+    await keepTyping(['#pd'], () => paintToday());
+  } });
 }
 function paintToday() {
   const t = T.trip; const cx = (T.cancelled || []).map(cancelledCard).join('');
@@ -284,9 +293,9 @@ async function tripView(id) {
 const QUICK = [['On my way, 5 minutes', '5 min'], ['On my way, 10 minutes', '10 min'], ['On my way, 20 minutes', '20 min']];
 const QUICK2 = ['I will call you now', 'The jeep is at the hotel entrance'];
 const OUTCOME = { solved: 'Send and mark solved', open: 'Send and keep open' };
-async function request(ref) {
-  account('request');
-  view('<p class="loading">Loading request</p>', ref);
+const reqSig = (r) => JSON.stringify([r.updates.length, r.status, r.waiting_on]);
+async function request(ref, quiet = false) {
+  if (!quiet) { account('request'); view('<p class="loading">Loading request</p>', ref); }
   let r, savedAt = null;
   try { const x = await load('/guide/requests/' + encodeURIComponent(ref)); r = x.data.request; savedAt = x.savedAt; }
   catch (err) { if (err.cancelled) throw err; view(`<a class="back" href="#/">‹ Today</a><div class="card">${notice(err.status === 404 ? 'This request is no longer with you. The office has it.' : err.status === 0 ? 'No signal, and this request was not saved on this phone yet. Open it again when you have signal.' : err.message)}</div>`, ref); return; }
@@ -324,7 +333,15 @@ async function request(ref) {
     const btn = e.target; btn.disabled = true; btn.textContent = 'Passing';
     try { const x = await send('POST', `/guide/requests/${r.reference}/reply`, { message: $('#rm').value.trim(), outcome: 'office' }); if (x.queued) { $('#rmm').innerHTML = notice('Saved on your phone. It sends when you are back online.', ''); btn.disabled = false; btn.textContent = 'Pass to office'; } else { location.hash = '#/'; } }
     catch (err) { $('#rmm').innerHTML = notice(err.message); btn.disabled = false; btn.textContent = 'Pass to office'; }
-  });
+  });  // New messages from the guest show by themselves while the request is open; what the guide is typing stays.
+  if (quiet || savedAt) return;
+  const g = ++gen; let sig = reqSig(r);
+  watch({ current: () => g === gen && !stale() && !!$('#rf'), check: async () => {
+    if (app.querySelector('#rf button:disabled')) return; // a reply is being sent
+    const n = (await call('GET', '/guide/requests/' + encodeURIComponent(ref))).request; const ns = reqSig(n);
+    if (ns === sig || g !== gen) return; sig = ns;
+    await keepTyping(['#rm'], () => request(ref, true));
+  } });
 }
 
 // ---------- Settings: profile, password, my data ----------
@@ -344,8 +361,10 @@ async function settings() {
 }
 
 // ---------- Router ----------
+// Each page load gets a number, so a page's live refresh stops as soon as the guide opens another page (or the same one again).
+let gen = 0;
 async function route() {
-  routeHash = location.hash || '#/';
+  routeHash = location.hash || '#/'; gen++;
   netBar();
   if (!S.get()) { login(); return; }
   const [, page, a] = (location.hash || '#/').split('/');

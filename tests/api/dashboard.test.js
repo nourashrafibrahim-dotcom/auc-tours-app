@@ -166,3 +166,24 @@ test('needs you now: approvals waiting, reviews to answer and the unread weekly 
   assert.equal(r.body.needs.week_unread, b.body.week, 'the same "ready to read" as the side menu');
   assert.equal(typeof r.body.needs.week_unread, 'boolean');
 });
+
+test('the 12-month trend lines: the twelve calendar months up to the range, narrowed by tour type', async () => {
+  const md = await tok(STAFF[0]);
+  const r = await call('GET', '/api/staff/dashboard', null, md, { from: FROM, to: TO });
+  const s = r.body.spark;
+  assert.equal(s.length, 12);
+  assert.equal(s[0].month, `${Y - 1}-04`); assert.equal(s[11].month, `${Y}-03`);
+  // The previous range's departure (5 days before the range) falls in February or March.
+  const pMonth = plus(FROM, -5).slice(0, 7);
+  const at = (m) => s.find((x) => x.month === m);
+  assert.equal(at(`${Y}-03`).revenue, 117250 + (pMonth === `${Y}-03` ? 38000 : 0));
+  assert.equal(at(`${Y}-02`).revenue, pMonth === `${Y}-02` ? 38000 : 0);
+  if (pMonth === `${Y}-02`) assert.deepEqual([at(`${Y}-02`).guests, at(`${Y}-02`).fill, at(`${Y}-02`).score], [4, 40, 3]);
+  else assert.deepEqual([at(`${Y}-03`).guests, at(`${Y}-03`).departures], [9, 3]);
+  // Months with no departure: nothing kept, no fill and no score (a gap in the line, not a zero).
+  for (const x of s.filter((x) => x.month < `${Y}-02`)) assert.deepEqual([x.revenue, x.guests, x.fill, x.score, x.departures], [0, 0, null, null, 0], x.month);
+  // Tour type narrows the line too.
+  const h = await call('GET', '/api/staff/dashboard', null, md, { from: FROM, to: TO, type: 'Health' });
+  assert.equal(h.body.spark.find((x) => x.month === `${Y}-03`).revenue, 84000);
+  assert.equal(h.body.spark.reduce((n, x) => n + x.revenue, 0), 84000);
+});

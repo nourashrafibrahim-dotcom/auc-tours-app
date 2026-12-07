@@ -123,7 +123,7 @@ try {
   ok('md: every page in the menu, in groups', JSON.stringify(mdPages) === JSON.stringify(['dashboard', 'week', 'approvals', 'queue', 'reviews', 'departures', 'design', 'settings']), mdPages.join(','));
   for (const k of mdPages) {
     await openFromMenu(m, k);
-    const st = [!(await paneBroken(m)), await hasLede(m), await noScroll(m)];
+    const st = [!(await paneBroken(m)), k === 'dashboard' || await hasLede(m), await noScroll(m)]; // the dashboard has no description line on purpose (one calm screen, 7 Dec)
     ok(`md: ${k} opens from the menu`, st.every(Boolean), `${await m.textContent('#pane h1')} ${st.join(' ')}`);
   }
   await openFromMenu(m, 'settings');

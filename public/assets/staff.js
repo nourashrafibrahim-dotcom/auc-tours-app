@@ -2087,7 +2087,7 @@ async function route() {
   pageCtrl.abort(); pageCtrl = new AbortController();
   try {
     if (page === 'me') await mine();
-    else if (page === 'dashboard' && isMD()) await dashboard({ shell, pane, call }, qs);
+    else if (page === 'dashboard' && isMD()) await dashboard({ shell, pane, call }, qs, id);
     else if (page === 'health') await healthQueue(id);
     else if (isHealthOnly()) { history.replaceState(null, '', '#/health'); routeHash = '#/health'; await healthQueue(); }
     else if (page === 'week') await week(id);

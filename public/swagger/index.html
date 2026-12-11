@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUC Tours API (Swagger)</title>
+<link rel="stylesheet" href="swagger-ui.css">
+<style>
+  body { margin: 0; background: #fff; }
+  .bar { background: #1B2F56; color: #fff; padding: 14px 24px; font: 600 18px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .bar a { color: #fff; font-weight: 400; font-size: 15px; margin-left: 16px; }
+  .swagger-ui .info { margin: 24px 0; }
+</style>
+</head>
+<body>
+<div class="bar">AUC Tours API <a href="/openapi.json">openapi.json</a><a href="/">Traveller app</a><a href="/staff.html">Staff console</a><a href="/guide.html">Guide app</a></div>
+<div id="swagger-ui"></div>
+<script src="swagger-ui-bundle.js"></script>
+<script>
+  // After a successful sign-in, keep the token so every later call sends it (no copying by hand).
+  const SIGN_IN = [[/\/api\/staff\/login$/, 'staffAuth'], [/\/api\/account(\/login)?$/, 'travellerAuth']];
+  window.ui = SwaggerUIBundle({
+    url: '/openapi.json',
+    dom_id: '#swagger-ui',
+    deepLinking: true,
+    docExpansion: 'list',
+    filter: true,
+    tryItOutEnabled: true,
+    persistAuthorization: true,
+    displayRequestDuration: true,
+    defaultModelsExpandDepth: -1,
+    responseInterceptor: (res) => {
+      try {
+        const hit = SIGN_IN.find(([re]) => re.test(new URL(res.url, location.href).pathname));
+        const token = hit && res.ok && res.body && res.body.token;
+        if (token) setTimeout(() => window.ui.authActions.authorize({ [hit[1]]: { name: hit[1], schema: { type: 'http', scheme: 'bearer' }, value: token } }), 0);
+      } catch (e) { console.warn('Could not keep the token:', e); }
+      return res;
+    },
+  });
+</script>
+</body>
+</html>

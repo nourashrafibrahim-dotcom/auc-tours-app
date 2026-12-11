@@ -531,11 +531,11 @@
             "name": "email",
             "in": "query",
             "required": true,
-            "description": "Email used to book",
+            "description": "Email used to book (the example is a sample booking)",
             "schema": {
               "type": "string"
             },
-            "example": "guest@example.com"
+            "example": "hannah.clarke@example.com"
           }
         ],
         "responses": {
@@ -1585,6 +1585,7 @@
         ],
         "summary": "Read my question and its answer",
         "operationId": "getHealthQuestionsRef",
+        "description": "Ask a question first with POST /health-questions, then use the reference and email it returns.",
         "parameters": [
           {
             "name": "ref",
@@ -1943,11 +1944,11 @@
             "name": "email",
             "in": "query",
             "required": true,
-            "description": "Email on the request",
+            "description": "Email on the request (the example is a sample request)",
             "schema": {
               "type": "string"
             },
-            "example": "guest@example.com"
+            "example": "julie.dubois@example.com"
           }
         ],
         "responses": {
@@ -5164,7 +5165,7 @@
         ],
         "summary": "One departure",
         "operationId": "getStaffDeparturesId",
-        "description": "**Who:** Managing Director or Customer Care.\n\nGuest list, preparation checklist, guides with their checks, and once running: progress, problems, requests and where to step in.",
+        "description": "**Who:** Managing Director or Customer Care.\n\nGuest list, preparation checklist, guides with their checks, and once running: progress, problems, requests and where to step in. The example is the Siwa Oasis departure of 7 Jan 2027; ids of the others are in GET /staff/departures.",
         "parameters": [
           {
             "name": "id",
@@ -5173,7 +5174,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "<departure id from GET /staff/departures>"
+            "example": "4e8b0a75-7a06-450d-8654-d88426400d61"
           }
         ],
         "responses": {
@@ -5261,7 +5262,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "<departure id>"
+            "example": "4e8b0a75-7a06-450d-8654-d88426400d61"
           }
         ],
         "responses": {
@@ -6658,7 +6659,7 @@
         ],
         "summary": "One of my trips (read only)",
         "operationId": "getGuideTripsId",
-        "description": "**Who:** Guide only.",
+        "description": "**Who:** Guide only.\n\nThe example is Karim Mansour's trip of 20 Dec 2026: sign in as Karim to open it. Another guide gets 404.",
         "parameters": [
           {
             "name": "id",
@@ -6667,7 +6668,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "<trip id>"
+            "example": "d21c0c9f-52da-4c24-a6f4-5aabfa1ffc3e"
           }
         ],
         "responses": {
@@ -6952,7 +6953,7 @@
         ],
         "summary": "A guest request assigned to me",
         "operationId": "getGuideRequestsRef",
-        "description": "**Who:** Guide only.",
+        "description": "**Who:** Guide only.\n\nOnly requests from guests on this guide's running trip; the sample data has none open now, so expect 404 unless a trip is running.",
         "parameters": [
           {
             "name": "ref",

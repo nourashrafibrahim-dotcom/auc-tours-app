@@ -4,6 +4,7 @@
 import { writeFileSync } from 'node:fs';
 
 const G = 'guest@example.com';
+const SAMPLE_DEP = '4e8b0a75-7a06-450d-8654-d88426400d61'; // live sample data: Siwa Oasis, 7 Jan 2027
 // Sample staff logins (not real people). Shown on the Swagger page on purpose so the course instructor can test every role (Nour's decision, 11 Dec 2026).
 const LOGINS = [
   ['Hassan Omar', 'Managing Director', 'hassan.omar@auctours.example', 'wFbB4gborlerfiWD'],
@@ -48,7 +49,7 @@ op('POST', '/bookings/{ref}/pay', 'Pay for a held booking (step 2 of 2)', {
 });
 op('GET', '/bookings/{ref}', 'Open a booking', {
   desc: 'The booking, its travellers, messages, the guide (from the day before the trip), and the refund the guest would get if they cancelled now. Found by reference plus the email used to book.',
-  params: { ref: 'AT-4182' }, query: { email: { ex: G, req: true, d: 'Email used to book' } },
+  params: { ref: 'AT-4182' }, query: { email: { ex: 'hannah.clarke@example.com', req: true, d: 'Email used to book (the example is a sample booking)' } },
 });
 op('POST', '/bookings/{ref}/cancel', 'Cancel a booking', { desc: 'Cancels a confirmed booking, frees its seats and records the refund from the terms saved with the booking.', params: { ref: 'AT-4201' }, body: { email: G } });
 op('POST', '/bookings/{ref}/pickup', 'Set the pick-up place', { desc: 'Adds or changes where the guest is picked up (hotel, or flight for health trips). Allowed until the trip starts.', params: { ref: 'AT-4201' }, body: { email: G, pickup: 'Cairo Marriott, Zamalek' } });
@@ -71,7 +72,7 @@ op('POST', '/health-questions', 'Ask the health team', {
   body: { topic: 'Medication and travel', question: 'Can I bring insulin on the trip?', name: 'Klaus Becker', email: G, reply_by: 'App and email', consent: true },
   ok: 201,
 });
-op('GET', '/health-questions/{ref}', 'Read my question and its answer', { params: { ref: 'HQ-501' }, query: { email: { ex: G, req: true, d: 'Email used to ask' } } });
+op('GET', '/health-questions/{ref}', 'Read my question and its answer', { desc: 'Ask a question first with POST /health-questions, then use the reference and email it returns.', params: { ref: 'HQ-501' }, query: { email: { ex: G, req: true, d: 'Email used to ask' } } });
 op('GET', '/staff/health', 'Health questions (health team only)', { auth: 'health', desc: 'Every question, decrypted, with the reply deadline and the guest\'s confirmed trips. Staff without health access get 403.' });
 op('POST', '/staff/health/{ref}/answer', 'Answer a health question', { auth: 'health', desc: 'Stored encrypted.', params: { ref: 'HQ-501' }, body: { answer: 'Yes, keep it in your hand luggage...' } });
 
@@ -81,7 +82,7 @@ op('POST', '/requests', 'Message AUC Tours', {
   desc: 'Opens a request in the service queue and returns a reference like RQ-7303 with the reply target. A booking reference is optional and must belong to the email. Topics: Change my booking, Question about a trip, Problem during my trip, Complaint, Something else, Ask for a larger refund.',
   body: { name: 'Hannah Clarke', email: G, topic: 'Change my booking', message: 'Can we add one more traveller?', booking_reference: 'AT-4182' }, ok: 201,
 });
-op('GET', '/requests/{ref}', 'Read a request', { desc: 'Status and conversation (internal staff notes are never included).', params: { ref: 'RQ-7301' }, query: { email: { ex: G, req: true, d: 'Email on the request' } } });
+op('GET', '/requests/{ref}', 'Read a request', { desc: 'Status and conversation (internal staff notes are never included).', params: { ref: 'RQ-7301' }, query: { email: { ex: 'julie.dubois@example.com', req: true, d: 'Email on the request (the example is a sample request)' } } });
 op('POST', '/requests/{ref}/reply', 'Guest replies', { desc: 'Refused once the request is closed.', params: { ref: 'RQ-7301' }, body: { email: G, message: 'Thank you, that works.' } });
 op('POST', '/requests/{ref}/solved', 'Guest marks it solved', { desc: 'After at least one reply from staff. Closes the request.', params: { ref: 'RQ-7301' }, body: { email: G } });
 op('POST', '/requests/{ref}/unsolved', 'Guest says it is not solved', { desc: '"Is this solved?" answered No: the request goes to customer care with what the guest said.', params: { ref: 'RQ-7301' }, body: { email: G, message: 'The jeep still has not arrived.' } });
@@ -131,8 +132,8 @@ section('3 Prepare Trips');
 op('GET', '/staff/departures', 'Tour management: every departure', { auth: 'office', desc: 'Guide, seats, minimum check, preparation cost and revenue.' });
 op('GET', '/staff/tours', 'Published tours for "Add a departure"', { auth: 'office' });
 op('POST', '/staff/departures', 'Add a departure', { auth: 'office', desc: 'One departure per tour per day, starting after today. Seats default to the tour\'s group size and cannot exceed it.', body: { tour_code: 'si', start_date: '2027-02-03', capacity: 8 }, ok: 201 });
-op('GET', '/staff/departures/{id}', 'One departure', { auth: 'office', desc: 'Guest list, preparation checklist, guides with their checks, and once running: progress, problems, requests and where to step in.', params: { id: '<departure id from GET /staff/departures>' } });
-op('GET', '/staff/departures/{id}/guides', 'Guide picker for a departure', { auth: 'office', params: { id: '<departure id>' } });
+op('GET', '/staff/departures/{id}', 'One departure', { auth: 'office', desc: 'Guest list, preparation checklist, guides with their checks, and once running: progress, problems, requests and where to step in. The example is the Siwa Oasis departure of 7 Jan 2027; ids of the others are in GET /staff/departures.', params: { id: SAMPLE_DEP } });
+op('GET', '/staff/departures/{id}/guides', 'Guide picker for a departure', { auth: 'office', params: { id: SAMPLE_DEP } });
 op('PUT', '/staff/departures/{id}/guide', 'Assign or clear the guide', { auth: 'office', desc: 'The guide must cover the destination, not guide an overlapping trip and not have a day off then. `null` clears it.', params: { id: '<departure id>' }, body: { guide_id: '<guide id>' } });
 op('PUT', '/staff/departures/{id}/preparation', 'Save the preparation checklist', { auth: 'office', desc: 'The items sent replace the list. An item is recorded when it has a supplier, a booking reference and a cost.', params: { id: '<departure id>' }, body: { items: [{ item_type: 'Transport', supplier_id: '<supplier id>', booking_reference: 'TR-1031', cost: 9000, status: 'Booked' }] } });
 op('POST', '/staff/departures/{id}/pretrip', 'Send pre-trip details now', { auth: 'office', params: { id: '<departure id>' } });
@@ -152,10 +153,10 @@ op('POST', '/staff/approvals/{id}/note', 'Add a note after deciding', { auth: 'm
 // ---------------------------------------------------------------- 5 Run Trips (guide app)
 section('5 Run Trips (guide app)');
 op('GET', '/guide/today', 'The guide\'s trip today', { auth: 'guide', desc: 'The running or next trip: guests with pick-up and phone, itinerary stops with what is done, requests, problems, transport and cancelled trips.' });
-op('GET', '/guide/trips/{id}', 'One of my trips (read only)', { auth: 'guide', params: { id: '<trip id>' } });
+op('GET', '/guide/trips/{id}', 'One of my trips (read only)', { auth: 'guide', desc: 'The example is Karim Mansour\'s trip of 20 Dec 2026: sign in as Karim to open it. Another guide gets 404.', params: { id: 'd21c0c9f-52da-4c24-a6f4-5aabfa1ffc3e' } });
 op('POST', '/guide/milestones', 'Mark a stop done (or undo)', { auth: 'guide', desc: 'Stops are marked in order. The last stop done finishes the trip. `"done": false` undoes.', body: { trip_id: '<trip id>', stop_id: '<stop id from GET /guide/today>', note: 'All guests on board', done: true } });
 op('POST', '/guide/problems', 'Report a problem from the road', { auth: 'guide', body: { trip_id: '<trip id>', description: 'Jeep 2 has a flat tyre, 40 minutes delay' }, ok: 201 });
-op('GET', '/guide/requests/{ref}', 'A guest request assigned to me', { auth: 'guide', params: { ref: 'RQ-7301' } });
+op('GET', '/guide/requests/{ref}', 'A guest request assigned to me', { auth: 'guide', desc: 'Only requests from guests on this guide\'s running trip; the sample data has none open now, so expect 404 unless a trip is running.', params: { ref: 'RQ-7301' } });
 op('POST', '/guide/requests/{ref}/reply', 'Reply to a guest request', { auth: 'guide', desc: 'outcome: solved (the guest confirms), open (stays with the guide), office (passed to the office).', params: { ref: 'RQ-7301' }, body: { message: 'We will be at the hotel in 20 minutes.', outcome: 'solved' } });
 op('POST', '/staff/departures/{id}/problems/{pid}', 'Mark a guide\'s problem handled', { auth: 'office', params: { id: '<departure id>', pid: '<problem id>' }, body: { resolution: 'Spare jeep sent from Bahariya' } });
 

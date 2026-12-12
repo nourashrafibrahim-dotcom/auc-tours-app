@@ -48,6 +48,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Initialize Supabase-compatible roles
+        run: sh tests/ci/init-roles.sh
       - name: Apply migrations, load fixtures and run SQL checks
         run: sh tests/db/run.sh
       - name: Run API and OpenAPI tests with isolated fixtures
@@ -57,7 +59,7 @@ jobs:
           # Rebuild the disposable database for each file to avoid test interference.
           for suite in tests/api/*.test.js; do
             echo "::group::$suite"
-            sh tests/db/run.sh > /dev/null
+            sh tests/ci/bootstrap-db.sh > /dev/null
             node --test "$suite"
             echo "::endgroup::"
           done

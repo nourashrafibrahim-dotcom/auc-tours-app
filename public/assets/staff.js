@@ -1901,7 +1901,7 @@ async function reviews() {
     const [open1, how] = opening(v);
     const time = v.overdue ? `<li><b>Overdue.</b> The reply time is ${replyHours} hours from posting; answer as soon as you can.</li>`
       : `<li><b>${v.hours_left < 1 ? 'Less than an hour' : v.hours_left === 1 ? '1 hour' : v.hours_left + ' hours'} left</b> to answer within the ${replyHours}-hour reply time.</li>`;
-    const cs = v.request_reference ? `<li>${v.request_status === 'Closed' ? 'Their private case' : 'Their recovery case'} <a href="#/queue/${esc(v.request_reference)}">${esc(v.request_reference)}</a> ${v.request_status === 'Closed' ? 'is closed' : v.request_approval === 'Waiting' ? `is open, with a remedy waiting for ${esc(mdFirst)} in Approvals` : 'is open'}. Say you are sorry in public; keep the case and any remedy private.</li>`
+    const cs = v.request_reference ? `<li>${v.request_status === 'Closed' ? 'Their private case' : 'Their recovery case'} <a href="#/queue/${esc(v.request_reference)}">${esc(v.request_reference)}</a> ${v.request_status === 'Closed' ? 'is closed' : v.request_approval === 'Waiting' ? `is open, with a refund or remedy waiting for ${esc(mdFirst)} in Approvals` : 'is open'}. Say you are sorry in public; keep the case, any refund and any remedy private.</li>`
       : v.rating <= lowScore ? '<li>No private case is linked to this review. If you know the guest, follow up in the service queue.</li>' : '';
     const health = v.tour_type === 'Health' ? '<li>This is a health trip: say nothing about anyone\'s health in public.</li>' : '';
     return `<div class="note hints"><b>Before you reply</b><ul class="ticks small">${time}${cs}${health}<li>${esc(how)}</li></ul>
